@@ -14,7 +14,7 @@
   - `src/scene.js`: golden-hour (~15° low sun, 2048 PCFSoft shadows, HemisphereLight, ACESFilmicToneMapping, sRGB, gradient sky dome, fog) + night preset, DPR cap <= 1.5 with dynamic resolution scaling, and SwiftShader frame pacing (`afterDraw`).
   - `src/main.js`, `index.html`, `styles/app.css`: landscape-only HUD (left steer, right brake/gas, pause, speed readout only, >=44px touch buttons, safe-area insets), portrait "Okreni telefon" blocker, pause menu (with in-menu PWA install button and day/night/language toggles), and hidden `?debug` frame-time overlay.
 - Implemented offline PWA (`manifest.webmanifest` with `orientation: landscape`, `display: fullscreen`, generated PNG/SVG `icons/`, and `sw.js` excluding `/screens/`).
-- Implemented CI tooling & workflows: `tests/core.test.mjs` (`node --test`), `scripts/validate.mjs`, `scripts/build-static.mjs`, `scripts/stamp-sw.mjs`, `scripts/capture-screens.mjs`, `.github/workflows/deploy.yml`.
+- Implemented CI tooling & workflows: `tests/core.test.mjs` (`node --test`), `scripts/validate.mjs`, `scripts/build-static.mjs`, `scripts/stamp-sw.mjs`, `scripts/capture-screens.mjs`, `.github/workflows/deploy.yml` (Playwright installed in isolated `/tmp/pw` with `--with-deps chromium` to bypass unused template `package.json` peer conflicts).
 - Completed Round 1 & Round 2 SwiftShader screenshot verification (844x390), touch driving, camera bounds, portrait blocker, and offline reload verification.
 
 ## Visual Fix Rounds Summary

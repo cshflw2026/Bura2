@@ -13,10 +13,22 @@ const OUT_DIR = process.argv[3]
 
 const require = createRequire(import.meta.url);
 let chromium;
-try {
-  ({ chromium } = require('playwright'));
-} catch {
-  ({ chromium } = require('/usr/local/share/bun-global/node_modules/playwright'));
+for (const candidate of [
+  process.env.PLAYWRIGHT_MODULE,
+  'playwright',
+  '/tmp/pw/node_modules/playwright',
+  '/usr/local/share/bun-global/node_modules/playwright',
+]) {
+  if (!candidate) continue;
+  try {
+    ({ chromium } = require(candidate));
+    break;
+  } catch {
+    // try next location
+  }
+}
+if (!chromium) {
+  throw new Error('Could not locate playwright module.');
 }
 
 const MIME_TYPES = {
