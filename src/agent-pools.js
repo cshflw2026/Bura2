@@ -115,7 +115,7 @@ function createPedestrianVariantMaterial(sourceImg, pal) {
   return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.74, metalness: 0.04 });
 }
 
-function cloneSkinnedHierarchy(source) {
+export function cloneSkinnedHierarchy(source) {
   const sourceLookup = new Map();
   const skinnedMeshes = [];
 

@@ -34,6 +34,11 @@ export const DICTIONARY = {
     moveStick: 'Kretanje',
     lookArea: 'Pogled',
     offlineReady: 'Spremno za vožnju bez interneta',
+    wantedLabel: 'Razina traženosti',
+    walletLabel: 'Novac',
+    bustedTitle: 'Uhićen!',
+    escapedTitle: 'Umaknuo si!',
+    finePrefix: 'Kazna',
   },
   en: {
     appTitle: 'Luka Vala',
@@ -62,6 +67,11 @@ export const DICTIONARY = {
     moveStick: 'Move',
     lookArea: 'Look',
     offlineReady: 'Ready to play offline',
+    wantedLabel: 'Wanted level',
+    walletLabel: 'Cash',
+    bustedTitle: 'Busted!',
+    escapedTitle: 'Escaped!',
+    finePrefix: 'Fine',
   },
 };
 
@@ -79,3 +89,11 @@ export function t(lang, key) {
   const table = DICTIONARY[lang] || DICTIONARY.hr;
   return table[key] ?? DICTIONARY.hr[key] ?? key;
 }
+
+export function formatWalletCents(cents, lang = 'hr') {
+  const safe = Math.max(0, Math.round(Number.isFinite(cents) ? cents : 0));
+  const euros = Math.floor(safe / 100);
+  const rem = String(safe % 100).padStart(2, '0');
+  return lang === 'en' ? `€${euros}.${rem}` : `${euros},${rem} €`;
+}
+

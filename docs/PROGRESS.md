@@ -44,6 +44,36 @@
   - Added live draw-call, triangle, and active agent counts (`178 draws | 58194 tris | T:6 P:10`) to `?debug` overlay.
   - Verified `node scripts/build-static.mjs`, `node scripts/stamp-sw.mjs dist/sw.js`, `node --test tests/*.test.mjs` (20/20 passing, including 18,000-step 5-minute stress sim), `node scripts/validate.mjs`, and `node scripts/capture-screens.mjs dist screens` (3 `844×390` SwiftShader screenshots + `?debug` + portrait blocker + offline reload with zero console/page/network errors).
 
+- **On-foot camera distance fix (`src/camera.js`, `tests/player.test.mjs`)**:
+  - Updated `ON_FOOT_CAM_CONFIG` to `followDist: 4.2`, `followHeight: 1.8`, `minDist: 3.0`, `shoulderOffset: 1.45`, and roof-lift clamping around parked/traffic vehicles while enforcing `>= 3.0 m` distance and `< 20%` character screen coverage (`computeCharacterScreenFraction`) across turning and walking toward the lens.
+  - Verified 20/20 `node --test tests/*.test.mjs` and `node scripts/validate.mjs`.
+
+- **Pure wanted state machine (`src/wanted.js`, `tests/wanted.test.mjs`)**:
+  - Implemented `CLEAN` / `WANTED` (1–3) / `SEARCHING` / `BUSTED` / `ESCAPED` state machine with explicit `ALLOWED_TRANSITIONS`, clamped `dt`, 15s unseen + >60m cooldown to `SEARCHING`, 10s-per-star clear to `ESCAPED` -> `CLEAN`, resight back to `WANTED`, and integer-cent wallet (`50000` start, fines `5000`/`10000`/`20000` clamped `>= 0`).
+  - Verified 23/23 `node --test tests/*.test.mjs` and `node scripts/validate.mjs`.
+
+- **Pure crime detection (`src/crimes.js`, `src/interactions.js`, `src/physics.js`, `tests/crimes.test.mjs`)**:
+  - Implemented `HIT_PEDESTRIAN` (1 star), `RAM_CAR` (1 star), `SPEEDING_NEAR_POLICE` (>90 km/h within 15 m of cruiser, 1 star), and `CRASH_POLICE` (2 stars), repeat +1 capped at 3, requiring a pedestrian/police witness within 25 m with unobstructed 2D XZ line of sight (`hasLineOfSightXZ`), plus zero-allocation impact recording and `MAX_FORWARD_SPEED = 26.8` m/s (~96 km/h).
+  - Verified 25/25 `node --test tests/*.test.mjs` and `node scripts/validate.mjs`.
+
+- **Pure police dispatch & pursuit planner (`src/police.js`, `src/police-units.js`, `tests/police.test.mjs`)**:
+  - Implemented pre-allocated 3-cruiser / 3-officer pools with Mulberry32 seeded spawns (`44–62 m` behind player), pursuit/flanking/pinning AI, pairwise cruiser separation, >150 m & `CLEAN` despawn, `2.4 Hz` (<=3 Hz) siren lightbar cycle, on-foot officer deployment & collision clamping, cruiser pin bust (<=3 m, <8 km/h for 2.5 s) and officer foot bust (<=2.5 m for 2.0 s).
+  - Verified 28/28 `node --test tests/*.test.mjs` including a 3-minute (10,800-step) repeated-crime pursuit stress test with constant pool sizes, zero NaNs, zero overlaps, and stable step latency.
+
+- **Pooled police rendering (`src/police-pools.js`, `src/agent-pools.js`, `src/scene.js`, `sw.js`)**:
+  - Pre-allocated 3 coastal patrol cruisers (`sedan-sports.glb` with original white/navy livery, zero real insignia, alternating red/blue roof lightbar <=3 Hz, headlights ON, braking taillights) and 3 skinned on-foot officers (`character-medium.glb` with navy uniform tint, foot shadow, and `Idle`/`Walk`/`Run` mixers).
+  - Verified 28/28 `node --test tests/*.test.mjs` and `node scripts/validate.mjs`.
+
+- **Busted flow, wallet & HUD (`src/hud-wanted.js`, `src/i18n.js`, `index.html`, `styles/app.css`, `src/camera.js`, `src/main.js`, `sw.js`)**:
+  - Added localized `hr`/`en` law enforcement strings and cent formatter (`formatWalletCents`), top-center 3-star bar (blinking 1.6 Hz during `SEARCHING`), wallet display, non-blocking `Uhićen!` / `Umaknuo si!` toasts, dark busted screen fade + safe promenade respawn, camera cruiser-avoidance clamping, and debug telemetry (`W`, `C`, `€`).
+  - Verified 28/28 `node --test tests/*.test.mjs` and `node scripts/validate.mjs` with all 24 JS modules < 400 lines.
+
+- **Cruiser livery polish & SwiftShader visual verification (`src/police-pools.js`, `scripts/capture-screens.mjs`)**:
+  - Positioned cruiser roof lightbar cleanly at `y = 1.13` above `sedan-sports.glb` roof (`y = 1.10`) and narrowed navy side patrol stripe (`1.29 × 0.10 × 0.70`) inside wheel arches.
+  - Verified `node scripts/build-static.mjs`, `node scripts/stamp-sw.mjs dist/sw.js`, `node --test tests/*.test.mjs` (28/28 passing), `node scripts/validate.mjs` (all 24 `src/*.js` modules < 400 lines, `6127` total lines), and `node scripts/capture-screens.mjs dist screens` (`178 draws | 58194 tris` baseline, `500,00 €` -> `450,00 €` fine on bust, zero console/page/network errors, portrait blocker, offline SW reload; inspected `01-on-foot-camera.png`, `02-wanted-chase.png`, `03-busted-toast.png`).
+
 ## Known Issues / Unverified
 - Repository has no GitHub remote or live GitHub Pages deployment configured in this sandbox (`git remote -v` is empty).
 - Real-phone hardware FPS and physical touchscreen ergonomics are unverified in sandbox (verified via SwiftShader 844x390 headless Chromium + pointer events only).
+- Visual polish notes from inspecting screenshots: roof lightbar amber/orange-tinted side can blend slightly with sunset sky at shallow rear chase angles, `sedan-sports.glb` taillights/headlights/plate remain blocky primitives inherited from the kit mesh, and on-foot officer deployment is verified in unit tests (`tests/police.test.mjs`) rather than captured mid-bust in the 3 Playwright screenshots.
+

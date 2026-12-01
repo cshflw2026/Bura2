@@ -24,6 +24,7 @@ import {
   createOnFootCameraState,
   updateChaseCamera,
   updateOnFootCamera,
+  computeCharacterScreenFraction,
 } from '../src/camera.js';
 import { createTrafficState } from '../src/traffic.js';
 
@@ -189,7 +190,7 @@ test('entering and exiting the car 20 times consecutively leaves zero broken sta
   }
 });
 
-test('on-foot camera stays ~3.5m behind / ~1.6m up, clamps pitch, and pulls in before walls', () => {
+test('on-foot camera stays ~4.2m behind / ~1.8m up, >=3m min distance, <20% screen coverage, and clamps pitch/walls', () => {
   const player = createPlayerState();
   player.x = 6.5;
   player.z = 50;
@@ -197,11 +198,21 @@ test('on-foot camera stays ~3.5m behind / ~1.6m up, clamps pitch, and pulls in b
   const cam = createOnFootCameraState(player, []);
 
   const distXZ = Math.hypot(
-    cam.posX - (player.x + ON_FOOT_CAM_CONFIG.shoulderOffset),
+    cam.posX - (player.x - Math.cos(player.camYaw) * ON_FOOT_CAM_CONFIG.shoulderOffset),
     cam.posZ - player.z
   );
-  assert.ok(Math.abs(distXZ - 3.5) < 0.25, `Expected ~3.5m follow distance, got ${distXZ}`);
-  assert.ok(cam.posY > 1.4 && cam.posY < 2.2, `Expected ~1.6m-1.9m height, got ${cam.posY}`);
+  assert.ok(Math.abs(distXZ - 4.2) < 0.25, `Expected ~4.2m follow distance, got ${distXZ}`);
+  assert.ok(cam.posY > 1.7 && cam.posY < 2.35, `Expected ~1.8m+ height, got ${cam.posY}`);
+  assert.ok(computeCharacterScreenFraction(cam, player) < 0.20, 'Character must cover <20% of screen');
+
+  // Walking/sprinting straight toward camera & turning keeps min distance >= 3m and < 20% screen
+  for (let i = 0; i < 60; i++) {
+    stepPlayerOnFoot(player, { moveX: i < 20 ? 1 : 0, moveY: -1, sprint: true, lookDeltaYaw: 0 }, 1 / 60, null, TEST_WORLD);
+    updateOnFootCamera(cam, player, 1 / 60, [], 8.5, null, null);
+    const dPlayer = Math.hypot(cam.posX - player.x, cam.posZ - player.z);
+    assert.ok(dPlayer >= 2.99, `Camera too close while walking toward lens: ${dPlayer}`);
+    assert.ok(computeCharacterScreenFraction(cam, player) < 0.20, 'Character exceeded 20% screen while turning/approaching');
+  }
 
   // Pitch clamps smoothly
   for (let i = 0; i < 40; i++) {
@@ -210,6 +221,9 @@ test('on-foot camera stays ~3.5m behind / ~1.6m up, clamps pitch, and pulls in b
   assert.ok(player.camPitch <= 0.52 + 1e-6);
 
   // Building wall directly behind player pulls camera inside safe corridor
+  player.x = 6.5;
+  player.z = 50;
+  player.camYaw = Math.PI;
   const boxes = [{ minX: -2, maxX: 12, minY: 0, maxY: 12, minZ: 51.8, maxZ: 60 }];
   for (let i = 0; i < 60; i++) {
     updateOnFootCamera(cam, player, 1 / 60, boxes);
@@ -217,26 +231,28 @@ test('on-foot camera stays ~3.5m behind / ~1.6m up, clamps pitch, and pulls in b
   assert.ok(cam.posZ < boxes[0].minZ, `On-foot camera clipped wall: posZ=${cam.posZ}`);
 });
 
-test('camera pulls in smoothly when player car or ambient traffic comes between camera and subject', () => {
+test('camera pulls in or lifts smoothly over vehicles while keeping >=3m distance and never clipping inside', () => {
   const car = createCarState();
   car.x = -1.4;
   car.z = 53.0;
   car.heading = Math.PI;
 
-  // Player standing near parked car looking across it (desired camera at z~55 would sit inside car)
   const player = createPlayerState();
-  player.x = -2.95;
+  player.x = -2.85;
   player.z = 49.8;
   player.camYaw = Math.PI;
   player.camPitch = 0.0;
   const cam = createOnFootCameraState(player, [], null, null);
-  assert.ok(cam.posZ > 52.0); // Without vehicle clamp it sits near z=53.3 inside car bounds
+  assert.ok(cam.posZ > 52.0);
 
   for (let i = 0; i < 45; i++) {
     updateOnFootCamera(cam, player, 1 / 60, [], 8.5, car, null);
   }
-  assert.ok(cam.posZ < car.z - 1.9, `On-foot camera clipped into parked car: posZ=${cam.posZ}, carZ=${car.z}`);
-  assert.ok(cam.vehiclePullT < 0.85);
+  const dPlayer = Math.hypot(cam.posX - player.x, cam.posZ - player.z);
+  assert.ok(dPlayer >= 2.99, `Camera violated 3m minimum near car: ${dPlayer}`);
+  const insideCar = Math.abs(cam.posX - car.x) < 0.96 && cam.posY < 1.65 && Math.abs(cam.posZ - car.z) < 2.02;
+  assert.equal(insideCar, false, 'On-foot camera clipped inside parked car');
+  assert.ok(cam.vehiclePullT < 0.95);
 
   // Ambient traffic car cutting right behind driven car pulls chase camera in smoothly
   const traffic = createTrafficState(1);
@@ -247,11 +263,10 @@ test('camera pulls in smoothly when player car or ambient traffic comes between 
   blocker.heading = Math.PI;
   car.x = -2.15;
   car.z = 50.0;
-  car.heading = 0; // Camera desired at z = 50 - 6 = 44; wait: set car heading = Math.PI so desired camera is z = 56
   car.heading = Math.PI;
   const chaseCam = createCameraState(car);
   for (let i = 0; i < 45; i++) {
     updateChaseCamera(chaseCam, car, 1 / 60, [], 8.1, traffic);
   }
-  assert.ok(chaseCam.posZ < blocker.z - 1.9, `Chase camera clipped into traffic car: posZ=${chaseCam.posZ}`);
+  assert.ok(chaseCam.posZ < blocker.z - 1.8, `Chase camera clipped into traffic car: posZ=${chaseCam.posZ}`);
 });

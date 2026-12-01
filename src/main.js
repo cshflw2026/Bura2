@@ -30,10 +30,21 @@ import { SAVE_SEED } from './rng.js';
 import { createTrafficState, seedInitialTraffic, stepTraffic } from './traffic.js';
 import { createPedestrianState, seedInitialPedestrians, stepPedestrians } from './pedestrians.js';
 import {
+  resetCrimeImpactEvents,
   resolvePlayerCarVsTraffic,
   resolveCarsVsPedestrians,
+  resolvePlayerCarVsPolice,
   resolvePlayerVsAgents,
 } from './interactions.js';
+import { createWantedState, WANTED_STATES } from './wanted.js';
+import { createCrimeDetectorState } from './crimes.js';
+import { createPoliceState, resetPoliceState } from './police.js';
+import {
+  collectHudElements,
+  applyHudTranslations,
+  createLawHudController,
+  stepLawSystem,
+} from './hud-wanted.js';
 
 const params = new URLSearchParams(window.location.search);
 const isDebug = params.has('debug');
@@ -42,47 +53,10 @@ let currentLang = detectInitialLang();
 let paused = false;
 let deferredInstallPrompt = null;
 
-const el = {
-  canvas: document.getElementById('game-canvas'),
-  loadingOverlay: document.getElementById('loading-overlay'),
-  loadingTitle: document.getElementById('loading-title'),
-  loadingSub: document.getElementById('loading-sub'),
-  rotateTitle: document.getElementById('rotate-title'),
-  rotateHint: document.getElementById('rotate-hint'),
-  hud: document.getElementById('hud'),
-  lookZone: document.getElementById('look-zone'),
-  speedReadout: document.getElementById('speed-readout'),
-  speedValue: document.getElementById('speed-value'),
-  speedUnit: document.getElementById('speed-unit'),
-  btnPause: document.getElementById('btn-pause'),
-  footLeftControls: document.getElementById('foot-left-controls'),
-  footRightControls: document.getElementById('foot-right-controls'),
-  driveLeftControls: document.getElementById('drive-left-controls'),
-  driveRightControls: document.getElementById('drive-right-controls'),
-  moveStick: document.getElementById('move-stick'),
-  moveKnob: document.getElementById('move-knob'),
-  btnSprint: document.getElementById('btn-sprint'),
-  labelSprint: document.getElementById('label-sprint'),
-  btnContext: document.getElementById('btn-context'),
-  labelContext: document.getElementById('label-context'),
-  btnLeft: document.getElementById('btn-left'),
-  btnRight: document.getElementById('btn-right'),
-  btnGas: document.getElementById('btn-gas'),
-  btnBrake: document.getElementById('btn-brake'),
-  labelGas: document.getElementById('label-gas'),
-  labelBrake: document.getElementById('label-brake'),
-  pauseModal: document.getElementById('pause-modal'),
-  pauseTitle: document.getElementById('pause-title'),
-  btnResume: document.getElementById('btn-resume'),
-  btnRestart: document.getElementById('btn-restart'),
-  btnLighting: document.getElementById('btn-lighting'),
-  btnLang: document.getElementById('btn-lang'),
-  btnInstall: document.getElementById('btn-install'),
-  iosHint: document.getElementById('ios-install-hint'),
-  debugOverlay: document.getElementById('debug-overlay'),
-};
+const el = collectHudElements();
 
 const _camTargetScratch = { posX: 0, posY: 0, posZ: 0, lookX: 0, lookY: 0, lookZ: 0 };
+const _zeroInput = { moveX: 0, moveY: 0, sprint: false, steer: 0, throttle: 0, brake: 0, lookDeltaYaw: 0, lookDeltaPitch: 0 };
 
 function isStandaloneMode() {
   return (
@@ -105,35 +79,7 @@ function updateInstallUI() {
   el.btnInstall.hidden = !(deferredInstallPrompt || isIOS());
 }
 
-function applyTranslations(isNight) {
-  document.documentElement.lang = currentLang;
-  document.title = t(currentLang, 'appTitle');
-  el.loadingTitle.textContent = t(currentLang, 'appTitle');
-  el.loadingSub.textContent = t(currentLang, 'loading');
-  el.rotateTitle.textContent = t(currentLang, 'rotateTitle');
-  el.rotateHint.textContent = t(currentLang, 'rotateHint');
-  el.speedUnit.textContent = t(currentLang, 'speedUnit');
-  el.btnPause.setAttribute('aria-label', t(currentLang, 'pause'));
-  el.moveStick.setAttribute('aria-label', t(currentLang, 'moveStick'));
-  el.btnSprint.setAttribute('aria-label', t(currentLang, 'sprint'));
-  el.labelSprint.textContent = t(currentLang, 'sprint');
-  el.btnLeft.setAttribute('aria-label', t(currentLang, 'steerLeft'));
-  el.btnRight.setAttribute('aria-label', t(currentLang, 'steerRight'));
-  el.btnGas.setAttribute('aria-label', t(currentLang, 'gas'));
-  el.btnBrake.setAttribute('aria-label', t(currentLang, 'brake'));
-  el.labelGas.textContent = t(currentLang, 'gas');
-  el.labelBrake.textContent = t(currentLang, 'brake');
-  el.pauseTitle.textContent = t(currentLang, 'pausedTitle');
-  el.btnResume.textContent = t(currentLang, 'resume');
-  el.btnRestart.textContent = t(currentLang, 'restart');
-  el.btnLighting.textContent = t(
-    currentLang,
-    isNight ? 'lightingToGolden' : 'lightingToNight'
-  );
-  el.btnLang.textContent = t(currentLang, 'languageToggle');
-  el.btnInstall.textContent = t(currentLang, 'installApp');
-  el.iosHint.textContent = t(currentLang, 'iosInstallSteps');
-}
+const applyTranslations = (isNight) => applyHudTranslations(el, currentLang, isNight);
 
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
@@ -163,10 +109,13 @@ async function boot() {
   const player = createPlayerState();
   const traffic = createTrafficState(SAVE_SEED);
   const pedestrians = createPedestrianState(SAVE_SEED);
+  const wanted = createWantedState();
+  const crimes = createCrimeDetectorState();
+  const police = createPoliceState(SAVE_SEED);
+  const lawHud = createLawHudController(el);
   seedInitialTraffic(traffic, player.z, car, player);
   seedInitialPedestrians(pedestrians, player.z, world.worldColliders, car, player);
   const camState = createOnFootCameraState(player, world.buildingBoxes, car, traffic);
-
   if (params.get('mode') === 'night') {
     world.setNightMode(true);
     applyTranslations(true);
@@ -228,11 +177,16 @@ async function boot() {
     resetPlayerState(player);
     resetPoolInPlace(traffic, createTrafficState(SAVE_SEED));
     resetPoolInPlace(pedestrians, createPedestrianState(SAVE_SEED));
+    Object.assign(wanted, createWantedState());
+    Object.assign(crimes, createCrimeDetectorState());
+    resetPoliceState(police, SAVE_SEED);
+    lawHud.reset();
     seedInitialTraffic(traffic, player.z, car, player);
     seedInitialPedestrians(pedestrians, player.z, world.worldColliders, car, player);
     Object.assign(camState, createOnFootCameraState(player, world.buildingBoxes, car, traffic));
     inputs.clear();
     refreshHudMode(true);
+    lawHud.sync(wanted, currentLang, true);
     setPaused(false);
   });
 
@@ -245,13 +199,10 @@ async function boot() {
 
   el.btnLang.addEventListener('click', () => {
     currentLang = currentLang === 'hr' ? 'en' : 'hr';
-    try {
-      localStorage.setItem('lukavala_lang', currentLang);
-    } catch {
-      // Ignore storage errors.
-    }
+    try { localStorage.setItem('lukavala_lang', currentLang); } catch { /* ignore */ }
     applyTranslations(world.getNightMode());
     refreshHudMode(true);
+    lawHud.sync(wanted, currentLang, true);
   });
 
   el.btnInstall.addEventListener('click', async () => {
@@ -281,6 +232,8 @@ async function boot() {
     getPlayer: () => player,
     getTraffic: () => traffic,
     getPedestrians: () => pedestrians,
+    getPolice: () => police,
+    getWanted: () => wanted,
     getMode: () => player.mode,
     getCamera: () => camState,
     getBuildingBoxes: () => world.buildingBoxes,
@@ -288,10 +241,7 @@ async function boot() {
     getRenderCount: () => renderCount,
     getRenderStats: () => ({ ...world.renderer.info.render }),
     enterOrExit: handleContextAction,
-    setNightMode: (night) => {
-      world.setNightMode(night);
-      applyTranslations(night);
-    },
+    setNightMode: (night) => { world.setNightMode(night); applyTranslations(night); },
     setPaused,
   };
 
@@ -302,7 +252,8 @@ async function boot() {
   let debugAccum = 0;
 
   refreshHudMode(true);
-  world.syncFrame(car, player, traffic, pedestrians, camState, 0, 0);
+  lawHud.sync(wanted, currentLang, true);
+  world.syncFrame(car, player, traffic, pedestrians, police, camState, 0, 0);
   world.render();
   el.loadingOverlay.hidden = true;
   el.hud.hidden = false;
@@ -315,14 +266,14 @@ async function boot() {
     const elapsed = (now - startTime) * 0.001;
 
     if (!paused) {
-      const frameInput = inputs.sample();
-
+      const bustedLock = wanted.status === WANTED_STATES.BUSTED;
+      const frameInput = bustedLock ? _zeroInput : inputs.sample();
       if (player.mode === PLAYER_MODES.ON_FOOT) {
         stepPlayerOnFoot(player, frameInput, dt, car, world.worldColliders);
-        updateOnFootCamera(camState, player, dt, world.buildingBoxes, 8.5, car, traffic);
+        updateOnFootCamera(camState, player, dt, world.buildingBoxes, 8.5, car, traffic, police);
       } else if (player.mode === PLAYER_MODES.DRIVING) {
         stepCarPhysics(car, frameInput, dt, world.obstacles);
-        updateChaseCamera(camState, car, dt, world.buildingBoxes, 8.1, traffic);
+        updateChaseCamera(camState, car, dt, world.buildingBoxes, 8.1, traffic, police);
         const kmh = speedToKmh(car.speed);
         if (kmh !== lastSpeedDisplayed) {
           lastSpeedDisplayed = kmh;
@@ -351,16 +302,20 @@ async function boot() {
       }
 
       const focusZ = player.mode === PLAYER_MODES.DRIVING ? car.z : player.z;
+      resetCrimeImpactEvents(crimes.impactEvents);
       stepTraffic(traffic, dt, focusZ, car, player, pedestrians);
       stepPedestrians(pedestrians, dt, focusZ, world.worldColliders, car, player, traffic);
-      resolvePlayerCarVsTraffic(car, traffic);
-      resolveCarsVsPedestrians(car, traffic, pedestrians);
+      resolvePlayerCarVsTraffic(car, traffic, crimes.impactEvents);
+      resolveCarsVsPedestrians(car, traffic, pedestrians, crimes.impactEvents);
+      resolvePlayerCarVsPolice(car, police, crimes.impactEvents);
       resolvePlayerVsAgents(player, traffic, pedestrians);
+      stepLawSystem({ dt, wanted, crimes, police, player, car, pedestrians, traffic, world, camState, inputs, lawHud, refreshHudMode });
 
       refreshHudMode(false);
+      lawHud.sync(wanted, currentLang, false);
     }
 
-    world.syncFrame(car, player, traffic, pedestrians, camState, elapsed, paused ? 0 : dt);
+    world.syncFrame(car, player, traffic, pedestrians, police, camState, elapsed, paused ? 0 : dt);
     world.render();
     renderCount += 1;
 
@@ -374,7 +329,7 @@ async function boot() {
         const fps = Math.round(1000 / Math.max(1, emaFrameMs));
         const { calls, triangles } = world.renderer.info.render;
         const dpr = world.getPixelRatio().toFixed(2);
-        el.debugOverlay.textContent = `${emaFrameMs.toFixed(1)} ms | ${fps} fps | DPR ${dpr} | ${calls} draws | ${triangles} tris | T:${traffic.activeCount} P:${pedestrians.activeCount}`;
+        el.debugOverlay.textContent = `${emaFrameMs.toFixed(1)} ms | ${fps} fps | DPR ${dpr} | ${calls} draws | ${triangles} tris | W:${wanted.level}(${wanted.status[0]}) C:${police.activeCruisers} €${(wanted.walletCents / 100).toFixed(0)}`;
       }
     }
 

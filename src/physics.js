@@ -17,7 +17,7 @@ export const CAR_START = {
   heading: Math.PI, // Facing -Z along the harbor street (sea on left -X, town on right +X)
 };
 
-const MAX_FORWARD_SPEED = 22.0; // m/s (~79 km/h)
+const MAX_FORWARD_SPEED = 26.8; // m/s (~96 km/h, allows >90 km/h speeding near police)
 const MAX_REVERSE_SPEED = -7.5; // m/s
 const ENGINE_ACCEL = 15.5;
 const REVERSE_ACCEL = 11.0;

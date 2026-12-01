@@ -61,13 +61,27 @@
     <div id="hud" class="hud" hidden>
       <div id="look-zone" class="look-zone" aria-hidden="true"></div>
 
+      <div id="busted-fade" class="busted-fade" aria-hidden="true"></div>
+
       <div class="hud-top">
         <div id="speed-readout" class="speed-readout" aria-live="off" hidden>
           <span id="speed-value" class="speed-value">0</span>
           <span id="speed-unit" class="speed-unit">km/h</span>
         </div>
-        <div class="hud-top-spacer"></div>
-        <button id="btn-pause" class="hud-btn" type="button" aria-label="Pauza">
+
+        <div id="wanted-hud" class="wanted-hud" aria-label="Razina traženosti">
+          <div id="wanted-bar" class="wanted-bar">
+            <div id="wanted-stars" class="wanted-stars">
+              <svg class="wanted-star" viewBox="0 0 24 24" aria-hidden="true"><polygon points="12 2.4 14.9 8.6 21.8 9.5 16.7 14.3 18 21.1 12 17.8 6 21.1 7.3 14.3 2.2 9.5 9.1 8.6" /></svg>
+              <svg class="wanted-star" viewBox="0 0 24 24" aria-hidden="true"><polygon points="12 2.4 14.9 8.6 21.8 9.5 16.7 14.3 18 21.1 12 17.8 6 21.1 7.3 14.3 2.2 9.5 9.1 8.6" /></svg>
+              <svg class="wanted-star" viewBox="0 0 24 24" aria-hidden="true"><polygon points="12 2.4 14.9 8.6 21.8 9.5 16.7 14.3 18 21.1 12 17.8 6 21.1 7.3 14.3 2.2 9.5 9.1 8.6" /></svg>
+            </div>
+            <span id="wallet-value" class="wallet-value">500,00 €</span>
+          </div>
+          <div id="law-toast" class="law-toast" role="status" aria-live="polite" hidden></div>
+        </div>
+
+        <button id="btn-pause" class="hud-btn hud-pause-btn" type="button" aria-label="Pauza">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
             <rect x="6" y="5" width="4" height="14" rx="1.2" />
             <rect x="14" y="5" width="4" height="14" rx="1.2" />

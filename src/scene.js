@@ -6,8 +6,10 @@ import { buildCarRig } from './car-rig.js';
 import { buildHarborEnvironment } from './harbor.js';
 import { buildPlayerRig } from './player-rig.js';
 import { buildAgentPools } from './agent-pools.js';
+import { buildPolicePools } from './police-pools.js';
 import { TRAFFIC_CONFIG } from './traffic.js';
 import { PED_CONFIG } from './pedestrians.js';
+import { POLICE_CONFIG } from './police.js';
 
 const _sunOffset = new THREE.Vector3();
 
@@ -226,6 +228,18 @@ export async function createHarborScene(canvas) {
     pedCount: PED_CONFIG.poolSize,
   });
 
+  const policePools = buildPolicePools({
+    scene,
+    carGltf,
+    charGltf,
+    idleGltf,
+    walkGltf,
+    runGltf,
+    skinTex,
+    cruiserCount: POLICE_CONFIG.cruiserPoolSize,
+    officerCount: POLICE_CONFIG.officerPoolSize,
+  });
+
   const carRig = buildCarRig(carGltf, GOLDEN_PRESET.headlightEmissive);
   scene.add(carRig.carRoot);
 
@@ -337,12 +351,13 @@ export async function createHarborScene(canvas) {
       applyPixelRatio();
       renderer.setSize(window.innerWidth, window.innerHeight, false);
     },
-    syncFrame(car, player, traffic, pedestrians, camState, elapsed, dt) {
+    syncFrame(car, player, traffic, pedestrians, police, camState, elapsed, dt) {
       carRig.sync(car, isNight);
       if (player) {
         playerRig.sync(player, dt || 0);
       }
       agentPools.sync(traffic, pedestrians, isNight, dt || 0);
+      policePools.sync(police, isNight, dt || 0);
       camera.position.set(camState.posX, camState.posY, camState.posZ);
       camera.lookAt(camState.lookX, camState.lookY, camState.lookZ);
 

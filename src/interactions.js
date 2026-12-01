@@ -42,16 +42,31 @@ function pushActorFromTrafficCar(actor, c, actorRadius, clampWorld) {
   return hit;
 }
 
+export function resetCrimeImpactEvents(outEvents) {
+  if (!outEvents) return;
+  outEvents.hitPedestrian = false;
+  outEvents.victimIdx = -1;
+  outEvents.pedX = 0;
+  outEvents.pedZ = 0;
+  outEvents.rammedTraffic = false;
+  outEvents.ramX = 0;
+  outEvents.ramZ = 0;
+  outEvents.crashedPolice = false;
+  outEvents.policeX = 0;
+  outEvents.policeZ = 0;
+}
+
 /**
  * Simple bump response between player car and active ambient traffic.
  */
-export function resolvePlayerCarVsTraffic(playerCar, traffic) {
+export function resolvePlayerCarVsTraffic(playerCar, traffic, outEvents = null) {
   if (!playerCar || !traffic || !traffic.pool) return false;
   let anyBump = false;
   const sinH = Math.sin(playerCar.heading);
   const cosH = Math.cos(playerCar.heading);
   const minD = 1.92;
   const minDSq = minD * minD;
+  const prePlayerSpeed = playerCar.speed;
 
   for (let i = 0; i < traffic.pool.length; i++) {
     const c = traffic.pool[i];
@@ -82,6 +97,14 @@ export function resolvePlayerCarVsTraffic(playerCar, traffic) {
 
     if (hit) {
       anyBump = true;
+      const preTrafficVel = c.speed * c.dir;
+      const prePlayerVel = prePlayerSpeed * Math.cos(playerCar.heading);
+      const relSpeed = Math.abs(prePlayerVel - preTrafficVel);
+      if (outEvents && (relSpeed >= 5.5 || Math.abs(prePlayerSpeed) >= 6.0)) {
+        outEvents.rammedTraffic = true;
+        outEvents.ramX = c.x;
+        outEvents.ramZ = c.z;
+      }
       if (playerCar.x < WORLD_BOUNDS.roadMinX) playerCar.x = WORLD_BOUNDS.roadMinX;
       if (playerCar.x > WORLD_BOUNDS.roadMaxX) playerCar.x = WORLD_BOUNDS.roadMaxX;
       if (playerCar.z < WORLD_BOUNDS.minZ) playerCar.z = WORLD_BOUNDS.minZ;
@@ -99,7 +122,7 @@ export function resolvePlayerCarVsTraffic(playerCar, traffic) {
 /**
  * Vehicle-to-pedestrian touch detection: sharply slows car and triggers recoverable stumble/flinch.
  */
-export function resolveCarsVsPedestrians(playerCar, traffic, pedestrians) {
+export function resolveCarsVsPedestrians(playerCar, traffic, pedestrians, outEvents = null) {
   if (!pedestrians || !pedestrians.pool) return 0;
   let flinches = 0;
   const minD = 0.96 + PED_CONFIG.radius;
@@ -130,7 +153,15 @@ export function resolveCarsVsPedestrians(playerCar, traffic, pedestrians) {
       if (touched && Math.abs(playerCar.speed) > 0.45) {
         playerCar.speed *= 0.25;
         playerCar.colliding = true;
-        if (triggerPedestrianFlinch(p, playerCar.x, playerCar.z)) flinches += 1;
+        if (triggerPedestrianFlinch(p, playerCar.x, playerCar.z)) {
+          flinches += 1;
+          if (outEvents) {
+            outEvents.hitPedestrian = true;
+            outEvents.victimIdx = i;
+            outEvents.pedX = p.x;
+            outEvents.pedZ = p.z;
+          }
+        }
       }
     }
 
@@ -164,6 +195,75 @@ export function resolveCarsVsPedestrians(playerCar, traffic, pedestrians) {
     }
   }
   return flinches;
+}
+
+/**
+ * Collision separation between player car and active police cruisers.
+ */
+export function resolvePlayerCarVsPolice(playerCar, police, outEvents = null) {
+  if (!playerCar || !police || !police.cruisers) return false;
+  let anyCrash = false;
+  const sinH = Math.sin(playerCar.heading);
+  const cosH = Math.cos(playerCar.heading);
+  const minD = 1.92;
+  const minDSq = minD * minD;
+  const prePlayerSpeed = playerCar.speed;
+
+  for (let i = 0; i < police.cruisers.length; i++) {
+    const u = police.cruisers[i];
+    if (!u.active) continue;
+    if (Math.abs(playerCar.x - u.x) > 4.2 || Math.abs(playerCar.z - u.z) > 4.6) continue;
+
+    const uSin = Math.sin(u.heading);
+    const uCos = Math.cos(u.heading);
+    let hit = false;
+
+    for (let a = 0; a < 3; a++) {
+      const px = playerCar.x + sinH * CAR_OFFSETS[a];
+      const pz = playerCar.z + cosH * CAR_OFFSETS[a];
+      for (let b = 0; b < 3; b++) {
+        const ux = u.x + uSin * CAR_OFFSETS[b];
+        const uz = u.z + uCos * CAR_OFFSETS[b];
+        const dx = px - ux;
+        const dz = pz - uz;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < minDSq) {
+          hit = true;
+          const d = dSq > 1e-6 ? Math.sqrt(dSq) : 0.01;
+          const push = minD - d;
+          const nx = dSq > 1e-6 ? dx / d : (playerCar.x >= u.x ? 1 : -1);
+          const nz = dSq > 1e-6 ? dz / d : 0;
+          playerCar.x += nx * push * 0.65;
+          playerCar.z += nz * push * 0.65;
+          u.x -= nx * push * 0.35;
+          u.z -= nz * push * 0.35;
+        }
+      }
+    }
+
+    if (hit) {
+      anyCrash = true;
+      const relVx = sinH * prePlayerSpeed - uSin * u.speed;
+      const relVz = cosH * prePlayerSpeed - uCos * u.speed;
+      const relSpeed = Math.hypot(relVx, relVz);
+      if (outEvents && (relSpeed >= 3.5 || Math.abs(prePlayerSpeed) >= 3.5)) {
+        outEvents.crashedPolice = true;
+        outEvents.policeX = u.x;
+        outEvents.policeZ = u.z;
+      }
+      if (playerCar.x < WORLD_BOUNDS.roadMinX) playerCar.x = WORLD_BOUNDS.roadMinX;
+      if (playerCar.x > WORLD_BOUNDS.roadMaxX) playerCar.x = WORLD_BOUNDS.roadMaxX;
+      if (playerCar.z < WORLD_BOUNDS.minZ) playerCar.z = WORLD_BOUNDS.minZ;
+      if (playerCar.z > WORLD_BOUNDS.maxZ) playerCar.z = WORLD_BOUNDS.maxZ;
+      if (u.x < WORLD_BOUNDS.roadMinX) u.x = WORLD_BOUNDS.roadMinX;
+      if (u.x > WORLD_BOUNDS.roadMaxX) u.x = WORLD_BOUNDS.roadMaxX;
+      playerCar.speed *= 0.4;
+      playerCar.colliding = true;
+      u.speed *= 0.3;
+      u.braking = true;
+    }
+  }
+  return anyCrash;
 }
 
 /**

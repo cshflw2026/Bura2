@@ -1,0 +1,236 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { SAVE_SEED } from '../src/rng.js';
+import { createCarState, stepCarPhysics, resetCarState, WORLD_BOUNDS } from '../src/physics.js';
+import { createPlayerState, PLAYER_MODES, stepPlayerOnFoot } from '../src/player.js';
+import { createTrafficState, seedInitialTraffic, stepTraffic, TRAFFIC_CONFIG } from '../src/traffic.js';
+import { createPedestrianState, seedInitialPedestrians, stepPedestrians, PED_CONFIG } from '../src/pedestrians.js';
+import {
+  resetCrimeImpactEvents,
+  resolvePlayerCarVsTraffic,
+  resolveCarsVsPedestrians,
+  resolvePlayerCarVsPolice,
+  resolvePlayerVsAgents,
+} from '../src/interactions.js';
+import {
+  createWantedState,
+  registerWitnessedCrime,
+  stepWanted,
+  completeBustedRespawn,
+  WANTED_STATES,
+} from '../src/wanted.js';
+import { createCrimeDetectorState, stepCrimeDetection } from '../src/crimes.js';
+import {
+  createPoliceState,
+  stepPolice,
+  POLICE_CONFIG,
+} from '../src/police.js';
+
+function makeColliders() {
+  return {
+    boxes: [{ minX: 8.6, maxX: 16, minZ: -120, maxZ: 120 }],
+    circles: [{ x: -8.6, z: 30, r: 0.45 }],
+  };
+}
+
+test('police spawn behind player deterministically matching wanted level 1-3 and despawn when CLEAN or >150m', () => {
+  const colliders = makeColliders();
+  const runSeeded = () => {
+    const police = createPoliceState(SAVE_SEED);
+    const wanted = createWantedState();
+    const player = createPlayerState();
+    player.mode = PLAYER_MODES.DRIVING;
+    const car = createCarState();
+    car.x = -2.15;
+    car.z = 50;
+    car.heading = Math.PI;
+
+    registerWitnessedCrime(wanted, 1);
+    stepPolice(police, 1 / 60, wanted, player, car, colliders, null);
+    assert.equal(police.activeCruisers, 1);
+    const firstZ = police.cruisers[0].z;
+    // Car faces -Z (heading = PI), so behind player is +Z (44-62m)
+    assert.ok(firstZ >= car.z + 40 && firstZ <= car.z + 64, `Expected spawn behind car, got z=${firstZ}`);
+
+    registerWitnessedCrime(wanted, 1);
+    registerWitnessedCrime(wanted, 1);
+    stepPolice(police, 1 / 60, wanted, player, car, colliders, null);
+    assert.equal(police.activeCruisers, 3);
+    assert.ok(POLICE_CONFIG.sirenFreqHz <= 3.0);
+
+    // Move player > 150m away on extended test coordinate -> cruiser >150m despawns & respawns behind
+    car.z = -110;
+    stepPolice(police, 1 / 60, wanted, player, car, colliders, null);
+    for (let i = 0; i < police.cruisers.length; i++) {
+      if (police.cruisers[i].active) {
+        assert.ok(Math.abs(police.cruisers[i].z - car.z) <= 150, 'Active cruiser stayed >150m away');
+      }
+    }
+
+    // Complete busted respawn -> CLEAN despawns all units
+    wanted.status = WANTED_STATES.BUSTED;
+    completeBustedRespawn(wanted);
+    stepPolice(police, 1 / 60, wanted, player, car, colliders, null);
+    assert.equal(police.activeCruisers, 0);
+    return firstZ;
+  };
+
+  const zA = runSeeded();
+  const zB = runSeeded();
+  assert.equal(zA, zB, 'Same seed must produce identical cruiser spawn');
+});
+
+test('police bust stopped player car within 3m (2.5s) and on-foot officers bust within 2.5m (2.0s)', () => {
+  const colliders = makeColliders();
+  const wanted = createWantedState();
+  const police = createPoliceState(SAVE_SEED);
+  const player = createPlayerState();
+  const car = createCarState();
+
+  // Case 1: Driving car stopped & cruiser pinning <= 3m for 2.5s -> BUSTED
+  player.mode = PLAYER_MODES.DRIVING;
+  car.x = -2.15;
+  car.z = 20;
+  car.speed = 0;
+  registerWitnessedCrime(wanted, 1);
+  stepPolice(police, 1 / 60, wanted, player, car, colliders, null);
+  police.cruisers[0].x = -2.15;
+  police.cruisers[0].z = 22.4;
+  police.cruisers[0].speed = 0;
+
+  for (let i = 0; i < 160; i++) {
+    police.cruisers[0].x = -2.15;
+    police.cruisers[0].z = 22.4;
+    const obs = stepPolice(police, 1 / 60, wanted, player, car, colliders, null);
+    stepWanted(wanted, 1 / 60, obs);
+    if (wanted.status === WANTED_STATES.BUSTED) break;
+  }
+  assert.equal(wanted.status, WANTED_STATES.BUSTED);
+  assert.equal(wanted.walletCents, 45000);
+  completeBustedRespawn(wanted);
+
+  // Case 2: On-foot player approached by cruiser + deployed officer -> officer busts in 2.0s
+  const police2 = createPoliceState(SAVE_SEED);
+  registerWitnessedCrime(wanted, 2); // L2 = 10000 cents fine
+  player.mode = PLAYER_MODES.ON_FOOT;
+  player.visible = true;
+  player.x = -6.0;
+  player.z = 20.0;
+  stepPolice(police2, 1 / 60, wanted, player, car, colliders, null);
+  police2.cruisers[0].x = -2.25;
+  police2.cruisers[0].z = 20.5;
+  police2.cruisers[0].speed = 0;
+
+  for (let i = 0; i < 360; i++) {
+    const obs = stepPolice(police2, 1 / 60, wanted, player, car, colliders, null);
+    stepWanted(wanted, 1 / 60, obs);
+    assert.ok(police2.officers[0].x >= POLICE_CONFIG.seaSideMinX - 0.05);
+    assert.ok(police2.officers[0].x <= POLICE_CONFIG.townSideMaxX + 0.05);
+    if (wanted.status === WANTED_STATES.BUSTED) break;
+  }
+  assert.equal(wanted.status, WANTED_STATES.BUSTED);
+  assert.equal(wanted.walletCents, 35000);
+});
+
+test('3-minute (10,800-step) repeated-crime pursuit simulation maintains constant pools, zero NaNs, and stable step latency', () => {
+  const colliders = makeColliders();
+  const car = createCarState();
+  const player = createPlayerState();
+  const traffic = createTrafficState(SAVE_SEED);
+  const pedestrians = createPedestrianState(SAVE_SEED);
+  const police = createPoliceState(SAVE_SEED);
+  const wanted = createWantedState();
+  const crimes = createCrimeDetectorState();
+
+  seedInitialTraffic(traffic, player.z, car, player);
+  seedInitialPedestrians(pedestrians, player.z, colliders, car, player);
+
+  let earlyNs = 0;
+  let lateNs = 0;
+  const dt = 1 / 60;
+  const driveInput = { steer: 0, throttle: 0.85, brake: 0 };
+  const footInput = { moveX: 0, moveY: 1, sprint: false, lookDeltaYaw: 0, lookDeltaPitch: 0 };
+
+  for (let step = 0; step < 10800; step++) {
+    const t0 = process.hrtime.bigint();
+    if (wanted.status === WANTED_STATES.BUSTED && wanted.outcomeTimer <= 0) {
+      completeBustedRespawn(wanted);
+      resetCarState(car);
+      player.mode = PLAYER_MODES.ON_FOOT;
+      player.visible = true;
+      player.x = -5.5;
+      player.z = 86;
+      player.speed = 0;
+      stepPolice(police, dt, wanted, player, car, colliders, traffic);
+    }
+
+    // Periodically inject witnessed crimes & switch between driving and on-foot
+    if (step % 900 === 20 && wanted.status !== WANTED_STATES.BUSTED) {
+      registerWitnessedCrime(wanted, (step / 900) % 2 === 0 ? 1 : 2);
+    }
+
+    const cycle = step % 1800;
+    if (cycle < 300) {
+      player.mode = PLAYER_MODES.ON_FOOT;
+      player.visible = true;
+      footInput.moveY = cycle < 150 ? 1 : -1;
+      stepPlayerOnFoot(player, footInput, dt, car, colliders);
+    } else {
+      player.mode = PLAYER_MODES.DRIVING;
+      player.visible = false;
+      driveInput.throttle = car.z > -95 ? 0.8 : 0;
+      driveInput.brake = car.z <= -95 ? 0.6 : 0;
+      driveInput.steer = Math.sin(step * 0.015) * 0.14;
+      stepCarPhysics(car, driveInput, dt, colliders.boxes);
+      if (car.z < -108) car.heading = 0;
+      else if (car.z > 108) car.heading = Math.PI;
+    }
+
+    const focusZ = player.mode === PLAYER_MODES.DRIVING ? car.z : player.z;
+    resetCrimeImpactEvents(crimes.impactEvents);
+    stepTraffic(traffic, dt, focusZ, car, player, pedestrians);
+    stepPedestrians(pedestrians, dt, focusZ, colliders, car, player, traffic);
+    resolvePlayerCarVsTraffic(car, traffic, crimes.impactEvents);
+    resolveCarsVsPedestrians(car, traffic, pedestrians, crimes.impactEvents);
+    resolvePlayerCarVsPolice(car, police, crimes.impactEvents);
+    resolvePlayerVsAgents(player, traffic, pedestrians);
+    stepCrimeDetection(crimes, dt, wanted, player, car, pedestrians, police, colliders.boxes);
+    const policeObs = stepPolice(police, dt, wanted, player, car, colliders, traffic);
+    stepWanted(wanted, dt, policeObs);
+
+    const elapsedNs = Number(process.hrtime.bigint() - t0);
+    if (step >= 600 && step < 3000) earlyNs += elapsedNs;
+    if (step >= 8400 && step < 10800) lateNs += elapsedNs;
+
+    if (step % 240 === 0) {
+      assert.equal(police.cruisers.length, POLICE_CONFIG.cruiserPoolSize);
+      assert.equal(police.officers.length, POLICE_CONFIG.officerPoolSize);
+      assert.equal(traffic.pool.length, TRAFFIC_CONFIG.poolSize);
+      assert.equal(pedestrians.pool.length, PED_CONFIG.poolSize);
+      assert.ok(wanted.walletCents >= 0);
+      assert.ok(wanted.level >= 0 && wanted.level <= 3);
+
+      for (let i = 0; i < police.cruisers.length; i++) {
+        const u = police.cruisers[i];
+        if (!u.active) continue;
+        assert.ok(Number.isFinite(u.x) && Number.isFinite(u.z) && Number.isFinite(u.speed) && Number.isFinite(u.heading));
+        assert.ok(u.x >= WORLD_BOUNDS.roadMinX && u.x <= WORLD_BOUNDS.roadMaxX);
+        for (let j = i + 1; j < police.cruisers.length; j++) {
+          const b = police.cruisers[j];
+          if (!b.active) continue;
+          assert.ok(Math.hypot(u.x - b.x, u.z - b.z) >= 1.75, 'Police cruisers overlapped');
+        }
+      }
+      for (let i = 0; i < police.officers.length; i++) {
+        const o = police.officers[i];
+        if (!o.active) continue;
+        assert.ok(Number.isFinite(o.x) && Number.isFinite(o.z) && Number.isFinite(o.heading));
+      }
+    }
+  }
+
+  const earlyMs = (earlyNs / 2400) / 1e6;
+  const lateMs = (lateNs / 2400) / 1e6;
+  assert.ok(lateMs < Math.max(0.35, earlyMs * 2.5), `Step latency drifted: early=${earlyMs.toFixed(4)}ms late=${lateMs.toFixed(4)}ms`);
+});

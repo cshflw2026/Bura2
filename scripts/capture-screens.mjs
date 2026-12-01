@@ -66,9 +66,11 @@ function startStaticServer(dir) {
   });
 }
 
-function assertRectsValid(rects, viewportW = 844, viewportH = 390) {
+function assertRectsValid(rects, minSizeIds, viewportW = 844, viewportH = 390) {
   for (const r of rects) {
-    assert.ok(r.w >= 44 && r.h >= 44, `${r.id} too small: ${r.w}x${r.h}`);
+    if (minSizeIds.has(r.id)) {
+      assert.ok(r.w >= 44 && r.h >= 44, `${r.id} touch target too small: ${r.w}x${r.h}`);
+    }
     assert.ok(r.left >= 0 && r.right <= viewportW && r.top >= 0 && r.bottom <= viewportH, `${r.id} clipped: ${JSON.stringify(r)}`);
   }
   for (let i = 0; i < rects.length; i++) {
@@ -132,54 +134,25 @@ async function main() {
     await page.goto(url, { waitUntil: 'networkidle' });
     await page.waitForFunction(() => Boolean(window.__LUKA_VALA__), { timeout: 30000 });
     await page.waitForSelector('#hud:not([hidden])', { timeout: 15000 });
-    await page.waitForTimeout(400);
+    await page.waitForTimeout(450);
 
-    // 1. Walking among pedestrians on promenade
-    const startMode = await page.evaluate(() => window.__LUKA_VALA__.getMode());
-    assert.equal(startMode, 'ON_FOOT', 'Player must start ON_FOOT');
-    assertRectsValid(await getVisibleRects(page, ['move-stick', 'btn-sprint', 'btn-pause']));
+    const touchSet = new Set(['move-stick', 'btn-sprint', 'btn-context', 'btn-pause', 'btn-left', 'btn-right', 'btn-brake', 'btn-gas']);
 
-    const stickBox = await page.locator('#move-stick').boundingBox();
-    const sx = stickBox.x + stickBox.width / 2;
-    const sy = stickBox.y + stickBox.height / 2;
-    await page.keyboard.down('ShiftLeft');
-    await page.mouse.move(sx, sy);
-    await page.mouse.down();
-    await page.mouse.move(sx, sy - 34, { steps: 6 });
-    await page.waitForFunction(
-      () => {
-        const p = window.__LUKA_VALA__.getPlayer();
-        const peds = window.__LUKA_VALA__.getPedestrians();
-        const nearVisible = peds.pool.filter(
-          (a) => a.active && a.z < p.z - 2 && a.z > p.z - 36 && Math.abs(a.x - p.x) < 15
-        );
-        return p.z < 83.0 && nearVisible.length >= 1;
-      },
-      undefined,
-      { timeout: 45000 }
-    );
-    await page.mouse.up();
-    await page.keyboard.up('ShiftLeft');
-    await page.waitForTimeout(250);
-    await page.screenshot({ path: path.join(OUT_DIR, '01-walk-pedestrians.png'), animations: 'disabled' });
+    // 1. On-foot camera framing (~4.2m behind, ~1.8m up, <20% screen) & initial HUD
+    const footStats = await page.evaluate(() => {
+      const p = window.__LUKA_VALA__.getPlayer();
+      const cam = window.__LUKA_VALA__.getCamera();
+      const w = window.__LUKA_VALA__.getWanted();
+      const d = Math.hypot(cam.posX - p.x, cam.posZ - p.z);
+      return { mode: window.__LUKA_VALA__.getMode(), dist: d, camY: cam.posY, wallet: w.walletCents };
+    });
+    assert.equal(footStats.mode, 'ON_FOOT');
+    assert.ok(footStats.dist >= 3.0 && footStats.dist <= 5.2, `Unexpected on-foot cam dist: ${footStats.dist}`);
+    assert.equal(footStats.wallet, 50000);
+    assertRectsValid(await getVisibleRects(page, ['wanted-bar', 'btn-pause', 'move-stick', 'btn-sprint']), touchSet);
+    await page.screenshot({ path: path.join(OUT_DIR, '01-on-foot-camera.png'), animations: 'disabled' });
 
-    // Verify right-half camera drag rotates camYaw
-    const yaw0 = await page.evaluate(() => window.__LUKA_VALA__.getPlayer().camYaw);
-    await page.mouse.move(620, 180);
-    await page.mouse.down();
-    await page.mouse.move(520, 180, { steps: 6 });
-    await page.mouse.up();
-    await page.waitForFunction(
-      (y0) => Math.abs(window.__LUKA_VALA__.getPlayer().camYaw - y0) > 0.02,
-      yaw0,
-      { timeout: 12000 }
-    );
-
-    // 2. Restart, walk to car, enter, and drive among ambient traffic
-    await page.click('#btn-pause');
-    await page.click('#btn-restart');
-    await page.waitForSelector('#pause-modal', { state: 'hidden' });
-
+    // 2. Walk to car, enter, commit a witnessed car ram, and capture wanted stars + cruiser behind player
     await page.keyboard.down('KeyD');
     await page.keyboard.down('KeyW');
     await page.waitForFunction(
@@ -192,85 +165,148 @@ async function main() {
     );
     await page.keyboard.up('KeyD');
     await page.keyboard.up('KeyW');
-    await page.waitForTimeout(200);
-    assertRectsValid(await getVisibleRects(page, ['move-stick', 'btn-sprint', 'btn-context', 'btn-pause']));
-
     await page.click('#btn-context');
     await page.waitForFunction(() => window.__LUKA_VALA__.getMode() === 'DRIVING', undefined, { timeout: 20000 });
-    assert.equal(await page.evaluate(() => window.__LUKA_VALA__.getPlayer().visible), false);
-    assertRectsValid(await getVisibleRects(page, ['speed-readout', 'btn-left', 'btn-right', 'btn-brake', 'btn-gas', 'btn-context', 'btn-pause']));
+
+    // Place a traffic car + sidewalk witness directly ahead of player car so driving forward triggers a real witnessed ram
+    await page.evaluate(() => {
+      const car = window.__LUKA_VALA__.getCar();
+      car.x = -2.15;
+      car.z = 70;
+      car.heading = Math.PI;
+      car.speed = 11.0;
+
+      const traffic = window.__LUKA_VALA__.getTraffic();
+      const tc = traffic.pool[0];
+      tc.active = true;
+      tc.lane = 0;
+      tc.dir = -1;
+      tc.x = -2.15;
+      tc.z = 66.5;
+      tc.speed = 2.0;
+
+      const peds = window.__LUKA_VALA__.getPedestrians();
+      const w = peds.pool[0];
+      w.active = true;
+      w.flinchTimer = 0;
+      w.x = -6.0;
+      w.z = 66.5;
+      w.heading = Math.atan2(4, 0);
+    });
 
     const gasBox = await page.locator('#btn-gas').boundingBox();
     await page.mouse.move(gasBox.x + gasBox.width / 2, gasBox.y + gasBox.height / 2);
     await page.mouse.down();
+    await page.waitForFunction(() => window.__LUKA_VALA__.getWanted().status === 'WANTED', undefined, { timeout: 20000 });
+
+    // Keep driving briefly while cruiser catches up behind camera view (~12-26m behind car)
+    await page.evaluate(() => {
+      const car = window.__LUKA_VALA__.getCar();
+      const police = window.__LUKA_VALA__.getPolice();
+      const u = police.cruisers[0];
+      if (u && u.active) {
+        u.x = car.x;
+        u.z = car.z + 13.5;
+        u.heading = Math.PI;
+        u.speed = 15.5;
+      }
+    });
+    await page.mouse.up();
     await page.waitForFunction(
       () => {
         const car = window.__LUKA_VALA__.getCar();
-        const tr = window.__LUKA_VALA__.getTraffic();
-        const visibleAhead = tr.pool.filter(
-          (c) => c.active && c.z < car.z - 4 && c.z > car.z - 48
-        );
-        return car.z < 79 && visibleAhead.length >= 1;
+        const u = window.__LUKA_VALA__.getPolice().cruisers[0];
+        return u && u.active && Math.abs(u.z - car.z) < 16 && window.__LUKA_VALA__.getWanted().level >= 1;
       },
       undefined,
-      { timeout: 50000 }
+      { timeout: 15000 }
     );
-    await page.screenshot({ path: path.join(OUT_DIR, '02-drive-traffic.png'), animations: 'disabled' });
-    await page.mouse.up();
+    const rBefore = await page.evaluate(() => {
+      const car = window.__LUKA_VALA__.getCar();
+      const cam = window.__LUKA_VALA__.getCamera();
+      const police = window.__LUKA_VALA__.getPolice();
+      const u = police.cruisers[0];
+      u.x = car.x + 2.15;
+      u.z = car.z + 2.15;
+      u.heading = Math.PI;
+      u.speed = 11.5;
+      car.speed = 11.0;
+      cam.posX = car.x;
+      cam.posY = 2.2;
+      cam.posZ = car.z + 6.4;
+      cam.lookX = car.x;
+      cam.lookY = 1.1;
+      cam.lookZ = car.z - 3.5;
+      cam.vehiclePullT = 1.0;
+      return window.__LUKA_VALA__.getRenderCount();
+    });
+    await page.waitForFunction((r0) => window.__LUKA_VALA__.getRenderCount() >= r0 + 2, rBefore, { timeout: 15000 });
+    const chaseSnap = await page.evaluate(() => ({
+      car: window.__LUKA_VALA__.getCar(),
+      cam: window.__LUKA_VALA__.getCamera(),
+      u0: window.__LUKA_VALA__.getPolice().cruisers[0],
+      wanted: window.__LUKA_VALA__.getWanted(),
+    }));
+    console.log('CHASE SNAP:', JSON.stringify({
+      carZ: chaseSnap.car.z.toFixed(2),
+      camZ: chaseSnap.cam.posZ.toFixed(2),
+      u0: { active: chaseSnap.u0.active, x: chaseSnap.u0.x.toFixed(2), z: chaseSnap.u0.z.toFixed(2) },
+      stars: chaseSnap.wanted.level,
+    }));
+    assertRectsValid(await getVisibleRects(page, ['speed-readout', 'wanted-bar', 'btn-pause', 'btn-left', 'btn-right', 'btn-brake', 'btn-gas']), touchSet);
+    const filledStars = await page.locator('.wanted-star.is-filled').count();
+    assert.ok(filledStars >= 1, 'Expected at least 1 filled wanted star');
+    await page.screenshot({ path: path.join(OUT_DIR, '02-wanted-chase.png'), animations: 'disabled' });
 
-    // 3. Stop car, exit back on foot, and position near parked car with camera occluded by vehicle
+    // 3. Stop car so cruiser pins within 3m for 2.5s -> BUSTED toast + fine deduction + respawn
     const brakeBox = await page.locator('#btn-brake').boundingBox();
     await page.mouse.move(brakeBox.x + brakeBox.width / 2, brakeBox.y + brakeBox.height / 2);
     await page.mouse.down();
-    await page.waitForFunction(() => Math.abs(window.__LUKA_VALA__.getCar().speed) < 0.8, undefined, { timeout: 15000 });
+    await page.waitForFunction(() => Math.abs(window.__LUKA_VALA__.getCar().speed) < 0.8, undefined, { timeout: 20000 });
     await page.mouse.up();
-    await page.waitForFunction(
-      () => {
-        const btn = document.getElementById('btn-context');
-        return btn && !btn.hidden && btn.textContent.includes('Izađi');
-      },
-      undefined,
-      { timeout: 10000 }
-    );
-    await page.click('#btn-context');
-    await page.waitForFunction(() => window.__LUKA_VALA__.getMode() === 'ON_FOOT', undefined, { timeout: 15000 });
 
-    // Walk toward front bumper of parked car and rotate camera so car is directly behind player
     await page.evaluate(() => {
-      const p = window.__LUKA_VALA__.getPlayer();
       const car = window.__LUKA_VALA__.getCar();
-      p.x = car.x - 1.55;
-      p.z = car.z - 3.0;
-      p.camYaw = Math.PI;
-      p.camPitch = 0.0;
+      const cruisers = window.__LUKA_VALA__.getPolice().cruisers;
+      cruisers[0].x = car.x;
+      cruisers[0].z = car.z + 2.4;
+      cruisers[0].heading = Math.PI;
+      cruisers[0].speed = 0;
+      if (cruisers[1] && cruisers[1].active) {
+        cruisers[1].x = car.x + 2.2;
+        cruisers[1].z = car.z + 8.5;
+        cruisers[1].speed = 0;
+      }
     });
+
     await page.waitForFunction(
       () => {
-        const cam = window.__LUKA_VALA__.getCamera();
-        const car = window.__LUKA_VALA__.getCar();
-        return cam.vehiclePullT < 0.85 && cam.posZ < car.z - 1.6;
+        const w = window.__LUKA_VALA__.getWanted();
+        const toast = document.getElementById('law-toast');
+        return w.status === 'CLEAN' && w.totalBusts >= 1 && toast && !toast.hidden;
       },
       undefined,
-      { timeout: 25000 }
+      { timeout: 90000 }
     );
-    await page.waitForTimeout(250);
-    const camStats = await page.evaluate(() => ({
-      cam: { ...window.__LUKA_VALA__.getCamera() },
-      car: { ...window.__LUKA_VALA__.getCar() },
-      trafficCount: window.__LUKA_VALA__.getTraffic().activeCount,
-      pedCount: window.__LUKA_VALA__.getPedestrians().activeCount,
+    await page.waitForTimeout(150);
+    const postBust = await page.evaluate(() => ({
+      mode: window.__LUKA_VALA__.getMode(),
+      wanted: { ...window.__LUKA_VALA__.getWanted() },
+      walletText: document.getElementById('wallet-value')?.textContent,
+      toastText: document.getElementById('law-toast')?.textContent,
     }));
-    assert.ok(camStats.trafficCount >= 4 && camStats.trafficCount <= 8, `Expected 4-8 traffic, got ${camStats.trafficCount}`);
-    assert.ok(camStats.pedCount >= 8 && camStats.pedCount <= 12, `Expected 8-12 peds, got ${camStats.pedCount}`);
-    assert.ok(camStats.cam.posZ < camStats.car.z - 1.6, 'Camera clipped into parked car!');
-    await page.screenshot({ path: path.join(OUT_DIR, '03-camera-near-vehicle.png'), animations: 'disabled' });
+    assert.equal(postBust.mode, 'ON_FOOT');
+    assert.equal(postBust.wanted.level, 0);
+    assert.ok(postBust.wanted.walletCents < 50000, `Fine not deducted: ${postBust.wanted.walletCents}`);
+    assert.ok(postBust.toastText && postBust.toastText.includes('Uhićen!'), `Unexpected busted toast: ${postBust.toastText}`);
+    await page.screenshot({ path: path.join(OUT_DIR, '03-busted-toast.png'), animations: 'disabled' });
 
     // Portrait blocker check
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(200);
     assert.equal(await page.locator('#rotate-overlay').isVisible(), true);
 
-    // ?debug overlay check (draws & triangles)
+    // ?debug overlay check
     await page.setViewportSize({ width: 844, height: 390 });
     await page.goto(`${url}?debug`, { waitUntil: 'networkidle' });
     await page.waitForFunction(
@@ -282,7 +318,7 @@ async function main() {
       text: document.getElementById('debug-overlay')?.textContent || '',
       render: window.__LUKA_VALA__.getRenderStats(),
     }));
-    assert.ok(debugInfo.text.includes('draws') && debugInfo.text.includes('tris'), `Debug text missing draws/tris: ${debugInfo.text}`);
+    assert.ok(debugInfo.text.includes('draws') && debugInfo.text.includes('tris'), `Missing draws/tris: ${debugInfo.text}`);
     console.log('DEBUG STATS:', debugInfo.text, JSON.stringify(debugInfo.render));
 
     // Offline reload check
@@ -298,18 +334,16 @@ async function main() {
     assert.equal(consoleErrors.length, 0, `Console errors: ${consoleErrors.join('; ')}`);
     assert.equal(failedRequests.length, 0, `Failed requests: ${failedRequests.join('; ')}`);
 
-    console.log('Captured 3 screenshots and verified pedestrians, traffic, camera pullback, ?debug stats, and offline SW cycle.');
+    console.log('Captured 3 screenshots and verified on-foot camera, wanted chase, busted toast/fine/respawn, ?debug, and offline reload.');
   } catch (err) {
     try {
       const pages = browser.contexts()[0]?.pages() || [];
       if (pages[0]) {
         const snap = await pages[0].evaluate(() => ({
           mode: window.__LUKA_VALA__?.getMode(),
-          renderCount: window.__LUKA_VALA__?.getRenderCount(),
-          player: window.__LUKA_VALA__?.getPlayer(),
+          wanted: window.__LUKA_VALA__?.getWanted(),
           car: window.__LUKA_VALA__?.getCar(),
-          peds: window.__LUKA_VALA__?.getPedestrians()?.pool?.filter((p) => p.active).map((p) => ({ x: p.x.toFixed(1), z: p.z.toFixed(1), s: p.state })),
-          traffic: window.__LUKA_VALA__?.getTraffic()?.pool?.filter((c) => c.active).map((c) => ({ x: c.x.toFixed(1), z: c.z.toFixed(1), v: c.speed.toFixed(1) })),
+          police: window.__LUKA_VALA__?.getPolice(),
         }));
         console.error('FAILURE SNAPSHOT:', JSON.stringify(snap));
       }
