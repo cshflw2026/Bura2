@@ -1,0 +1,326 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { createAdriaticWater } from './water.js';
+import { buildCarRig } from './car-rig.js';
+import { buildHarborEnvironment } from './harbor.js';
+
+const _sunOffset = new THREE.Vector3();
+
+const GOLDEN_PRESET = {
+  sunDir: new THREE.Vector3(-0.82, 0.2588, -0.51).normalize(), // ~15 deg elevation
+  sunColor: 0xffcf88,
+  sunIntensity: 2.75,
+  hemiSky: 0x8cc0ee,
+  hemiGround: 0xb98d5c,
+  hemiIntensity: 0.95,
+  fogColor: 0xebb686,
+  fogDensity: 0.004,
+  skyHorizon: 0xf4b179,
+  skyZenith: 0x3b71a8,
+  skyGlow: 0xffdfa8,
+  waterDeep: 0x064e63,
+  waterShallow: 0x1ac2b4,
+  lampEmissive: 0.15,
+  headlightIntensity: 0.0,
+  headlightEmissive: 0.35,
+};
+
+const NIGHT_PRESET = {
+  sunDir: new THREE.Vector3(-0.62, 0.45, -0.64).normalize(),
+  sunColor: 0x7da2d6,
+  sunIntensity: 0.65,
+  hemiSky: 0x263f6b,
+  hemiGround: 0x1b1f2a,
+  hemiIntensity: 0.52,
+  fogColor: 0x142238,
+  fogDensity: 0.0052,
+  skyHorizon: 0x1f3554,
+  skyZenith: 0x091120,
+  skyGlow: 0x456391,
+  waterDeep: 0x041d2e,
+  waterShallow: 0x0c4b5c,
+  lampEmissive: 2.6,
+  headlightIntensity: 95.0,
+  headlightEmissive: 3.0,
+};
+
+function createSkyDome() {
+  const geometry = new THREE.SphereGeometry(320, 24, 16);
+  const uniforms = {
+    uHorizonColor: { value: new THREE.Color(GOLDEN_PRESET.skyHorizon) },
+    uZenithColor: { value: new THREE.Color(GOLDEN_PRESET.skyZenith) },
+    uGlowColor: { value: new THREE.Color(GOLDEN_PRESET.skyGlow) },
+    uSunDir: { value: GOLDEN_PRESET.sunDir.clone() },
+  };
+  const material = new THREE.ShaderMaterial({
+    uniforms,
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    vertexShader: /* glsl */ `
+      varying vec3 vDir;
+      void main() {
+        vDir = normalize(position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uHorizonColor;
+      uniform vec3 uZenithColor;
+      uniform vec3 uGlowColor;
+      uniform vec3 uSunDir;
+      varying vec3 vDir;
+      void main() {
+        vec3 d = normalize(vDir);
+        float h = clamp(d.y, 0.0, 1.0);
+        vec3 sky = mix(uHorizonColor, uZenithColor, pow(h, 0.52));
+        float sunCos = max(dot(d, normalize(uSunDir)), 0.0);
+        float halo = pow(sunCos, 10.0) * 0.42;
+        float disc = smoothstep(0.9982, 0.9994, sunCos) * 1.15;
+        sky += uGlowColor * (halo + disc);
+        gl_FragColor = vec4(sky, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+  return { mesh: new THREE.Mesh(geometry, material), uniforms };
+}
+
+function detectSoftwareGl() {
+  try {
+    const probe = document.createElement('canvas');
+    const gl = probe.getContext('webgl2') || probe.getContext('webgl');
+    if (!gl) return true;
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const gpu = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+  } catch {
+    return false;
+  }
+}
+
+export async function createHarborScene(canvas) {
+  const isSoftwareGl = detectSoftwareGl();
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: !isSoftwareGl,
+    powerPreference: 'high-performance',
+  });
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.06;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  const baseDprCap = isSoftwareGl ? 1.0 : 1.5;
+  let resScale = 1.0;
+  let appliedPixelRatio = 0;
+
+  function applyPixelRatio() {
+    const target = Math.min(window.devicePixelRatio || 1, baseDprCap) * resScale;
+    if (Math.abs(target - appliedPixelRatio) > 0.02) {
+      appliedPixelRatio = target;
+      renderer.setPixelRatio(target);
+      renderer.setSize(window.innerWidth, window.innerHeight, false);
+    }
+  }
+  applyPixelRatio();
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(GOLDEN_PRESET.fogColor, GOLDEN_PRESET.fogDensity);
+
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environmentIntensity = 0.55;
+  pmrem.dispose();
+
+  const camera = new THREE.PerspectiveCamera(
+    60,
+    window.innerWidth / Math.max(1, window.innerHeight),
+    0.25,
+    420
+  );
+
+  const sky = createSkyDome();
+  scene.add(sky.mesh);
+
+  const hemiLight = new THREE.HemisphereLight(
+    GOLDEN_PRESET.hemiSky,
+    GOLDEN_PRESET.hemiGround,
+    GOLDEN_PRESET.hemiIntensity
+  );
+  scene.add(hemiLight);
+
+  const sunLight = new THREE.DirectionalLight(GOLDEN_PRESET.sunColor, GOLDEN_PRESET.sunIntensity);
+  sunLight.castShadow = true;
+  sunLight.shadow.mapSize.width = 2048;
+  sunLight.shadow.mapSize.height = 2048;
+  sunLight.shadow.camera.near = 5;
+  sunLight.shadow.camera.far = 220;
+  sunLight.shadow.camera.left = -58;
+  sunLight.shadow.camera.right = 58;
+  sunLight.shadow.camera.top = 58;
+  sunLight.shadow.camera.bottom = -58;
+  sunLight.shadow.bias = -0.0005;
+  sunLight.shadow.normalBias = 0.025;
+  sunLight.shadow.radius = 2.5;
+  scene.add(sunLight, sunLight.target);
+
+  const water = createAdriaticWater(-10.2);
+  scene.add(water.mesh);
+
+  const gltfLoader = new GLTFLoader();
+  const loadGlb = (relPath) =>
+    new Promise((resolve, reject) => gltfLoader.load(relPath, resolve, undefined, reject));
+
+  const [
+    carGltf, bSubA, bSubB, bSubC, bSubD, bComA, bComD, bComF,
+    palmDetShort, palmDetTall, palmSimple, pineTallA, pineTallB,
+    lampGltf, planterGltf, rockAGltf,
+  ] = await Promise.all([
+    loadGlb('./assets/kenney/car-kit/sedan-sports.glb'),
+    loadGlb('./assets/kenney/city-kit-suburban/building-type-a.glb'),
+    loadGlb('./assets/kenney/city-kit-suburban/building-type-b.glb'),
+    loadGlb('./assets/kenney/city-kit-suburban/building-type-c.glb'),
+    loadGlb('./assets/kenney/city-kit-suburban/building-type-d.glb'),
+    loadGlb('./assets/kenney/city-kit-commercial/building-a.glb'),
+    loadGlb('./assets/kenney/city-kit-commercial/building-d.glb'),
+    loadGlb('./assets/kenney/city-kit-commercial/building-f.glb'),
+    loadGlb('./assets/kenney/nature-kit/tree_palmDetailedShort.glb'),
+    loadGlb('./assets/kenney/nature-kit/tree_palmDetailedTall.glb'),
+    loadGlb('./assets/kenney/nature-kit/tree_palm.glb'),
+    loadGlb('./assets/kenney/nature-kit/tree_pineTallA.glb'),
+    loadGlb('./assets/kenney/nature-kit/tree_pineTallB.glb'),
+    loadGlb('./assets/kenney/city-kit-roads/light-curved.glb'),
+    loadGlb('./assets/kenney/city-kit-suburban/planter.glb'),
+    loadGlb('./assets/kenney/nature-kit/rock_largeA.glb'),
+  ]);
+
+  const carRig = buildCarRig(carGltf, GOLDEN_PRESET.headlightEmissive);
+  scene.add(carRig.carRoot);
+
+  const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const harbor = await buildHarborEnvironment(
+    scene,
+    {
+      bSubA, bSubB, bSubC, bSubD, bComA, bComD, bComF,
+      palmDetShort, palmDetTall, palmSimple, pineTallA, pineTallB,
+      lampGltf, planterGltf, rockAGltf,
+    },
+    maxAniso,
+    GOLDEN_PRESET.lampEmissive
+  );
+
+  let isNight = false;
+
+  function setNightMode(night) {
+    isNight = Boolean(night);
+    const p = isNight ? NIGHT_PRESET : GOLDEN_PRESET;
+
+    sunLight.color.setHex(p.sunColor);
+    sunLight.intensity = p.sunIntensity;
+    hemiLight.color.setHex(p.hemiSky);
+    hemiLight.groundColor.setHex(p.hemiGround);
+    hemiLight.intensity = p.hemiIntensity;
+    scene.fog.color.setHex(p.fogColor);
+    scene.fog.density = p.fogDensity;
+    scene.environmentIntensity = isNight ? 0.25 : 0.55;
+
+    sky.uniforms.uHorizonColor.value.setHex(p.skyHorizon);
+    sky.uniforms.uZenithColor.value.setHex(p.skyZenith);
+    sky.uniforms.uGlowColor.value.setHex(p.skyGlow);
+    sky.uniforms.uSunDir.value.copy(p.sunDir);
+
+    water.uniforms.uSunDir.value.copy(p.sunDir);
+    water.uniforms.uSunColor.value.setHex(p.sunColor);
+    water.uniforms.uDeepColor.value.setHex(p.waterDeep);
+    water.uniforms.uShallowColor.value.setHex(p.waterShallow);
+    water.uniforms.uSkyHorizonColor.value.setHex(p.skyHorizon);
+    water.uniforms.uSkyZenithColor.value.setHex(p.skyZenith);
+    water.uniforms.uFogColor.value.setHex(p.fogColor);
+    water.uniforms.uFogDensity.value = p.fogDensity;
+
+    harbor.lampBulbMat.emissiveIntensity = p.lampEmissive;
+    carRig.setLighting(p.headlightEmissive, p.headlightIntensity);
+
+    const ptIntensity = isNight ? 26.0 : 0.0;
+    for (let i = 0; i < harbor.nightLights.length; i++) {
+      harbor.nightLights[i].intensity = ptIntensity;
+    }
+  }
+
+  function afterDraw(cb) {
+    const gl = renderer.getContext();
+    if (!gl || typeof gl.fenceSync !== 'function') {
+      window.setTimeout(cb, 80);
+      return;
+    }
+    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    const poll = () => {
+      const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+      if (state === gl.UNSIGNALED) {
+        window.setTimeout(poll, 5);
+      } else {
+        if (sync) gl.deleteSync(sync);
+        window.setTimeout(cb, 80);
+      }
+    };
+    window.setTimeout(poll, 5);
+  }
+
+  return {
+    renderer,
+    scene,
+    camera,
+    isSoftwareGl,
+    afterDraw,
+    buildingBoxes: harbor.buildingBoxes,
+    obstacles: harbor.obstacles,
+    setNightMode,
+    getNightMode: () => isNight,
+    getPixelRatio: () => appliedPixelRatio,
+    updateDynamicResolution(frameMs, forceHigh = false) {
+      if (forceHigh || isSoftwareGl) {
+        if (resScale !== 1.0) {
+          resScale = 1.0;
+          applyPixelRatio();
+        }
+        return resScale;
+      }
+      if (frameMs > 26 && resScale > 0.72) {
+        resScale = Math.max(0.72, resScale - 0.04);
+        applyPixelRatio();
+      } else if (frameMs < 16 && resScale < 1.0) {
+        resScale = Math.min(1.0, resScale + 0.025);
+        applyPixelRatio();
+      }
+      return resScale;
+    },
+    resize() {
+      camera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
+      camera.updateProjectionMatrix();
+      applyPixelRatio();
+      renderer.setSize(window.innerWidth, window.innerHeight, false);
+    },
+    syncFrame(car, camState, elapsed) {
+      carRig.sync(car, isNight);
+      camera.position.set(camState.posX, camState.posY, camState.posZ);
+      camera.lookAt(camState.lookX, camState.lookY, camState.lookZ);
+
+      sky.mesh.position.copy(camera.position);
+      const activeSunDir = isNight ? NIGHT_PRESET.sunDir : GOLDEN_PRESET.sunDir;
+      _sunOffset.copy(activeSunDir).multiplyScalar(95);
+      sunLight.target.position.set(0, 0, car.z - 12);
+      sunLight.position.copy(sunLight.target.position).add(_sunOffset);
+      water.uniforms.uTime.value = elapsed;
+    },
+    render() {
+      renderer.render(scene, camera);
+    },
+  };
+}

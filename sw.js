@@ -1,0 +1,84 @@
+const CACHE_VERSION = 'lukavala-20261201-dev';
+
+const PRECACHE_URLS = [
+  './',
+  './index.html',
+  './manifest.webmanifest',
+  './styles/app.css',
+  './src/main.js',
+  './src/i18n.js',
+  './src/physics.js',
+  './src/camera.js',
+  './src/textures.js',
+  './src/water.js',
+  './src/car-rig.js',
+  './src/harbor.js',
+  './src/scene.js',
+  './icons/icon.svg',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './icons/icon-maskable-512.png',
+  './icons/apple-touch-icon.png',
+  './vendor/three/VERSION',
+  './vendor/three/LICENSE',
+  './vendor/three/three.core.min.js',
+  './vendor/three/three.module.min.js',
+  './vendor/three/addons/loaders/GLTFLoader.js',
+  './vendor/three/addons/utils/BufferGeometryUtils.js',
+  './vendor/three/addons/environments/RoomEnvironment.js',
+  './assets/kenney/car-kit/sedan-sports.glb',
+  './assets/kenney/car-kit/Textures/colormap.png',
+  './assets/kenney/city-kit-commercial/building-a.glb',
+  './assets/kenney/city-kit-commercial/building-d.glb',
+  './assets/kenney/city-kit-commercial/building-f.glb',
+  './assets/kenney/city-kit-commercial/Textures/colormap.png',
+  './assets/kenney/city-kit-suburban/building-type-a.glb',
+  './assets/kenney/city-kit-suburban/building-type-b.glb',
+  './assets/kenney/city-kit-suburban/building-type-c.glb',
+  './assets/kenney/city-kit-suburban/building-type-d.glb',
+  './assets/kenney/city-kit-suburban/planter.glb',
+  './assets/kenney/city-kit-suburban/Textures/colormap.png',
+  './assets/kenney/city-kit-roads/light-curved.glb',
+  './assets/kenney/city-kit-roads/Textures/colormap.png',
+  './assets/kenney/nature-kit/tree_palm.glb',
+  './assets/kenney/nature-kit/tree_palmDetailedShort.glb',
+  './assets/kenney/nature-kit/tree_palmDetailedTall.glb',
+  './assets/kenney/nature-kit/tree_pineTallA.glb',
+  './assets/kenney/nature-kit/tree_pineTallB.glb',
+  './assets/kenney/nature-kit/rock_largeA.glb',
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE_VERSION).then((cache) => cache.addAll(PRECACHE_URLS)).then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((k) => k !== CACHE_VERSION).map((k) => caches.delete(k)))
+    ).then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  if (event.request.method !== 'GET') return;
+  const reqUrl = new URL(event.request.url);
+  if (reqUrl.origin !== self.location.origin) return;
+  // Never intercept CI screenshots under /screens/
+  if (reqUrl.pathname.includes('/screens/')) return;
+
+  event.respondWith(
+    caches.match(event.request, { ignoreSearch: true }).then((cached) => {
+      if (cached) return cached;
+      return fetch(event.request).then((networkRes) => {
+        if (networkRes && networkRes.status === 200) {
+          const clone = networkRes.clone();
+          caches.open(CACHE_VERSION).then((cache) => cache.put(event.request, clone));
+        }
+        return networkRes;
+      });
+    })
+  );
+});

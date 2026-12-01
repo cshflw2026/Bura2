@@ -1,0 +1,67 @@
+name: Test, Validate & Deploy to Pages
+
+on:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Run unit tests
+        run: node --test tests/*.test.mjs
+
+      - name: Validate offline assets, URLs & PWA manifest
+        run: node scripts/validate.mjs
+
+      - name: Assemble static site & stamp SW cache version
+        run: |
+          node scripts/build-static.mjs
+          node scripts/stamp-sw.mjs dist/sw.js
+
+      - name: Install CI-only Playwright + Chromium
+        run: |
+          npm install --no-save playwright
+          npx playwright install chromium
+
+      - name: Capture 844x390 SwiftShader screenshots & verify offline PWA
+        run: node scripts/capture-screens.mjs dist dist/screens
+
+      - name: Upload screenshots artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-844x390
+          path: dist/screens/*.png
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

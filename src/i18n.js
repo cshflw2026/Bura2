@@ -1,0 +1,71 @@
+/**
+ * Single i18n dictionary.
+ * Croatian ('hr') is default; English ('en') is secondary.
+ * Original fictional Adriatic harbor town: Luka Vala.
+ */
+
+export const SUPPORTED_LANGS = ['hr', 'en'];
+
+export const DICTIONARY = {
+  hr: {
+    appTitle: 'Luka Vala',
+    rotateTitle: 'Okreni telefon',
+    rotateHint: 'Za vožnju obalom zakreni uređaj u vodoravni položaj.',
+    loading: 'Učitavanje obalne šetnice…',
+    speedUnit: 'km/h',
+    pause: 'Pauza',
+    pausedTitle: 'Pauza',
+    resume: 'Nastavi vožnju',
+    restart: 'Početna pozicija',
+    lightingToNight: 'Noćna vožnja',
+    lightingToGolden: 'Zlatni sat',
+    languageToggle: 'Jezik: Hrvatski',
+    installApp: 'Instaliraj aplikaciju',
+    iosInstallTitle: 'Instalacija na iPhone / iPad',
+    iosInstallSteps: 'Dodirni Dijeli u alatnoj traci Safarija, zatim odaberi Dodaj na početni zaslon.',
+    close: 'Zatvori',
+    steerLeft: 'Skreni lijevo',
+    steerRight: 'Skreni desno',
+    gas: 'Gas',
+    brake: 'Kočnica',
+    offlineReady: 'Spremno za vožnju bez interneta',
+  },
+  en: {
+    appTitle: 'Luka Vala',
+    rotateTitle: 'Rotate your phone',
+    rotateHint: 'Turn your device to landscape mode for the coastal drive.',
+    loading: 'Loading harbor…',
+    speedUnit: 'km/h',
+    pause: 'Pause',
+    pausedTitle: 'Paused',
+    resume: 'Resume driving',
+    restart: 'Reset position',
+    lightingToNight: 'Night drive',
+    lightingToGolden: 'Golden hour',
+    languageToggle: 'Language: English',
+    installApp: 'Install app',
+    iosInstallTitle: 'Install on iPhone / iPad',
+    iosInstallSteps: 'Tap Share in Safari toolbar, then choose Add to Home Screen.',
+    close: 'Close',
+    steerLeft: 'Steer left',
+    steerRight: 'Steer right',
+    gas: 'Gas',
+    brake: 'Brake',
+    offlineReady: 'Ready to play offline',
+  },
+};
+
+export function detectInitialLang() {
+  try {
+    const saved = localStorage.getItem('lukavala_lang');
+    if (saved === 'hr' || saved === 'en') return saved;
+  } catch {
+    // Ignore storage errors in private/restricted mode.
+  }
+  return 'hr';
+}
+
+export function t(lang, key) {
+  const table = DICTIONARY[lang] || DICTIONARY.hr;
+  return table[key] ?? DICTIONARY.hr[key] ?? key;
+}

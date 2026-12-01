@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="hr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>Luka Vala</title>
+    <meta name="description" content="Jadranska vožnja obalnom ulicom u zlatni sat." />
+    <meta property="og:title" content="Luka Vala" />
+    <meta property="og:description" content="Jadranska vožnja obalnom ulicom u zlatni sat." />
+    <meta property="og:type" content="website" />
+    <meta name="theme-color" content="#e8b382" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Luka Vala" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+    <link rel="stylesheet" href="./styles/app.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "./vendor/three/three.module.min.js",
+          "three/addons/": "./vendor/three/addons/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <canvas id="game-canvas" aria-label="Luka Vala 3D"></canvas>
+
+    <!-- Portrait Orientation Blocker -->
+    <div id="rotate-overlay" class="rotate-overlay" role="dialog" aria-live="polite">
+      <svg class="rotate-icon" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+        <rect x="18" y="8" width="28" height="48" rx="5" stroke="currentColor" stroke-width="3" />
+        <circle cx="32" cy="49" r="2.2" fill="currentColor" />
+        <path
+          d="M10 34 C10 46 20 55 32 55 M54 30 C54 18 44 9 32 9"
+          stroke="currentColor"
+          stroke-width="2.5"
+          stroke-linecap="round"
+          stroke-dasharray="4 4"
+        />
+      </svg>
+      <h1 id="rotate-title" class="rotate-title">Okreni telefon</h1>
+      <p id="rotate-hint" class="rotate-hint">
+        Za vožnju obalom zakreni uređaj u vodoravni položaj.
+      </p>
+    </div>
+
+    <!-- Loading Overlay -->
+    <div id="loading-overlay" class="overlay-screen">
+      <h1 id="loading-title" class="loading-title">Luka Vala</h1>
+      <p id="loading-sub" class="loading-sub">Učitavanje luke…</p>
+    </div>
+
+    <!-- Minimal Landscape HUD: Speed readout, Pause, Left Steering, Right Gas/Brake -->
+    <div id="hud" class="hud" hidden>
+      <div class="hud-top">
+        <div class="speed-readout" aria-live="off">
+          <span id="speed-value" class="speed-value">0</span>
+          <span id="speed-unit" class="speed-unit">km/h</span>
+        </div>
+        <button id="btn-pause" class="hud-btn" type="button" aria-label="Pauza">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <rect x="6" y="5" width="4" height="14" rx="1.2" />
+            <rect x="14" y="5" width="4" height="14" rx="1.2" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="hud-bottom">
+        <div class="control-cluster">
+          <button id="btn-left" class="hud-btn steer-btn" type="button" aria-label="Skreni lijevo">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="15 18 9 12 15 6" />
+            </svg>
+          </button>
+          <button id="btn-right" class="hud-btn steer-btn" type="button" aria-label="Skreni desno">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="9 18 15 12 9 6" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="control-cluster">
+          <button id="btn-brake" class="hud-btn pedal-btn" type="button" aria-label="Kočnica">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="6 9 12 15 18 9" />
+            </svg>
+            <span id="label-brake" class="pedal-label">Kočnica</span>
+          </button>
+          <button id="btn-gas" class="hud-btn pedal-btn pedal-gas" type="button" aria-label="Gas">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="18 15 12 9 6 15" />
+            </svg>
+            <span id="label-gas" class="pedal-label">Gas</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pause Menu -->
+    <div id="pause-modal" class="pause-modal" role="dialog" aria-modal="true" hidden>
+      <div class="pause-card">
+        <h2 id="pause-title" class="pause-title">Pauza</h2>
+        <button id="btn-resume" class="menu-btn primary" type="button">Nastavi vožnju</button>
+        <button id="btn-restart" class="menu-btn" type="button">Početna pozicija</button>
+        <button id="btn-lighting" class="menu-btn" type="button">Noćna vožnja</button>
+        <button id="btn-lang" class="menu-btn" type="button">Jezik: Hrvatski</button>
+        <button id="btn-install" class="menu-btn" type="button" hidden>Instaliraj aplikaciju</button>
+        <p id="ios-install-hint" class="ios-hint" hidden></p>
+      </div>
+    </div>
+
+    <!-- Hidden ?debug Frame-Time Overlay -->
+    <div id="debug-overlay" class="debug-overlay" hidden></div>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
