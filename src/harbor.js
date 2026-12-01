@@ -256,15 +256,15 @@ export async function buildHarborEnvironment(scene, models, maxAniso, initialLam
   pierWall.castShadow = true;
   pierWall.receiveShadow = true;
   scene.add(pierWall);
+  const pierBox = { minX: -10.2, maxX: 9.8, minY: -0.1, maxY: 1.0, minZ: -126.25, maxZ: -121.75 };
+  const propColliders = [];
 
   // Mediterranean foliage material overrides (warm palm olive & deep cypress green)
   const palmLeafMat = new THREE.MeshStandardMaterial({ color: 0x4b7d3b, roughness: 0.78 });
   const palmTrunkMat = new THREE.MeshStandardMaterial({ color: 0x9b6e4a, roughness: 0.88 });
   const cypressLeafMat = new THREE.MeshStandardMaterial({ color: 0x2e5332, roughness: 0.85 });
-
   const planterPotMat = new THREE.MeshStandardMaterial({ color: 0xd4be98, roughness: 0.86 });
 
-  // Palms along promenade + planters
   const palmModels = [models.palmDetTall.scene, models.palmDetShort.scene, models.palmSimple.scene];
   for (let i = 0; i < 11; i++) {
     const zPos = 98 - i * 20;
@@ -282,6 +282,7 @@ export async function buildHarborEnvironment(scene, models, maxAniso, initialLam
       }
     });
     scene.add(palm);
+    propColliders.push({ x: -8.8, z: zPos, r: 0.55 });
 
     if (i % 2 === 0) {
       const planter = models.planterGltf.scene.clone(true);
@@ -299,10 +300,10 @@ export async function buildHarborEnvironment(scene, models, maxAniso, initialLam
         }
       });
       scene.add(planter);
+      propColliders.push({ x: -8.8, z: zPos + 2.8, r: 0.65 });
     }
   }
 
-  // Cypresses between buildings
   const pineModels = [models.pineTallA.scene, models.pineTallB.scene];
   for (let i = 0; i < 9; i++) {
     const zPos = 92 - i * 23;
@@ -320,18 +321,20 @@ export async function buildHarborEnvironment(scene, models, maxAniso, initialLam
       }
     });
     scene.add(cypress);
+    propColliders.push({ x: 8.8, z: zPos, r: 0.55 });
   }
 
-  // Breakwater boulders near pier
   for (let i = 0; i < 4; i++) {
     const rock = models.rockAGltf.scene.clone(true);
     rock.scale.set(2.6, 1.8, 2.6);
     rock.rotation.y = i * 1.3;
-    rock.position.set(-12.5 - i * 2.4, -0.5, -124 + (i % 2) * 1.8);
+    const rx = -12.5 - i * 2.4;
+    const rz = -124 + (i % 2) * 1.8;
+    rock.position.set(rx, -0.5, rz);
     scene.add(rock);
+    propColliders.push({ x: rx, z: rz, r: 1.4 });
   }
 
-  // Harbor streetlights & night point lights
   const lampBulbMat = new THREE.MeshStandardMaterial({
     color: 0xffe4ad,
     emissive: 0xffb85c,
@@ -351,6 +354,7 @@ export async function buildHarborEnvironment(scene, models, maxAniso, initialLam
       if (c.isMesh) c.castShadow = true;
     });
     scene.add(lamp);
+    propColliders.push({ x: -5.05, z: zPos, r: 0.35 });
 
     const bulb = new THREE.Mesh(bulbGeo, lampBulbMat);
     bulb.position.set(-3.92, 4.3, zPos);
@@ -364,7 +368,6 @@ export async function buildHarborEnvironment(scene, models, maxAniso, initialLam
     }
   }
 
-  // Instanced seawall bollards
   const bollards = new THREE.InstancedMesh(
     new THREE.CylinderGeometry(0.13, 0.16, 0.55, 8),
     new THREE.MeshStandardMaterial({ color: 0xd8cdb8, roughness: 0.85 }),
@@ -373,12 +376,16 @@ export async function buildHarborEnvironment(scene, models, maxAniso, initialLam
   bollards.castShadow = true;
   const dummyMat = new THREE.Matrix4();
   for (let i = 0; i < 24; i++) {
-    dummyMat.makeTranslation(-9.9, 0.39, 108 - i * 9.5);
+    const bz = 108 - i * 9.5;
+    dummyMat.makeTranslation(-9.9, 0.39, bz);
     bollards.setMatrixAt(i, dummyMat);
+    propColliders.push({ x: -9.9, z: bz, r: 0.25 });
   }
   bollards.instanceMatrix.needsUpdate = true;
   bollards.computeBoundingSphere();
   scene.add(bollards);
 
-  return { buildingBoxes, obstacles, lampBulbMat, nightLights };
+  const worldColliders = { boxes: [...buildingBoxes, pierBox], circles: propColliders };
+  return { buildingBoxes, obstacles, worldColliders, lampBulbMat, nightLights };
 }
+

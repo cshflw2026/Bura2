@@ -76,6 +76,19 @@ const PACKS = [
       'rock_largeB.glb',
     ],
   },
+  {
+    slug: 'animated-characters-protagonists',
+    title: 'Animated Characters Protagonists',
+    author: 'Kenney (Kenney.nl)',
+    pageUrl: 'https://kenney.nl/assets/animated-characters-protagonists',
+    keepGlbs: [
+      'character-medium.glb',
+      'idle.glb',
+      'walk.glb',
+      'run.glb',
+    ],
+    keepSkins: ['skater-masculine.png'],
+  },
 ];
 
 function curlText(url, extraArgs = []) {
@@ -217,6 +230,21 @@ async function main() {
       }
       fs.copyFileSync(srcFile, path.join(destPackDir, wanted));
       copied.push(wanted);
+    }
+
+    if (pack.keepSkins && pack.keepSkins.length > 0) {
+      const skinFiles = findFiles(extractDir, (name, full) => /\.png$/i.test(name) && /Skins/i.test(full));
+      const skinMap = new Map(skinFiles.map((f) => [path.basename(f), f]));
+      const destSkinsDir = path.join(destPackDir, 'Skins');
+      fs.mkdirSync(destSkinsDir, { recursive: true });
+      for (const wantedSkin of pack.keepSkins) {
+        const srcSkin = skinMap.get(wantedSkin);
+        if (!srcSkin) {
+          throw new Error(`Expected skin "${wantedSkin}" not found in ${pack.slug}`);
+        }
+        fs.copyFileSync(srcSkin, path.join(destSkinsDir, wantedSkin));
+        copiedTextures.push(`Skins/${wantedSkin}`);
+      }
     }
 
     docLines.push(`### ${pack.title}`);

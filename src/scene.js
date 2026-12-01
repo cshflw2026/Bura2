@@ -4,6 +4,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createAdriaticWater } from './water.js';
 import { buildCarRig } from './car-rig.js';
 import { buildHarborEnvironment } from './harbor.js';
+import { buildPlayerRig } from './player-rig.js';
 
 const _sunOffset = new THREE.Vector3();
 
@@ -177,10 +178,15 @@ export async function createHarborScene(canvas) {
   const loadGlb = (relPath) =>
     new Promise((resolve, reject) => gltfLoader.load(relPath, resolve, undefined, reject));
 
+  const texLoader = new THREE.TextureLoader();
+  const loadTex = (relPath) =>
+    new Promise((resolve, reject) => texLoader.load(relPath, resolve, undefined, reject));
+
   const [
     carGltf, bSubA, bSubB, bSubC, bSubD, bComA, bComD, bComF,
     palmDetShort, palmDetTall, palmSimple, pineTallA, pineTallB,
     lampGltf, planterGltf, rockAGltf,
+    charGltf, idleGltf, walkGltf, runGltf, skinTex,
   ] = await Promise.all([
     loadGlb('./assets/kenney/car-kit/sedan-sports.glb'),
     loadGlb('./assets/kenney/city-kit-suburban/building-type-a.glb'),
@@ -198,10 +204,18 @@ export async function createHarborScene(canvas) {
     loadGlb('./assets/kenney/city-kit-roads/light-curved.glb'),
     loadGlb('./assets/kenney/city-kit-suburban/planter.glb'),
     loadGlb('./assets/kenney/nature-kit/rock_largeA.glb'),
+    loadGlb('./assets/kenney/animated-characters-protagonists/character-medium.glb'),
+    loadGlb('./assets/kenney/animated-characters-protagonists/idle.glb'),
+    loadGlb('./assets/kenney/animated-characters-protagonists/walk.glb'),
+    loadGlb('./assets/kenney/animated-characters-protagonists/run.glb'),
+    loadTex('./assets/kenney/animated-characters-protagonists/Skins/skater-masculine.png'),
   ]);
 
   const carRig = buildCarRig(carGltf, GOLDEN_PRESET.headlightEmissive);
   scene.add(carRig.carRoot);
+
+  const playerRig = buildPlayerRig({ charGltf, idleGltf, walkGltf, runGltf, skinTex });
+  scene.add(playerRig.playerRoot);
 
   const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const harbor = await buildHarborEnvironment(
@@ -281,6 +295,7 @@ export async function createHarborScene(canvas) {
     afterDraw,
     buildingBoxes: harbor.buildingBoxes,
     obstacles: harbor.obstacles,
+    worldColliders: harbor.worldColliders,
     setNightMode,
     getNightMode: () => isNight,
     getPixelRatio: () => appliedPixelRatio,
@@ -307,15 +322,19 @@ export async function createHarborScene(canvas) {
       applyPixelRatio();
       renderer.setSize(window.innerWidth, window.innerHeight, false);
     },
-    syncFrame(car, camState, elapsed) {
+    syncFrame(car, player, camState, elapsed, dt) {
       carRig.sync(car, isNight);
+      if (player) {
+        playerRig.sync(player, dt || 0);
+      }
       camera.position.set(camState.posX, camState.posY, camState.posZ);
       camera.lookAt(camState.lookX, camState.lookY, camState.lookZ);
 
       sky.mesh.position.copy(camera.position);
       const activeSunDir = isNight ? NIGHT_PRESET.sunDir : GOLDEN_PRESET.sunDir;
       _sunOffset.copy(activeSunDir).multiplyScalar(95);
-      sunLight.target.position.set(0, 0, car.z - 12);
+      const focusZ = player && player.visible ? player.z : car.z;
+      sunLight.target.position.set(0, 0, focusZ - 12);
       sunLight.position.copy(sunLight.target.position).add(_sunOffset);
       water.uniforms.uTime.value = elapsed;
     },

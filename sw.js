@@ -8,6 +8,10 @@ const PRECACHE_URLS = [
   './src/main.js',
   './src/i18n.js',
   './src/physics.js',
+  './src/player-collision.js',
+  './src/player.js',
+  './src/player-rig.js',
+  './src/touch-controls.js',
   './src/camera.js',
   './src/textures.js',
   './src/water.js',
@@ -46,6 +50,11 @@ const PRECACHE_URLS = [
   './assets/kenney/nature-kit/tree_pineTallA.glb',
   './assets/kenney/nature-kit/tree_pineTallB.glb',
   './assets/kenney/nature-kit/rock_largeA.glb',
+  './assets/kenney/animated-characters-protagonists/character-medium.glb',
+  './assets/kenney/animated-characters-protagonists/idle.glb',
+  './assets/kenney/animated-characters-protagonists/walk.glb',
+  './assets/kenney/animated-characters-protagonists/run.glb',
+  './assets/kenney/animated-characters-protagonists/Skins/skater-masculine.png',
 ];
 
 self.addEventListener('install', (event) => {

@@ -3,33 +3,21 @@
 ## Done
 - Vendored pinned `three@0.172.0` (`vendor/three/three.module.min.js`, `three.core.min.js`, `addons/`, `LICENSE`, `VERSION`).
 - Implemented `scripts/fetch-assets.mjs` and `.github/workflows/fetch-assets.yml` (`workflow_dispatch`) to verify CC0 licenses from official Kenney pages & archives, fetch curated `.glb` models + `Textures/*.png` into `assets/kenney/`, and generate `THIRD_PARTY_ASSETS.md`.
-- Implemented core modules (all <400 lines, zero per-frame allocations, zero external runtime URLs):
-  - `src/i18n.js`: single Croatian (`hr`, default) + English (`en`) dictionary with full diacritics (`č ć š ž đ`).
-  - `src/physics.js`: custom arcade car physics, steering, body roll/pitch, and world/building AABB collision clamping.
-  - `src/camera.js`: smooth chase camera (~6m back, ~2.2m up, FOV 60) with segment-AABB collision clamping.
-  - `src/textures.js`: procedural mineral asphalt, Dalmatian limestone cobble pavers, and seawall stone textures.
-  - `src/water.js`: custom GLSL turquoise Adriatic sea shader with scrolling analytical wave normals, Schlick Fresnel, directional sun glitter, shoreline foam, and fog integration.
-  - `src/car-rig.js`: animated Kenney `sedan-sports.glb` rig (front wheel steering pivots, all-4 wheel spin, body roll/pitch, brake/night taillights, dual headlight SpotLights, contact shadow).
-  - `src/harbor.js`: Adriatic coastal environment with limestone promenade, seawall bollards, terracotta/honey-limestone building variants, palm trees, cypresses, planters, coastal island ridges, streetlamps, and night point lights.
-  - `src/scene.js`: golden-hour (~15° low sun, 2048 PCFSoft shadows, HemisphereLight, ACESFilmicToneMapping, sRGB, gradient sky dome, fog) + night preset, DPR cap <= 1.5 with dynamic resolution scaling, and SwiftShader frame pacing (`afterDraw`).
-  - `src/main.js`, `index.html`, `styles/app.css`: landscape-only HUD (left steer, right brake/gas, pause, speed readout only, >=44px touch buttons, safe-area insets), portrait "Okreni telefon" blocker, pause menu (with in-menu PWA install button and day/night/language toggles), and hidden `?debug` frame-time overlay.
-- Implemented offline PWA (`manifest.webmanifest` with `orientation: landscape`, `display: fullscreen`, generated PNG/SVG `icons/`, and `sw.js` excluding `/screens/`).
-- Implemented CI tooling & workflows: `tests/core.test.mjs` (`node --test`), `scripts/validate.mjs`, `scripts/build-static.mjs`, `scripts/stamp-sw.mjs`, `scripts/capture-screens.mjs`, `.github/workflows/deploy.yml` (Playwright installed in isolated `/tmp/pw` with `--with-deps chromium` to bypass unused template `package.json` peer conflicts).
-- Completed Round 1 & Round 2 SwiftShader screenshot verification (844x390), touch driving, camera bounds, portrait blocker, and offline reload verification.
-
-## Visual Fix Rounds Summary
-- **Round 1 Fixes**: Loaded Kenney `colormap.png` textures deterministically and remapped into 4 honey-limestone/terracotta building palettes; rotated streetlamps `-PI/2` so arms align with emissive bulbs; smoothed asphalt mineral grain; tightened `roadMinX` (`-4.1`) so car stays off the promenade; scaled planters to `3.2`.
-- **Round 2 Fixes**: Warmed and deepened promenade limestone paver contrast (`src/textures.js`); replaced triangular distant headland cones with sculpted coastal island ridges and lightened stone building wainscot (`src/harbor.js`); boosted car body gloss + night headlight SpotLights & streetlight pools (`src/car-rig.js`, `src/scene.js`); added `renderCount` sync so `04-night-toggle.png` captures after night-mode rendering completes.
-
-## Next
-- Push repository to GitHub with Pages enabled (`Settings -> Pages -> Source: GitHub Actions`) to trigger `.github/workflows/deploy.yml` live.
-- Test touch feel and real hardware FPS on a physical mobile phone in landscape.
+- **On-foot character asset & rig**:
+  - Fetched CC0 `Kenney Animated Characters Protagonists` (`character-medium.glb`, `idle.glb`, `walk.glb`, `run.glb`, `Skins/skater-masculine.png`, `License.txt`) into `assets/kenney/animated-characters-protagonists/` and recorded in `THIRD_PARTY_ASSETS.md`.
+  - Built `src/player-rig.js`: 0.47 scale (~1.77m tall), `skater-masculine.png` applied (`SRGBColorSpace`, `flipY = false`), shadow casting + foot contact shadow, smooth `Idle`/`Walk`/`Run` blending by speed with zero per-frame allocations.
+- **Pure simulation & collision (`src/player.js`, `src/player-collision.js`)**:
+  - Added `ON_FOOT` / `ENTERING` / `DRIVING` / `EXITING` state machine, camera-relative movement + sprint + smooth facing turn, walkable ground checks, building/pier AABB + prop circle (palms, cypresses, streetlights, planters, bollards, boulders) + 3-circle car capsule + sea boundary collision clamping, `<= 2.5m` door detection, valid exit spot search, and 0.6s enter/exit blends.
+- **On-foot & transition camera (`src/camera.js`)**:
+  - Added ~3.5m behind / 1.6m up over-right-shoulder framing (`shoulderOffset: 1.55`, character in lower-left third, <20% viewport), pitch clamping, segment-AABB wall raycast pullback, and seamless enter/exit camera glide.
+- **Harbor colliders, HUD, controls & offline PWA (`src/harbor.js`, `src/scene.js`, `src/touch-controls.js`, `src/i18n.js`, `src/main.js`, `index.html`, `styles/app.css`, `sw.js`)**:
+  - Wired left virtual analog stick, right-half look drag, sprint button, context `"Uđi"`/`"Izađi"` button, and driving HUD preservation.
+  - Added all new JS modules and character GLB/PNG files to `sw.js` `PRECACHE_URLS`.
+- **Verification**:
+  - `node --test tests/*.test.mjs`: 9/9 passing (including 20 consecutive enter/exit cycles, sea/wall/car/prop collision clamping, and camera wall pullback).
+  - `node scripts/validate.mjs`: passed all file references, offline URL checks, line-count (<400 lines), syntax checks, and manifest/SW checks.
+  - `node scripts/capture-screens.mjs dist dist/screens`: 844×390 SwiftShader screenshots (`01-on-foot-start.png`, `02-running.png`, `03-enter-prompt.png`, `04-driving-after-enter.png`) inspected and verified for zero console/page/network errors, touch button sizes >=44px, zero HUD overlap, portrait blocker, and offline SW reload.
 
 ## Known Issues / Unverified
-- GitHub Actions / GitHub Pages deployment has not run against a live GitHub remote from this local sandbox environment (workflows and `dist/` build verified locally only).
+- Repository has no GitHub remote or live GitHub Pages deployment configured in this sandbox (`git remote -v` is empty).
 - Real-phone hardware FPS and physical touchscreen ergonomics are unverified in sandbox (verified via SwiftShader 844x390 headless Chromium + pointer events only).
-
-## Decisions
-- Stack strictly plain JS ES modules + locally vendored `three@0.172.0` via `<script type="importmap">`.
-- Fictional Adriatic town **Luka Vala**; Croatian (`hr`) default, English (`en`) secondary.
-- Detect software WebGL (`SwiftShader`/`llvmpipe`) only to pace frame cadence (`fenceSync` + 80ms) so Chromium headless screenshots never starve the compositor; scene geometry, lighting, and 2048 PCFSoft shadows remain full-quality.

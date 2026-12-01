@@ -5,8 +5,27 @@ import {
   stepCarPhysics,
   speedToKmh,
 } from './physics.js';
-import { createCameraState, updateChaseCamera } from './camera.js';
+import {
+  PLAYER_MODES,
+  createPlayerState,
+  resetPlayerState,
+  canEnterCar,
+  canExitCar,
+  startEnterCar,
+  startExitCar,
+  stepPlayerOnFoot,
+  stepPlayerTransition,
+} from './player.js';
+import {
+  CAMERA_CONFIG,
+  createOnFootCameraState,
+  updateChaseCamera,
+  updateOnFootCamera,
+  computeOnFootDesiredCamera,
+  blendCameraToTarget,
+} from './camera.js';
 import { createHarborScene } from './scene.js';
+import { createInputController } from './touch-controls.js';
 
 const params = new URLSearchParams(window.location.search);
 const isDebug = params.has('debug');
@@ -23,9 +42,21 @@ const el = {
   rotateTitle: document.getElementById('rotate-title'),
   rotateHint: document.getElementById('rotate-hint'),
   hud: document.getElementById('hud'),
+  lookZone: document.getElementById('look-zone'),
+  speedReadout: document.getElementById('speed-readout'),
   speedValue: document.getElementById('speed-value'),
   speedUnit: document.getElementById('speed-unit'),
   btnPause: document.getElementById('btn-pause'),
+  footLeftControls: document.getElementById('foot-left-controls'),
+  footRightControls: document.getElementById('foot-right-controls'),
+  driveLeftControls: document.getElementById('drive-left-controls'),
+  driveRightControls: document.getElementById('drive-right-controls'),
+  moveStick: document.getElementById('move-stick'),
+  moveKnob: document.getElementById('move-knob'),
+  btnSprint: document.getElementById('btn-sprint'),
+  labelSprint: document.getElementById('label-sprint'),
+  btnContext: document.getElementById('btn-context'),
+  labelContext: document.getElementById('label-context'),
   btnLeft: document.getElementById('btn-left'),
   btnRight: document.getElementById('btn-right'),
   btnGas: document.getElementById('btn-gas'),
@@ -43,75 +74,7 @@ const el = {
   debugOverlay: document.getElementById('debug-overlay'),
 };
 
-// Pre-allocated input state (zero per-frame allocations)
-const pointerState = {
-  left: new Set(),
-  right: new Set(),
-  gas: new Set(),
-  brake: new Set(),
-};
-
-const keyState = {
-  left: false,
-  right: false,
-  gas: false,
-  brake: false,
-};
-
-const inputFrame = {
-  steer: 0,
-  throttle: 0,
-  brake: 0,
-};
-
-function bindTouchButton(button, bucketName) {
-  const bucket = pointerState[bucketName];
-
-  const activate = (e) => {
-    e.preventDefault();
-    bucket.add(e.pointerId);
-    button.classList.add('is-active');
-    if (button.setPointerCapture) {
-      try {
-        button.setPointerCapture(e.pointerId);
-      } catch {
-        // Ignore if synthetic pointer event cannot be captured.
-      }
-    }
-  };
-
-  const deactivate = (e) => {
-    bucket.delete(e.pointerId);
-    if (bucket.size === 0) {
-      button.classList.remove('is-active');
-    }
-  };
-
-  button.addEventListener('pointerdown', activate);
-  button.addEventListener('pointerup', deactivate);
-  button.addEventListener('pointercancel', deactivate);
-  button.addEventListener('lostpointercapture', deactivate);
-}
-
-bindTouchButton(el.btnLeft, 'left');
-bindTouchButton(el.btnRight, 'right');
-bindTouchButton(el.btnGas, 'gas');
-bindTouchButton(el.btnBrake, 'brake');
-
-function clearActiveInputs() {
-  pointerState.left.clear();
-  pointerState.right.clear();
-  pointerState.gas.clear();
-  pointerState.brake.clear();
-  keyState.left = false;
-  keyState.right = false;
-  keyState.gas = false;
-  keyState.brake = false;
-  el.btnLeft.classList.remove('is-active');
-  el.btnRight.classList.remove('is-active');
-  el.btnGas.classList.remove('is-active');
-  el.btnBrake.classList.remove('is-active');
-}
+const _camTargetScratch = { posX: 0, posY: 0, posZ: 0, lookX: 0, lookY: 0, lookZ: 0 };
 
 function isStandaloneMode() {
   return (
@@ -131,11 +94,7 @@ function updateInstallUI() {
     el.iosHint.hidden = true;
     return;
   }
-  if (deferredInstallPrompt || isIOS()) {
-    el.btnInstall.hidden = false;
-  } else {
-    el.btnInstall.hidden = true;
-  }
+  el.btnInstall.hidden = !(deferredInstallPrompt || isIOS());
 }
 
 function applyTranslations(isNight) {
@@ -147,6 +106,9 @@ function applyTranslations(isNight) {
   el.rotateHint.textContent = t(currentLang, 'rotateHint');
   el.speedUnit.textContent = t(currentLang, 'speedUnit');
   el.btnPause.setAttribute('aria-label', t(currentLang, 'pause'));
+  el.moveStick.setAttribute('aria-label', t(currentLang, 'moveStick'));
+  el.btnSprint.setAttribute('aria-label', t(currentLang, 'sprint'));
+  el.labelSprint.textContent = t(currentLang, 'sprint');
   el.btnLeft.setAttribute('aria-label', t(currentLang, 'steerLeft'));
   el.btnRight.setAttribute('aria-label', t(currentLang, 'steerRight'));
   el.btnGas.setAttribute('aria-label', t(currentLang, 'gas'));
@@ -190,33 +152,71 @@ async function boot() {
 
   const world = await createHarborScene(el.canvas);
   const car = createCarState();
-  const camState = createCameraState(car);
+  const player = createPlayerState();
+  const camState = createOnFootCameraState(player, world.buildingBoxes);
 
   if (params.get('mode') === 'night') {
     world.setNightMode(true);
     applyTranslations(true);
   }
 
+  let inputs = null;
+  let lastUiKey = '';
+
+  function refreshHudMode(force = false) {
+    let contextLabel = '';
+    if (player.mode === PLAYER_MODES.ON_FOOT && canEnterCar(player, car)) {
+      contextLabel = t(currentLang, 'enterCar');
+    } else if (player.mode === PLAYER_MODES.DRIVING && canExitCar(player, car)) {
+      contextLabel = t(currentLang, 'exitCar');
+    }
+    const uiKey = `${player.mode}|${contextLabel}`;
+    if (force || uiKey !== lastUiKey) {
+      lastUiKey = uiKey;
+      inputs.syncModeUI(player.mode, contextLabel);
+    }
+  }
+
+  function handleContextAction() {
+    if (paused) return false;
+    let started = false;
+    if (player.mode === PLAYER_MODES.ON_FOOT) {
+      started = startEnterCar(player, car, camState);
+    } else if (player.mode === PLAYER_MODES.DRIVING) {
+      started = startExitCar(player, car, camState, world.worldColliders);
+    }
+    if (started) {
+      inputs.clear();
+      refreshHudMode(true);
+    }
+    return started;
+  }
+
   function setPaused(nextPaused) {
     paused = nextPaused;
     el.pauseModal.hidden = !paused;
     if (paused) {
-      clearActiveInputs();
+      inputs.clear();
       updateInstallUI();
     }
   }
+
+  inputs = createInputController(el, handleContextAction, () => setPaused(!paused));
 
   el.btnPause.addEventListener('click', () => setPaused(true));
   el.btnResume.addEventListener('click', () => setPaused(false));
   el.btnRestart.addEventListener('click', () => {
     resetCarState(car);
-    const freshCam = createCameraState(car);
+    resetPlayerState(player);
+    const freshCam = createOnFootCameraState(player, world.buildingBoxes);
     camState.posX = freshCam.posX;
     camState.posY = freshCam.posY;
     camState.posZ = freshCam.posZ;
     camState.lookX = freshCam.lookX;
     camState.lookY = freshCam.lookY;
     camState.lookZ = freshCam.lookZ;
+    inputs.clear();
+    refreshHudMode(true);
     setPaused(false);
   });
 
@@ -224,6 +224,7 @@ async function boot() {
     const nextNight = !world.getNightMode();
     world.setNightMode(nextNight);
     applyTranslations(nextNight);
+    refreshHudMode(true);
   });
 
   el.btnLang.addEventListener('click', () => {
@@ -234,6 +235,7 @@ async function boot() {
       // Ignore storage errors.
     }
     applyTranslations(world.getNightMode());
+    refreshHudMode(true);
   });
 
   el.btnInstall.addEventListener('click', async () => {
@@ -249,23 +251,8 @@ async function boot() {
     }
   });
 
-  window.addEventListener('keydown', (e) => {
-    if (e.code === 'ArrowLeft' || e.code === 'KeyA') keyState.left = true;
-    if (e.code === 'ArrowRight' || e.code === 'KeyD') keyState.right = true;
-    if (e.code === 'ArrowUp' || e.code === 'KeyW') keyState.gas = true;
-    if (e.code === 'ArrowDown' || e.code === 'KeyS') keyState.brake = true;
-    if (e.code === 'Escape' || e.code === 'KeyP') setPaused(!paused);
-  });
-
-  window.addEventListener('keyup', (e) => {
-    if (e.code === 'ArrowLeft' || e.code === 'KeyA') keyState.left = false;
-    if (e.code === 'ArrowRight' || e.code === 'KeyD') keyState.right = false;
-    if (e.code === 'ArrowUp' || e.code === 'KeyW') keyState.gas = false;
-    if (e.code === 'ArrowDown' || e.code === 'KeyS') keyState.brake = false;
-  });
-
   window.addEventListener('resize', () => world.resize());
-  window.addEventListener('blur', () => clearActiveInputs());
+  window.addEventListener('blur', () => inputs.clear());
 
   if (isDebug) {
     el.debugOverlay.hidden = false;
@@ -273,13 +260,15 @@ async function boot() {
 
   let renderCount = 0;
 
-  // Expose read-only inspection state for CI Playwright tests
   window.__LUKA_VALA__ = {
     getCar: () => car,
+    getPlayer: () => player,
+    getMode: () => player.mode,
     getCamera: () => camState,
     getBuildingBoxes: () => world.buildingBoxes,
     getNightMode: () => world.getNightMode(),
     getRenderCount: () => renderCount,
+    enterOrExit: handleContextAction,
     setNightMode: (night) => {
       world.setNightMode(night);
       applyTranslations(night);
@@ -293,8 +282,8 @@ async function boot() {
   let lastSpeedDisplayed = -1;
   let debugAccum = 0;
 
-  // Initial sync before revealing scene
-  world.syncFrame(car, camState, 0);
+  refreshHudMode(true);
+  world.syncFrame(car, player, camState, 0, 0);
   world.render();
   el.loadingOverlay.hidden = true;
   el.hud.hidden = false;
@@ -307,26 +296,63 @@ async function boot() {
     const elapsed = (now - startTime) * 0.001;
 
     if (!paused) {
-      const steerLeft = pointerState.left.size > 0 || keyState.left;
-      const steerRight = pointerState.right.size > 0 || keyState.right;
-      const gasPressed = pointerState.gas.size > 0 || keyState.gas;
-      const brakePressed = pointerState.brake.size > 0 || keyState.brake;
+      const frameInput = inputs.sample();
 
-      inputFrame.steer = (steerLeft ? 1 : 0) - (steerRight ? 1 : 0);
-      inputFrame.throttle = gasPressed ? 1 : 0;
-      inputFrame.brake = brakePressed ? 1 : 0;
-
-      stepCarPhysics(car, inputFrame, dt, world.obstacles);
-      updateChaseCamera(camState, car, dt, world.buildingBoxes);
-
-      const kmh = speedToKmh(car.speed);
-      if (kmh !== lastSpeedDisplayed) {
-        lastSpeedDisplayed = kmh;
-        el.speedValue.textContent = String(kmh);
+      if (player.mode === PLAYER_MODES.ON_FOOT) {
+        stepPlayerOnFoot(player, frameInput, dt, car, world.worldColliders);
+        updateOnFootCamera(camState, player, dt, world.buildingBoxes, 8.5);
+      } else if (player.mode === PLAYER_MODES.DRIVING) {
+        stepCarPhysics(car, frameInput, dt, world.obstacles);
+        updateChaseCamera(camState, car, dt, world.buildingBoxes);
+        const kmh = speedToKmh(car.speed);
+        if (kmh !== lastSpeedDisplayed) {
+          lastSpeedDisplayed = kmh;
+          el.speedValue.textContent = String(kmh);
+        }
+      } else if (player.mode === PLAYER_MODES.ENTERING) {
+        const alpha = stepPlayerTransition(player, dt, car, world.worldColliders);
+        const sinH = Math.sin(car.heading);
+        const cosH = Math.cos(car.heading);
+        blendCameraToTarget(
+          camState,
+          player,
+          car.x - sinH * CAMERA_CONFIG.followDist,
+          car.y + CAMERA_CONFIG.followHeight,
+          car.z - cosH * CAMERA_CONFIG.followDist,
+          car.x + sinH * CAMERA_CONFIG.lookAheadDist,
+          car.y + CAMERA_CONFIG.lookHeight,
+          car.z + cosH * CAMERA_CONFIG.lookAheadDist,
+          alpha,
+          world.buildingBoxes,
+          car.x,
+          car.y + 1.3,
+          car.z
+        );
+      } else if (player.mode === PLAYER_MODES.EXITING) {
+        const alpha = stepPlayerTransition(player, dt, car, world.worldColliders);
+        player.camYaw = car.heading;
+        computeOnFootDesiredCamera(player, _camTargetScratch);
+        blendCameraToTarget(
+          camState,
+          player,
+          _camTargetScratch.posX,
+          _camTargetScratch.posY,
+          _camTargetScratch.posZ,
+          _camTargetScratch.lookX,
+          _camTargetScratch.lookY,
+          _camTargetScratch.lookZ,
+          alpha,
+          world.buildingBoxes,
+          player.x,
+          player.y + 1.35,
+          player.z
+        );
       }
+
+      refreshHudMode(false);
     }
 
-    world.syncFrame(car, camState, elapsed);
+    world.syncFrame(car, player, camState, elapsed, paused ? 0 : dt);
     world.render();
     renderCount += 1;
 

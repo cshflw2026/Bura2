@@ -28,6 +28,11 @@ export const DICTIONARY = {
     steerRight: 'Skreni desno',
     gas: 'Gas',
     brake: 'Kočnica',
+    enterCar: 'Uđi',
+    exitCar: 'Izađi',
+    sprint: 'Trči',
+    moveStick: 'Kretanje',
+    lookArea: 'Pogled',
     offlineReady: 'Spremno za vožnju bez interneta',
   },
   en: {
@@ -51,6 +56,11 @@ export const DICTIONARY = {
     steerRight: 'Steer right',
     gas: 'Gas',
     brake: 'Brake',
+    enterCar: 'Enter',
+    exitCar: 'Exit',
+    sprint: 'Sprint',
+    moveStick: 'Move',
+    lookArea: 'Look',
     offlineReady: 'Ready to play offline',
   },
 };

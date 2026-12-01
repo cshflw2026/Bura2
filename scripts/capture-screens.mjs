@@ -66,15 +66,33 @@ function startStaticServer(dir) {
   });
 }
 
-async function holdButton(page, selector, durationMs) {
-  const box = await page.locator(selector).boundingBox();
-  assert.ok(box && box.width >= 44 && box.height >= 44, `${selector} must be >= 44px`);
-  const x = box.x + box.width / 2;
-  const y = box.y + box.height / 2;
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.waitForTimeout(durationMs);
-  await page.mouse.up();
+function assertRectsValid(rects, viewportW = 844, viewportH = 390) {
+  for (const r of rects) {
+    assert.ok(r.w >= 44 && r.h >= 44, `${r.id} too small: ${r.w}x${r.h}`);
+    assert.ok(r.left >= 0 && r.right <= viewportW && r.top >= 0 && r.bottom <= viewportH, `${r.id} clipped: ${JSON.stringify(r)}`);
+  }
+  for (let i = 0; i < rects.length; i++) {
+    for (let j = i + 1; j < rects.length; j++) {
+      const a = rects[i];
+      const b = rects[j];
+      const overlap = a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+      assert.equal(overlap, false, `HUD overlap between ${a.id} and ${b.id}`);
+    }
+  }
+}
+
+async function getVisibleRects(page, ids) {
+  return page.evaluate((list) => {
+    return list
+      .map((id) => {
+        const el = document.getElementById(id);
+        if (!el || el.hidden) return null;
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0) return null;
+        return { id, w: r.width, h: r.height, left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+      })
+      .filter(Boolean);
+  }, ids);
 }
 
 async function main() {
@@ -93,6 +111,7 @@ async function main() {
   });
 
   const pageErrors = [];
+  const consoleErrors = [];
   const failedRequests = [];
 
   try {
@@ -105,113 +124,142 @@ async function main() {
     const page = await context.newPage();
 
     page.on('pageerror', (err) => pageErrors.push(err.message));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
     page.on('requestfailed', (req) => failedRequests.push(`${req.url()} (${req.failure()?.errorText})`));
 
     await page.goto(url, { waitUntil: 'networkidle' });
     await page.waitForFunction(() => Boolean(window.__LUKA_VALA__), { timeout: 30000 });
     await page.waitForSelector('#hud:not([hidden])', { timeout: 15000 });
-    await page.waitForTimeout(500);
+    await page.waitForTimeout(400);
 
-    // 1. Start View (golden hour)
-    await page.screenshot({ path: path.join(OUT_DIR, '01-start-view.png'), animations: 'disabled' });
+    // 1. Standing next to parked car on promenade
+    const startMode = await page.evaluate(() => window.__LUKA_VALA__.getMode());
+    assert.equal(startMode, 'ON_FOOT', 'Player must start ON_FOOT');
+    assertRectsValid(await getVisibleRects(page, ['move-stick', 'btn-sprint', 'btn-pause']));
+    await page.screenshot({ path: path.join(OUT_DIR, '01-on-foot-start.png'), animations: 'disabled' });
 
-    // Verify HUD button sizes >= 44px and zero overlap
-    const rects = await page.evaluate(() => {
-      const ids = ['btn-left', 'btn-right', 'btn-gas', 'btn-brake', 'btn-pause'];
-      return ids.map((id) => {
-        const r = document.getElementById(id).getBoundingClientRect();
-        return { id, w: r.width, h: r.height, left: r.left, right: r.right, top: r.top, bottom: r.bottom };
-      });
-    });
-    for (const r of rects) {
-      assert.ok(r.w >= 44 && r.h >= 44, `Button ${r.id} too small: ${r.w}x${r.h}`);
-    }
+    // 2. Running along the street (virtual stick forward + Sprint hold)
+    const stickBox = await page.locator('#move-stick').boundingBox();
+    const sx = stickBox.x + stickBox.width / 2;
+    const sy = stickBox.y + stickBox.height / 2;
+    await page.keyboard.down('ShiftLeft');
+    await page.mouse.move(sx, sy);
+    await page.mouse.down();
+    await page.mouse.move(sx, sy - 34, { steps: 6 });
+    await page.waitForFunction(
+      () => window.__LUKA_VALA__.getPlayer().speed > 5.0 && window.__LUKA_VALA__.getPlayer().z < 82.5,
+      undefined,
+      { timeout: 15000 }
+    );
+    await page.screenshot({ path: path.join(OUT_DIR, '02-running.png'), animations: 'disabled' });
+    await page.mouse.up();
+    await page.keyboard.up('ShiftLeft');
 
-    // 2. Touch Driving screenshot (hold Gas via real pointerdown + drive forward)
-    const startCar = await page.evaluate(() => ({ ...window.__LUKA_VALA__.getCar() }));
+    // Verify right-half camera drag rotates camYaw
+    const yaw0 = await page.evaluate(() => window.__LUKA_VALA__.getPlayer().camYaw);
+    await page.mouse.move(620, 180);
+    await page.mouse.down();
+    await page.mouse.move(520, 180, { steps: 6 });
+    await page.mouse.up();
+    await page.waitForFunction(
+      (y0) => Math.abs(window.__LUKA_VALA__.getPlayer().camYaw - y0) > 0.02,
+      yaw0,
+      { timeout: 8000 }
+    );
+
+    // 3. Walk up to parked car until "Uđi" prompt appears
+    await page.click('#btn-pause');
+    await page.click('#btn-restart');
+    await page.waitForSelector('#pause-modal', { state: 'hidden' });
+
+    await page.keyboard.down('KeyD');
+    await page.keyboard.down('KeyW');
+    await page.waitForFunction(
+      () => {
+        const btn = document.getElementById('btn-context');
+        return btn && !btn.hidden && btn.textContent.includes('Uđi');
+      },
+      undefined,
+      { timeout: 15000 }
+    );
+    await page.keyboard.up('KeyD');
+    await page.keyboard.up('KeyW');
+    await page.waitForTimeout(250);
+    assertRectsValid(await getVisibleRects(page, ['move-stick', 'btn-sprint', 'btn-context', 'btn-pause']));
+    await page.screenshot({ path: path.join(OUT_DIR, '03-enter-prompt.png'), animations: 'disabled' });
+
+    // 4. Enter car, transition ~0.6s, then drive forward
+    await page.click('#btn-context');
+    await page.waitForFunction(
+      () => window.__LUKA_VALA__.getMode() === 'DRIVING',
+      undefined,
+      { timeout: 15000 }
+    );
+    assert.equal(await page.evaluate(() => window.__LUKA_VALA__.getPlayer().visible), false);
+    assertRectsValid(await getVisibleRects(page, ['speed-readout', 'btn-left', 'btn-right', 'btn-brake', 'btn-gas', 'btn-context', 'btn-pause']));
+
+    const carZ0 = await page.evaluate(() => window.__LUKA_VALA__.getCar().z);
     const gasBox = await page.locator('#btn-gas').boundingBox();
     await page.mouse.move(gasBox.x + gasBox.width / 2, gasBox.y + gasBox.height / 2);
     await page.mouse.down();
     await page.waitForFunction(
-      (z0) => window.__LUKA_VALA__.getCar().z < z0 - 4.0,
-      startCar.z,
+      (z0) => window.__LUKA_VALA__.getCar().z < z0 - 6.0,
+      carZ0,
       { timeout: 18000 }
     );
-    await page.screenshot({ path: path.join(OUT_DIR, '02-driving.png'), animations: 'disabled' });
+    await page.screenshot({ path: path.join(OUT_DIR, '04-driving-after-enter.png'), animations: 'disabled' });
     await page.mouse.up();
 
-    const movedCar = await page.evaluate(() => ({ ...window.__LUKA_VALA__.getCar() }));
-    assert.ok(movedCar.z < startCar.z - 3.5, `Car did not drive forward: z=${movedCar.z}`);
-
-    // 3. Sea View screenshot (steer left toward seawall promenade & Adriatic water)
-    await page.keyboard.down('KeyW');
-    await page.keyboard.down('KeyA');
+    // Stop car & exit back on foot
+    const brakeBox = await page.locator('#btn-brake').boundingBox();
+    await page.mouse.move(brakeBox.x + brakeBox.width / 2, brakeBox.y + brakeBox.height / 2);
+    await page.mouse.down();
     await page.waitForFunction(
-      () => window.__LUKA_VALA__.getCar().x < -3.3,
+      () => Math.abs(window.__LUKA_VALA__.getCar().speed) < 0.8,
       undefined,
       { timeout: 15000 }
     );
-    await page.keyboard.up('KeyA');
-    await page.waitForTimeout(450);
-    await page.keyboard.up('KeyW');
-
-    // Verify camera is outside every building AABB
-    const camCheck = await page.evaluate(() => {
-      const c = window.__LUKA_VALA__.getCamera();
-      const boxes = window.__LUKA_VALA__.getBuildingBoxes();
-      const inside = boxes.some(
-        (b) =>
-          c.posX > b.minX &&
-          c.posX < b.maxX &&
-          c.posY > b.minY &&
-          c.posY < b.maxY &&
-          c.posZ > b.minZ &&
-          c.posZ < b.maxZ
-      );
-      return { inside, c };
-    });
-    assert.equal(camCheck.inside, false, 'Camera clipped inside a building!');
-    await page.screenshot({ path: path.join(OUT_DIR, '03-sea-view.png') });
-
-    // 4. Night Toggle screenshot (restart to street lane, drive forward, toggle Night Drive)
-    await page.click('#btn-pause');
-    await page.waitForSelector('#pause-modal:not([hidden])');
-    await page.click('#btn-restart');
-    await page.waitForSelector('#pause-modal', { state: 'hidden' });
-    await page.keyboard.down('KeyW');
+    await page.mouse.up();
     await page.waitForFunction(
-      () => window.__LUKA_VALA__.getCar().z < 79,
+      () => {
+        const btn = document.getElementById('btn-context');
+        return btn && !btn.hidden && btn.textContent.includes('Izađi');
+      },
       undefined,
-      { timeout: 15000 }
-    );
-    await page.keyboard.up('KeyW');
-
-    await page.click('#btn-pause');
-    await page.waitForSelector('#pause-modal:not([hidden])');
-    await page.click('#btn-lighting');
-    await page.waitForFunction(() => window.__LUKA_VALA__.getNightMode() === true, undefined, { timeout: 5000 });
-    const preNightRender = await page.evaluate(() => window.__LUKA_VALA__.getRenderCount());
-    await page.click('#btn-resume');
-    await page.waitForFunction(
-      (r0) => window.__LUKA_VALA__.getRenderCount() >= r0 + 2,
-      preNightRender,
       { timeout: 10000 }
     );
-    await page.waitForTimeout(200);
-    await page.screenshot({ path: path.join(OUT_DIR, '04-night-toggle.png') });
+    await page.click('#btn-context');
+    await page.waitForFunction(
+      () => window.__LUKA_VALA__.getMode() === 'ON_FOOT',
+      undefined,
+      { timeout: 15000 }
+    );
+    const afterExit = await page.evaluate(() => ({
+      player: { ...window.__LUKA_VALA__.getPlayer() },
+      cam: { ...window.__LUKA_VALA__.getCamera() },
+      boxes: window.__LUKA_VALA__.getBuildingBoxes(),
+    }));
+    assert.equal(afterExit.player.visible, true);
+    assert.ok(afterExit.player.x >= -9.8, 'Exited player must not be in sea');
+    const camInside = afterExit.boxes.some(
+      (b) =>
+        afterExit.cam.posX > b.minX && afterExit.cam.posX < b.maxX &&
+        afterExit.cam.posY > b.minY && afterExit.cam.posY < b.maxY &&
+        afterExit.cam.posZ > b.minZ && afterExit.cam.posZ < b.maxZ
+    );
+    assert.equal(camInside, false, 'Camera clipped inside building!');
 
-    // 5. Verify portrait rotate screen at 390x844
+    // Portrait blocker check
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(200);
-    const rotateVisible = await page.locator('#rotate-overlay').isVisible();
-    assert.equal(rotateVisible, true, 'Portrait rotate-phone overlay must be visible at 390x844');
+    assert.equal(await page.locator('#rotate-overlay').isVisible(), true);
 
-    // 6. Verify offline PWA reload after SW activation
+    // Offline reload check
     await page.setViewportSize({ width: 844, height: 390 });
     await page.evaluate(async () => {
-      if ('serviceWorker' in navigator) {
-        await navigator.serviceWorker.ready;
-      }
+      if ('serviceWorker' in navigator) await navigator.serviceWorker.ready;
     });
     await context.setOffline(true);
     await page.reload({ waitUntil: 'domcontentloaded' });
@@ -219,9 +267,10 @@ async function main() {
     await page.waitForSelector('#hud:not([hidden])', { timeout: 10000 });
 
     assert.equal(pageErrors.length, 0, `Page errors: ${pageErrors.join('; ')}`);
+    assert.equal(consoleErrors.length, 0, `Console errors: ${consoleErrors.join('; ')}`);
     assert.equal(failedRequests.length, 0, `Failed requests: ${failedRequests.join('; ')}`);
 
-    console.log('Captured 4 screenshots and verified touch driving, camera bounds, portrait screen, and offline reload.');
+    console.log('Captured 4 screenshots and verified full walk -> enter -> drive -> stop -> exit -> walk + offline cycle.');
   } finally {
     await browser.close();
     server.close();

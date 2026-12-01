@@ -41,3 +41,9 @@ All game engine code uses a locally vendored copy of **Three.js** (`vendor/three
 - **Source URL**: https://kenney.nl/assets/nature-kit
 - **License**: CC0 1.0 Universal (`assets/kenney/nature-kit/License.txt`)
 - **Files**: `assets/kenney/nature-kit/tree_palm.glb`, `assets/kenney/nature-kit/tree_palmTall.glb`, `assets/kenney/nature-kit/tree_palmDetailedShort.glb`, `assets/kenney/nature-kit/tree_palmDetailedTall.glb`, `assets/kenney/nature-kit/tree_pineTallA.glb`, `assets/kenney/nature-kit/tree_pineTallB.glb`, `assets/kenney/nature-kit/rock_largeA.glb`, `assets/kenney/nature-kit/rock_largeB.glb`
+
+### Animated Characters Protagonists
+- **Author**: Kenney (Kenney.nl)
+- **Source URL**: https://kenney.nl/assets/animated-characters-protagonists
+- **License**: CC0 1.0 Universal (`assets/kenney/animated-characters-protagonists/License.txt`)
+- **Files**: `assets/kenney/animated-characters-protagonists/character-medium.glb`, `assets/kenney/animated-characters-protagonists/idle.glb`, `assets/kenney/animated-characters-protagonists/walk.glb`, `assets/kenney/animated-characters-protagonists/run.glb`, `assets/kenney/animated-characters-protagonists/Skins/skater-masculine.png`

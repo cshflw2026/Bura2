@@ -57,13 +57,16 @@
       <p id="loading-sub" class="loading-sub">Učitavanje luke…</p>
     </div>
 
-    <!-- Minimal Landscape HUD: Speed readout, Pause, Left Steering, Right Gas/Brake -->
+    <!-- Landscape HUD: On-foot + Driving controls (mode-switched) -->
     <div id="hud" class="hud" hidden>
+      <div id="look-zone" class="look-zone" aria-hidden="true"></div>
+
       <div class="hud-top">
-        <div class="speed-readout" aria-live="off">
+        <div id="speed-readout" class="speed-readout" aria-live="off" hidden>
           <span id="speed-value" class="speed-value">0</span>
           <span id="speed-unit" class="speed-unit">km/h</span>
         </div>
+        <div class="hud-top-spacer"></div>
         <button id="btn-pause" class="hud-btn" type="button" aria-label="Pauza">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
             <rect x="6" y="5" width="4" height="14" rx="1.2" />
@@ -73,32 +76,60 @@
       </div>
 
       <div class="hud-bottom">
-        <div class="control-cluster">
-          <button id="btn-left" class="hud-btn steer-btn" type="button" aria-label="Skreni lijevo">
-            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polyline points="15 18 9 12 15 6" />
-            </svg>
-          </button>
-          <button id="btn-right" class="hud-btn steer-btn" type="button" aria-label="Skreni desno">
-            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polyline points="9 18 15 12 9 6" />
-            </svg>
-          </button>
+        <div class="left-hud-slot">
+          <div id="foot-left-controls" class="control-cluster">
+            <div id="move-stick" class="move-stick" role="application" aria-label="Kretanje">
+              <div id="move-knob" class="move-knob"></div>
+            </div>
+          </div>
+
+          <div id="drive-left-controls" class="control-cluster" hidden>
+            <button id="btn-left" class="hud-btn steer-btn" type="button" aria-label="Skreni lijevo">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="15 18 9 12 15 6" />
+              </svg>
+            </button>
+            <button id="btn-right" class="hud-btn steer-btn" type="button" aria-label="Skreni desno">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="9 18 15 12 9 6" />
+              </svg>
+            </button>
+          </div>
         </div>
 
-        <div class="control-cluster">
-          <button id="btn-brake" class="hud-btn pedal-btn" type="button" aria-label="Kočnica">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polyline points="6 9 12 15 18 9" />
+        <div class="right-hud-stack">
+          <button id="btn-context" class="hud-btn context-btn" type="button" aria-label="Uđi" hidden>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M5 12h14" />
+              <polyline points="13 6 19 12 13 18" />
             </svg>
-            <span id="label-brake" class="pedal-label">Kočnica</span>
+            <span id="label-context" class="context-label">Uđi</span>
           </button>
-          <button id="btn-gas" class="hud-btn pedal-btn pedal-gas" type="button" aria-label="Gas">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polyline points="18 15 12 9 6 15" />
-            </svg>
-            <span id="label-gas" class="pedal-label">Gas</span>
-          </button>
+
+          <div id="foot-right-controls" class="control-cluster">
+            <button id="btn-sprint" class="hud-btn sprint-btn" type="button" aria-label="Trči">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="13 17 18 12 13 7" />
+                <polyline points="6 17 11 12 6 7" />
+              </svg>
+              <span id="label-sprint" class="pedal-label">Trči</span>
+            </button>
+          </div>
+
+          <div id="drive-right-controls" class="control-cluster" hidden>
+            <button id="btn-brake" class="hud-btn pedal-btn" type="button" aria-label="Kočnica">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+              <span id="label-brake" class="pedal-label">Kočnica</span>
+            </button>
+            <button id="btn-gas" class="hud-btn pedal-btn pedal-gas" type="button" aria-label="Gas">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="18 15 12 9 6 15" />
+              </svg>
+              <span id="label-gas" class="pedal-label">Gas</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>
