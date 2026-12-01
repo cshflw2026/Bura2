@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-function createFootShadowTexture() {
+export function createFootShadowTexture() {
   const canvas = document.createElement('canvas');
   canvas.width = 64;
   canvas.height = 64;

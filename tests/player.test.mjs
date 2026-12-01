@@ -20,9 +20,12 @@ import {
 } from '../src/player.js';
 import {
   ON_FOOT_CAM_CONFIG,
+  createCameraState,
   createOnFootCameraState,
+  updateChaseCamera,
   updateOnFootCamera,
 } from '../src/camera.js';
+import { createTrafficState } from '../src/traffic.js';
 
 const TEST_WORLD = {
   boxes: [
@@ -212,4 +215,43 @@ test('on-foot camera stays ~3.5m behind / ~1.6m up, clamps pitch, and pulls in b
     updateOnFootCamera(cam, player, 1 / 60, boxes);
   }
   assert.ok(cam.posZ < boxes[0].minZ, `On-foot camera clipped wall: posZ=${cam.posZ}`);
+});
+
+test('camera pulls in smoothly when player car or ambient traffic comes between camera and subject', () => {
+  const car = createCarState();
+  car.x = -1.4;
+  car.z = 53.0;
+  car.heading = Math.PI;
+
+  // Player standing near parked car looking across it (desired camera at z~55 would sit inside car)
+  const player = createPlayerState();
+  player.x = -2.95;
+  player.z = 49.8;
+  player.camYaw = Math.PI;
+  player.camPitch = 0.0;
+  const cam = createOnFootCameraState(player, [], null, null);
+  assert.ok(cam.posZ > 52.0); // Without vehicle clamp it sits near z=53.3 inside car bounds
+
+  for (let i = 0; i < 45; i++) {
+    updateOnFootCamera(cam, player, 1 / 60, [], 8.5, car, null);
+  }
+  assert.ok(cam.posZ < car.z - 1.9, `On-foot camera clipped into parked car: posZ=${cam.posZ}, carZ=${car.z}`);
+  assert.ok(cam.vehiclePullT < 0.85);
+
+  // Ambient traffic car cutting right behind driven car pulls chase camera in smoothly
+  const traffic = createTrafficState(1);
+  const blocker = traffic.pool[0];
+  blocker.active = true;
+  blocker.x = -2.15;
+  blocker.z = 54.0;
+  blocker.heading = Math.PI;
+  car.x = -2.15;
+  car.z = 50.0;
+  car.heading = 0; // Camera desired at z = 50 - 6 = 44; wait: set car heading = Math.PI so desired camera is z = 56
+  car.heading = Math.PI;
+  const chaseCam = createCameraState(car);
+  for (let i = 0; i < 45; i++) {
+    updateChaseCamera(chaseCam, car, 1 / 60, [], 8.1, traffic);
+  }
+  assert.ok(chaseCam.posZ < blocker.z - 1.9, `Chase camera clipped into traffic car: posZ=${chaseCam.posZ}`);
 });

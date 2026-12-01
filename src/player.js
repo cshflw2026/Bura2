@@ -161,14 +161,14 @@ export function startEnterCar(player, car, camState) {
   return true;
 }
 
-export function startExitCar(player, car, camState, worldColliders) {
+export function startExitCar(player, car, camState, worldColliders, traffic = null) {
   if (!canExitCar(player, car)) return false;
   car.speed = 0;
   car.braking = false;
   car.reversing = false;
 
   const doors = computeDoorPositions(car, player, _doorScratch);
-  const spot = findValidExitSpot(car, worldColliders, _exitScratch);
+  const spot = findValidExitSpot(car, worldColliders, _exitScratch, traffic);
 
   player.mode = PLAYER_MODES.EXITING;
   player.visible = true;

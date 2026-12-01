@@ -26,6 +26,14 @@ import {
 } from './camera.js';
 import { createHarborScene } from './scene.js';
 import { createInputController } from './touch-controls.js';
+import { SAVE_SEED } from './rng.js';
+import { createTrafficState, seedInitialTraffic, stepTraffic } from './traffic.js';
+import { createPedestrianState, seedInitialPedestrians, stepPedestrians } from './pedestrians.js';
+import {
+  resolvePlayerCarVsTraffic,
+  resolveCarsVsPedestrians,
+  resolvePlayerVsAgents,
+} from './interactions.js';
 
 const params = new URLSearchParams(window.location.search);
 const isDebug = params.has('debug');
@@ -153,7 +161,11 @@ async function boot() {
   const world = await createHarborScene(el.canvas);
   const car = createCarState();
   const player = createPlayerState();
-  const camState = createOnFootCameraState(player, world.buildingBoxes);
+  const traffic = createTrafficState(SAVE_SEED);
+  const pedestrians = createPedestrianState(SAVE_SEED);
+  seedInitialTraffic(traffic, player.z, car, player);
+  seedInitialPedestrians(pedestrians, player.z, world.worldColliders, car, player);
+  const camState = createOnFootCameraState(player, world.buildingBoxes, car, traffic);
 
   if (params.get('mode') === 'night') {
     world.setNightMode(true);
@@ -183,7 +195,7 @@ async function boot() {
     if (player.mode === PLAYER_MODES.ON_FOOT) {
       started = startEnterCar(player, car, camState);
     } else if (player.mode === PLAYER_MODES.DRIVING) {
-      started = startExitCar(player, car, camState, world.worldColliders);
+      started = startExitCar(player, car, camState, world.worldColliders, traffic);
     }
     if (started) {
       inputs.clear();
@@ -205,16 +217,20 @@ async function boot() {
 
   el.btnPause.addEventListener('click', () => setPaused(true));
   el.btnResume.addEventListener('click', () => setPaused(false));
+  function resetPoolInPlace(state, fresh) {
+    for (let i = 0; i < state.pool.length; i++) Object.assign(state.pool[i], fresh.pool[i]);
+    state.rng = fresh.rng;
+    state.activeCount = 0;
+  }
+
   el.btnRestart.addEventListener('click', () => {
     resetCarState(car);
     resetPlayerState(player);
-    const freshCam = createOnFootCameraState(player, world.buildingBoxes);
-    camState.posX = freshCam.posX;
-    camState.posY = freshCam.posY;
-    camState.posZ = freshCam.posZ;
-    camState.lookX = freshCam.lookX;
-    camState.lookY = freshCam.lookY;
-    camState.lookZ = freshCam.lookZ;
+    resetPoolInPlace(traffic, createTrafficState(SAVE_SEED));
+    resetPoolInPlace(pedestrians, createPedestrianState(SAVE_SEED));
+    seedInitialTraffic(traffic, player.z, car, player);
+    seedInitialPedestrians(pedestrians, player.z, world.worldColliders, car, player);
+    Object.assign(camState, createOnFootCameraState(player, world.buildingBoxes, car, traffic));
     inputs.clear();
     refreshHudMode(true);
     setPaused(false);
@@ -263,11 +279,14 @@ async function boot() {
   window.__LUKA_VALA__ = {
     getCar: () => car,
     getPlayer: () => player,
+    getTraffic: () => traffic,
+    getPedestrians: () => pedestrians,
     getMode: () => player.mode,
     getCamera: () => camState,
     getBuildingBoxes: () => world.buildingBoxes,
     getNightMode: () => world.getNightMode(),
     getRenderCount: () => renderCount,
+    getRenderStats: () => ({ ...world.renderer.info.render }),
     enterOrExit: handleContextAction,
     setNightMode: (night) => {
       world.setNightMode(night);
@@ -283,7 +302,7 @@ async function boot() {
   let debugAccum = 0;
 
   refreshHudMode(true);
-  world.syncFrame(car, player, camState, 0, 0);
+  world.syncFrame(car, player, traffic, pedestrians, camState, 0, 0);
   world.render();
   el.loadingOverlay.hidden = true;
   el.hud.hidden = false;
@@ -300,10 +319,10 @@ async function boot() {
 
       if (player.mode === PLAYER_MODES.ON_FOOT) {
         stepPlayerOnFoot(player, frameInput, dt, car, world.worldColliders);
-        updateOnFootCamera(camState, player, dt, world.buildingBoxes, 8.5);
+        updateOnFootCamera(camState, player, dt, world.buildingBoxes, 8.5, car, traffic);
       } else if (player.mode === PLAYER_MODES.DRIVING) {
         stepCarPhysics(car, frameInput, dt, world.obstacles);
-        updateChaseCamera(camState, car, dt, world.buildingBoxes);
+        updateChaseCamera(camState, car, dt, world.buildingBoxes, 8.1, traffic);
         const kmh = speedToKmh(car.speed);
         if (kmh !== lastSpeedDisplayed) {
           lastSpeedDisplayed = kmh;
@@ -314,45 +333,34 @@ async function boot() {
         const sinH = Math.sin(car.heading);
         const cosH = Math.cos(car.heading);
         blendCameraToTarget(
-          camState,
-          player,
-          car.x - sinH * CAMERA_CONFIG.followDist,
-          car.y + CAMERA_CONFIG.followHeight,
-          car.z - cosH * CAMERA_CONFIG.followDist,
-          car.x + sinH * CAMERA_CONFIG.lookAheadDist,
-          car.y + CAMERA_CONFIG.lookHeight,
-          car.z + cosH * CAMERA_CONFIG.lookAheadDist,
-          alpha,
-          world.buildingBoxes,
-          car.x,
-          car.y + 1.3,
-          car.z
+          camState, player,
+          car.x - sinH * CAMERA_CONFIG.followDist, car.y + CAMERA_CONFIG.followHeight, car.z - cosH * CAMERA_CONFIG.followDist,
+          car.x + sinH * CAMERA_CONFIG.lookAheadDist, car.y + CAMERA_CONFIG.lookHeight, car.z + cosH * CAMERA_CONFIG.lookAheadDist,
+          alpha, world.buildingBoxes, car.x, car.y + 1.3, car.z, null, traffic
         );
       } else if (player.mode === PLAYER_MODES.EXITING) {
         const alpha = stepPlayerTransition(player, dt, car, world.worldColliders);
         player.camYaw = car.heading;
         computeOnFootDesiredCamera(player, _camTargetScratch);
         blendCameraToTarget(
-          camState,
-          player,
-          _camTargetScratch.posX,
-          _camTargetScratch.posY,
-          _camTargetScratch.posZ,
-          _camTargetScratch.lookX,
-          _camTargetScratch.lookY,
-          _camTargetScratch.lookZ,
-          alpha,
-          world.buildingBoxes,
-          player.x,
-          player.y + 1.35,
-          player.z
+          camState, player,
+          _camTargetScratch.posX, _camTargetScratch.posY, _camTargetScratch.posZ,
+          _camTargetScratch.lookX, _camTargetScratch.lookY, _camTargetScratch.lookZ,
+          alpha, world.buildingBoxes, player.x, player.y + 1.35, player.z, car, traffic
         );
       }
+
+      const focusZ = player.mode === PLAYER_MODES.DRIVING ? car.z : player.z;
+      stepTraffic(traffic, dt, focusZ, car, player, pedestrians);
+      stepPedestrians(pedestrians, dt, focusZ, world.worldColliders, car, player, traffic);
+      resolvePlayerCarVsTraffic(car, traffic);
+      resolveCarsVsPedestrians(car, traffic, pedestrians);
+      resolvePlayerVsAgents(player, traffic, pedestrians);
 
       refreshHudMode(false);
     }
 
-    world.syncFrame(car, player, camState, elapsed, paused ? 0 : dt);
+    world.syncFrame(car, player, traffic, pedestrians, camState, elapsed, paused ? 0 : dt);
     world.render();
     renderCount += 1;
 
@@ -364,9 +372,9 @@ async function boot() {
       if (debugAccum > 200) {
         debugAccum = 0;
         const fps = Math.round(1000 / Math.max(1, emaFrameMs));
-        const calls = world.renderer.info.render.calls;
+        const { calls, triangles } = world.renderer.info.render;
         const dpr = world.getPixelRatio().toFixed(2);
-        el.debugOverlay.textContent = `${emaFrameMs.toFixed(1)} ms | ${fps} fps | DPR ${dpr} | ${calls} draws`;
+        el.debugOverlay.textContent = `${emaFrameMs.toFixed(1)} ms | ${fps} fps | DPR ${dpr} | ${calls} draws | ${triangles} tris | T:${traffic.activeCount} P:${pedestrians.activeCount}`;
       }
     }
 

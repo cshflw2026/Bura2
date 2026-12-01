@@ -5,6 +5,9 @@ import { createAdriaticWater } from './water.js';
 import { buildCarRig } from './car-rig.js';
 import { buildHarborEnvironment } from './harbor.js';
 import { buildPlayerRig } from './player-rig.js';
+import { buildAgentPools } from './agent-pools.js';
+import { TRAFFIC_CONFIG } from './traffic.js';
+import { PED_CONFIG } from './pedestrians.js';
 
 const _sunOffset = new THREE.Vector3();
 
@@ -211,6 +214,18 @@ export async function createHarborScene(canvas) {
     loadTex('./assets/kenney/animated-characters-protagonists/Skins/skater-masculine.png'),
   ]);
 
+  const agentPools = buildAgentPools({
+    scene,
+    carGltf,
+    charGltf,
+    idleGltf,
+    walkGltf,
+    runGltf,
+    skinTex,
+    trafficCount: TRAFFIC_CONFIG.poolSize,
+    pedCount: PED_CONFIG.poolSize,
+  });
+
   const carRig = buildCarRig(carGltf, GOLDEN_PRESET.headlightEmissive);
   scene.add(carRig.carRoot);
 
@@ -322,11 +337,12 @@ export async function createHarborScene(canvas) {
       applyPixelRatio();
       renderer.setSize(window.innerWidth, window.innerHeight, false);
     },
-    syncFrame(car, player, camState, elapsed, dt) {
+    syncFrame(car, player, traffic, pedestrians, camState, elapsed, dt) {
       carRig.sync(car, isNight);
       if (player) {
         playerRig.sync(player, dt || 0);
       }
+      agentPools.sync(traffic, pedestrians, isNight, dt || 0);
       camera.position.set(camState.posX, camState.posY, camState.posZ);
       camera.lookAt(camState.lookX, camState.lookY, camState.lookZ);
 

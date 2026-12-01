@@ -28,6 +28,7 @@ export function createCameraState(car) {
     lookX: car.x + sinH * CAMERA_CONFIG.lookAheadDist,
     lookY: car.y + CAMERA_CONFIG.lookHeight,
     lookZ: car.z + cosH * CAMERA_CONFIG.lookAheadDist,
+    vehiclePullT: 1.0,
   };
 }
 
@@ -111,7 +112,65 @@ const _camScratch = {
   lookZ: 0,
 };
 
-function clampRayAgainstBoxes(pivotX, pivotY, pivotZ, nextX, nextY, nextZ, buildingBoxes, wallClearance, buildingWallMaxX) {
+const _obbScratch = { minX: 0, maxX: 0, minY: -0.2, maxY: 1.85, minZ: 0, maxZ: 0 };
+
+function intersectSegmentCarOBB(ox, oy, oz, dx, dy, dz, car, halfW, maxY, halfL) {
+  const wx = ox - car.x;
+  const wz = oz - car.z;
+  const cosH = Math.cos(car.heading);
+  const sinH = Math.sin(car.heading);
+  const lox = cosH * wx - sinH * wz;
+  const loy = oy - (car.y || 0);
+  const loz = sinH * wx + cosH * wz;
+  const ldx = cosH * dx - sinH * dz;
+  const ldz = sinH * dx + cosH * dz;
+
+  _obbScratch.minX = -halfW;
+  _obbScratch.maxX = halfW;
+  _obbScratch.minY = -0.2;
+  _obbScratch.maxY = maxY;
+  _obbScratch.minZ = -halfL;
+  _obbScratch.maxZ = halfL;
+
+  const tHit = intersectSegmentAABB(lox, loy, loz, ldx, dy, ldz, _obbScratch);
+  return tHit > 0.001 ? tHit : 1.0;
+}
+
+function checkVehiclesAlongRay(ox, oy, oz, ex, ey, ez, playerCar, traffic, halfW, maxY, halfL, clearance) {
+  const rayDx = ex - ox;
+  const rayDy = ey - oy;
+  const rayDz = ez - oz;
+  const rayLen = Math.sqrt(rayDx * rayDx + rayDy * rayDy + rayDz * rayDz);
+  if (rayLen < 0.05) return 1.0;
+
+  let bestT = 1.0;
+  if (playerCar) {
+    const hitT = intersectSegmentCarOBB(ox, oy, oz, rayDx, rayDy, rayDz, playerCar, halfW, maxY, halfL);
+    if (hitT < bestT) bestT = hitT;
+  }
+  if (traffic && traffic.pool) {
+    for (let i = 0; i < traffic.pool.length; i++) {
+      const c = traffic.pool[i];
+      if (!c.active) continue;
+      if (Math.abs(c.x - ox) > 10 && Math.abs(c.z - oz) > 12) continue;
+      const hitT = intersectSegmentCarOBB(ox, oy, oz, rayDx, rayDy, rayDz, c, halfW, maxY, halfL);
+      if (hitT < bestT) bestT = hitT;
+    }
+  }
+  if (bestT >= 1.0) return 1.0;
+  return Math.max(0.22, bestT - clearance / rayLen);
+}
+
+function findVehicleBlockingT(pivotX, pivotY, pivotZ, nextX, nextY, nextZ, playerCar, traffic, halfW, maxY, halfL, clearance, sightX, sightZ) {
+  let t = checkVehiclesAlongRay(pivotX, pivotY, pivotZ, nextX, nextY, nextZ, playerCar, traffic, halfW, maxY, halfL, clearance);
+  if (sightX !== undefined) {
+    const st = checkVehiclesAlongRay(sightX, pivotY, sightZ, nextX, nextY, nextZ, playerCar, traffic, halfW, maxY, halfL, clearance);
+    if (st < t) t = st;
+  }
+  return t;
+}
+
+function clampRayAgainstScene(camState, pivotX, pivotY, pivotZ, nextX, nextY, nextZ, buildingBoxes, wallClearance, buildingWallMaxX, playerCar, traffic, stepDt, sightX, sightZ) {
   const rayDx = nextX - pivotX;
   const rayDy = nextY - pivotY;
   const rayDz = nextZ - pivotZ;
@@ -120,15 +179,7 @@ function clampRayAgainstBoxes(pivotX, pivotY, pivotZ, nextX, nextY, nextZ, build
   if (rayLen > 0.01 && buildingBoxes && buildingBoxes.length > 0) {
     let bestT = 1.0;
     for (let i = 0; i < buildingBoxes.length; i++) {
-      const hitT = intersectSegmentAABB(
-        pivotX,
-        pivotY,
-        pivotZ,
-        rayDx,
-        rayDy,
-        rayDz,
-        buildingBoxes[i]
-      );
+      const hitT = intersectSegmentAABB(pivotX, pivotY, pivotZ, rayDx, rayDy, rayDz, buildingBoxes[i]);
       if (hitT < bestT) bestT = hitT;
     }
     if (bestT < 1.0) {
@@ -139,12 +190,28 @@ function clampRayAgainstBoxes(pivotX, pivotY, pivotZ, nextX, nextY, nextZ, build
     }
   }
 
-  if (nextX > buildingWallMaxX) {
-    nextX = buildingWallMaxX;
+  if (playerCar || (traffic && traffic.pool)) {
+    const softT = findVehicleBlockingT(pivotX, pivotY, pivotZ, nextX, nextY, nextZ, playerCar, traffic, 1.24, 1.85, 2.30, 0.45, sightX, sightZ);
+    const hardT = findVehicleBlockingT(pivotX, pivotY, pivotZ, nextX, nextY, nextZ, playerCar, traffic, 0.98, 1.62, 2.04, 0.28, sightX, sightZ);
+    const prevT = camState && typeof camState.vehiclePullT === 'number' ? camState.vehiclePullT : 1.0;
+    let appliedT = softT;
+    if (stepDt > 0 && camState) {
+      const lambda = softT < prevT ? 22.0 : 6.5;
+      const smoothed = prevT + (softT - prevT) * (1 - Math.exp(-lambda * stepDt));
+      camState.vehiclePullT = smoothed;
+      appliedT = Math.min(smoothed, hardT);
+    } else if (camState) {
+      camState.vehiclePullT = softT;
+    }
+    if (appliedT < 1.0) {
+      nextX = pivotX + (nextX - pivotX) * appliedT;
+      nextY = pivotY + (nextY - pivotY) * appliedT;
+      nextZ = pivotZ + (nextZ - pivotZ) * appliedT;
+    }
   }
-  if (nextY < CAMERA_CONFIG.minHeight) {
-    nextY = CAMERA_CONFIG.minHeight;
-  }
+
+  if (nextX > buildingWallMaxX) nextX = buildingWallMaxX;
+  if (nextY < CAMERA_CONFIG.minHeight) nextY = CAMERA_CONFIG.minHeight;
   _camScratch.posX = nextX;
   _camScratch.posY = nextY;
   _camScratch.posZ = nextZ;
@@ -159,7 +226,7 @@ function clampRayAgainstBoxes(pivotX, pivotY, pivotZ, nextX, nextY, nextZ, build
  * @param {Array<{minX:number, maxX:number, minY:number, maxY:number, minZ:number, maxZ:number}>} buildingBoxes
  * @param {number} buildingWallMaxX hard safety plane before building facades
  */
-export function updateChaseCamera(camState, car, dt, buildingBoxes, buildingWallMaxX = 8.1) {
+export function updateChaseCamera(camState, car, dt, buildingBoxes, buildingWallMaxX = 8.1, traffic = null) {
   const stepDt = dt > 0.05 ? 0.05 : dt < 0 ? 0 : dt;
   const sinH = Math.sin(car.heading);
   const cosH = Math.cos(car.heading);
@@ -179,16 +246,9 @@ export function updateChaseCamera(camState, car, dt, buildingBoxes, buildingWall
   const nextY = camState.posY + (desiredPosY - camState.posY) * posAlpha;
   const nextZ = camState.posZ + (desiredPosZ - camState.posZ) * posAlpha;
 
-  const clamped = clampRayAgainstBoxes(
-    car.x,
-    car.y + 1.3,
-    car.z,
-    nextX,
-    nextY,
-    nextZ,
-    buildingBoxes,
-    CAMERA_CONFIG.wallClearance,
-    buildingWallMaxX
+  const clamped = clampRayAgainstScene(
+    camState, car.x, car.y + 1.3, car.z, nextX, nextY, nextZ,
+    buildingBoxes, CAMERA_CONFIG.wallClearance, buildingWallMaxX, null, traffic, stepDt
   );
 
   camState.posX = clamped.posX;
@@ -222,35 +282,24 @@ export function computeOnFootDesiredCamera(player, out = _camScratch) {
   return out;
 }
 
-export function createOnFootCameraState(player, buildingBoxes) {
+export function createOnFootCameraState(player, buildingBoxes, playerCar = null, traffic = null) {
   const desired = computeOnFootDesiredCamera(player, {
-    posX: 0,
-    posY: 0,
-    posZ: 0,
-    lookX: 0,
-    lookY: 0,
-    lookZ: 0,
+    posX: 0, posY: 0, posZ: 0, lookX: 0, lookY: 0, lookZ: 0, vehiclePullT: 1.0,
   });
-  if (buildingBoxes && buildingBoxes.length > 0) {
-    const clamped = clampRayAgainstBoxes(
-      player.x,
-      player.y + 1.35,
-      player.z,
-      desired.posX,
-      desired.posY,
-      desired.posZ,
-      buildingBoxes,
-      ON_FOOT_CAM_CONFIG.wallClearance,
-      8.1
-    );
-    desired.posX = clamped.posX;
-    desired.posY = clamped.posY;
-    desired.posZ = clamped.posZ;
-  }
+  const sOff = ON_FOOT_CAM_CONFIG.shoulderOffset;
+  const sightX = player.x - Math.cos(player.camYaw) * sOff;
+  const sightZ = player.z + Math.sin(player.camYaw) * sOff;
+  const clamped = clampRayAgainstScene(
+    desired, player.x, player.y + 1.35, player.z, desired.posX, desired.posY, desired.posZ,
+    buildingBoxes, ON_FOOT_CAM_CONFIG.wallClearance, 8.1, playerCar, traffic, 0, sightX, sightZ
+  );
+  desired.posX = clamped.posX;
+  desired.posY = clamped.posY;
+  desired.posZ = clamped.posZ;
   return desired;
 }
 
-export function updateOnFootCamera(camState, player, dt, buildingBoxes, buildingWallMaxX = 8.1) {
+export function updateOnFootCamera(camState, player, dt, buildingBoxes, buildingWallMaxX = 8.1, playerCar = null, traffic = null) {
   const stepDt = dt > 0.05 ? 0.05 : dt < 0 ? 0 : dt;
   const desired = computeOnFootDesiredCamera(player, _camScratch);
   const desiredPosX = desired.posX;
@@ -267,16 +316,12 @@ export function updateOnFootCamera(camState, player, dt, buildingBoxes, building
   const nextY = camState.posY + (desiredPosY - camState.posY) * posAlpha;
   const nextZ = camState.posZ + (desiredPosZ - camState.posZ) * posAlpha;
 
-  const clamped = clampRayAgainstBoxes(
-    player.x,
-    player.y + 1.35,
-    player.z,
-    nextX,
-    nextY,
-    nextZ,
-    buildingBoxes,
-    ON_FOOT_CAM_CONFIG.wallClearance,
-    buildingWallMaxX
+  const sOff = ON_FOOT_CAM_CONFIG.shoulderOffset;
+  const sightX = player.x - Math.cos(player.camYaw) * sOff;
+  const sightZ = player.z + Math.sin(player.camYaw) * sOff;
+  const clamped = clampRayAgainstScene(
+    camState, player.x, player.y + 1.35, player.z, nextX, nextY, nextZ,
+    buildingBoxes, ON_FOOT_CAM_CONFIG.wallClearance, buildingWallMaxX, playerCar, traffic, stepDt, sightX, sightZ
   );
 
   camState.posX = clamped.posX;
@@ -288,21 +333,17 @@ export function updateOnFootCamera(camState, player, dt, buildingBoxes, building
   camState.lookZ += (desiredLookZ - camState.lookZ) * lookAlpha;
 }
 
-export function blendCameraToTarget(camState, player, targetX, targetY, targetZ, lookX, lookY, lookZ, alpha, buildingBoxes, pivotX, pivotY, pivotZ) {
+export function blendCameraToTarget(
+  camState, player, targetX, targetY, targetZ, lookX, lookY, lookZ, alpha,
+  buildingBoxes, pivotX, pivotY, pivotZ, blockingCar = null, traffic = null
+) {
   const nextX = player.camFromPosX + (targetX - player.camFromPosX) * alpha;
   const nextY = player.camFromPosY + (targetY - player.camFromPosY) * alpha;
   const nextZ = player.camFromPosZ + (targetZ - player.camFromPosZ) * alpha;
 
-  const clamped = clampRayAgainstBoxes(
-    pivotX,
-    pivotY,
-    pivotZ,
-    nextX,
-    nextY,
-    nextZ,
-    buildingBoxes,
-    ON_FOOT_CAM_CONFIG.wallClearance,
-    8.1
+  const clamped = clampRayAgainstScene(
+    camState, pivotX, pivotY, pivotZ, nextX, nextY, nextZ,
+    buildingBoxes, ON_FOOT_CAM_CONFIG.wallClearance, 8.1, blockingCar, traffic, 1 / 60
   );
 
   camState.posX = clamped.posX;
