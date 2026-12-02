@@ -5,8 +5,10 @@
 
 import { DEFAULT_ROAD_GRAPH, clampPointToPolyList, findClosestNode } from './road-graph.js';
 import { getGroundHeightAt } from './player-collision.js';
+import { getVehicleSpec } from './vehicles.js';
+import { testVehicleOBB, pushCircleOutOfOBB } from './vehicle-obb.js';
 
-const CAR_OFFSETS = [-1.15, 0, 1.15];
+const _satCruiser = { hit: false, nx: 0, nz: 0, depth: 0 };
 
 export function wrapPoliceAngle(a) {
   while (a > Math.PI) a -= Math.PI * 2;
@@ -46,48 +48,70 @@ export function isPoliceSpawnClear(x, z, cruisers, playerCar, traffic) {
   return true;
 }
 
+const _spawnPt = { x: 0, z: 0 };
+
+export function spawnPoliceCruiser(police, slot, targetX, targetZ, fx, fz, playerCar, traffic, cfg) {
+  const fLen = Math.hypot(fx, fz) || 1;
+  const dx = fx / fLen;
+  const dz = fz / fLen;
+  const dist = cfg.spawnDistMin + police.rng.next() * (cfg.spawnDistMax - cfg.spawnDistMin);
+
+  _spawnPt.x = targetX - dx * dist;
+  _spawnPt.z = targetZ - dz * dist;
+  clampPointToPolyList(_spawnPt, DEFAULT_ROAD_GRAPH.drivablePolys, 0.85);
+  if (Math.hypot(_spawnPt.x - targetX, _spawnPt.z - targetZ) < 28) {
+    _spawnPt.x = targetX + dx * dist;
+    _spawnPt.z = targetZ + dz * dist;
+    clampPointToPolyList(_spawnPt, DEFAULT_ROAD_GRAPH.drivablePolys, 0.85);
+  }
+  let finalX = _spawnPt.x;
+  let finalZ = _spawnPt.z;
+
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (isPoliceSpawnClear(finalX, finalZ, police.cruisers, playerCar, traffic)) break;
+    _spawnPt.x = finalX + (attempt % 2 === 0 ? -dx * 6.5 : 1.8);
+    _spawnPt.z = finalZ - dz * 6.5;
+    clampPointToPolyList(_spawnPt, DEFAULT_ROAD_GRAPH.drivablePolys, 0.85);
+    finalX = _spawnPt.x;
+    finalZ = _spawnPt.z;
+  }
+
+  slot.active = true;
+  slot.x = finalX; slot.y = 0; slot.z = finalZ;
+  slot.heading = wrapPoliceAngle(Math.atan2(targetX - finalX, targetZ - finalZ));
+  if (!Number.isFinite(slot.heading)) slot.heading = Math.atan2(dx, dz);
+  slot.speed = cfg.cruisePatrolSpeed;
+  slot.slideVx = 0; slot.slideVz = 0;
+  slot.steerAngle = 0; slot.braking = false;
+  slot.lastSeenX = targetX; slot.lastSeenZ = targetZ;
+  slot.pushContactTime = 0; slot.backoffTimer = 0; slot.reapproachCooldown = 0;
+  slot._inPushContact = false; slot.deadlockBlinkTimer = 0; slot.deadlockBlinkPhase = 0; slot.camOpacity = 1.0;
+}
+
 export function separateCruiserPairs(cruisers, roadMinX, roadMaxX) {
-  const minD = 1.92;
-  const minDSq = minD * minD;
+  const ch = getVehicleSpec('starter').handling;
   for (let i = 0; i < cruisers.length; i++) {
     const a = cruisers[i];
     if (!a.active) continue;
-    const aSin = Math.sin(a.heading);
-    const aCos = Math.cos(a.heading);
     for (let j = i + 1; j < cruisers.length; j++) {
       const b = cruisers[j];
       if (!b.active) continue;
-      if (Math.abs(a.x - b.x) > 4.2 || Math.abs(a.z - b.z) > 4.8) continue;
-      const bSin = Math.sin(b.heading);
-      const bCos = Math.cos(b.heading);
-      let hit = false;
-      for (let ca = 0; ca < 3; ca++) {
-        const ax = a.x + aSin * CAR_OFFSETS[ca];
-        const az = a.z + aCos * CAR_OFFSETS[ca];
-        for (let cb = 0; cb < 3; cb++) {
-          const bx = b.x + bSin * CAR_OFFSETS[cb];
-          const bz = b.z + bCos * CAR_OFFSETS[cb];
-          const dx = ax - bx;
-          const dz = az - bz;
-          const dSq = dx * dx + dz * dz;
-          if (dSq < minDSq) {
-            hit = true;
-            const d = dSq > 1e-6 ? Math.sqrt(dSq) : 0.01;
-            const push = (minD - d) * 0.5;
-            const nx = dSq > 1e-6 ? dx / d : 1;
-            const nz = dSq > 1e-6 ? dz / d : 0;
-            a.x += nx * push;
-            a.z += nz * push;
-            b.x -= nx * push;
-            b.z -= nz * push;
-          }
-        }
-      }
-      if (hit) {
+      if (Math.abs(a.x - b.x) > 4.6 || Math.abs(a.z - b.z) > 4.6) continue;
+      if (!testVehicleOBB(a.x, a.z, a.heading, ch.halfW, ch.halfL, b.x, b.z, b.heading, ch.halfW, ch.halfL, _satCruiser)) continue;
+      const corr = Math.min(0.30, Math.max(0, _satCruiser.depth - 0.02)) * 0.5;
+      if (corr > 0) {
+        a.x += _satCruiser.nx * corr;
+        a.z += _satCruiser.nz * corr;
+        b.x -= _satCruiser.nx * corr;
+        b.z -= _satCruiser.nz * corr;
         clampPointToPolyList(a, DEFAULT_ROAD_GRAPH.drivablePolys, 0.85);
         clampPointToPolyList(b, DEFAULT_ROAD_GRAPH.drivablePolys, 0.85);
         a.x = Math.max(roadMinX, Math.min(roadMaxX, a.x));
         b.x = Math.max(roadMinX, Math.min(roadMaxX, b.x));
+      }
+      const vRelN = (Math.sin(a.heading) * a.speed - Math.sin(b.heading) * b.speed) * _satCruiser.nx +
+        (Math.cos(a.heading) * a.speed - Math.cos(b.heading) * b.speed) * _satCruiser.nz;
+      if (vRelN < 0) {
         a.speed *= 0.85;
         b.speed *= 0.85;
       }
@@ -95,11 +119,41 @@ export function separateCruiserPairs(cruisers, roadMinX, roadMaxX) {
   }
 }
 
-export function separateOfficerPairs(officers, pedestrians, player, camState, bounds, minCharDist = 0.75) {
+export function pushActorOutOfVehicles(actor, radius, playerCar, cruisers, traffic) {
+  let hit = false;
+  if (playerCar) {
+    const ph = getVehicleSpec(playerCar.vehicleId).handling;
+    if (Math.abs(actor.x - playerCar.x) < ph.halfL + 1.5 && Math.abs(actor.z - playerCar.z) < ph.halfL + 1.5) {
+      if (pushCircleOutOfOBB(actor, radius, playerCar.x, playerCar.z, playerCar.heading, ph.halfW, ph.halfL)) hit = true;
+    }
+  }
+  if (cruisers) {
+    const ch = getVehicleSpec('starter').handling;
+    for (let i = 0; i < cruisers.length; i++) {
+      const u = cruisers[i];
+      if (!u.active) continue;
+      if (Math.abs(actor.x - u.x) < ch.halfL + 1.5 && Math.abs(actor.z - u.z) < ch.halfL + 1.5) {
+        if (pushCircleOutOfOBB(actor, radius, u.x, u.z, u.heading, ch.halfW, ch.halfL)) hit = true;
+      }
+    }
+  }
+  if (traffic && traffic.pool) {
+    for (let i = 0; i < traffic.pool.length; i++) {
+      const c = traffic.pool[i];
+      if (!c.active) continue;
+      const th = getVehicleSpec(c.vehicleId).handling;
+      if (Math.abs(actor.x - c.x) < th.halfL + 1.5 && Math.abs(actor.z - c.z) < th.halfL + 1.5) {
+        if (pushCircleOutOfOBB(actor, radius, c.x, c.z, c.heading, th.halfW, th.halfL)) hit = true;
+      }
+    }
+  }
+  return hit;
+}
+
+export function separateOfficerPairs(officers, pedestrians, player, camState, bounds, minCharDist = 0.78, playerCar = null, cruisers = null, traffic = null) {
   const minDSq = minCharDist * minCharDist;
 
-  for (let pass = 0; pass < 3; pass++) {
-    // 1. Officer vs On-foot Player (>= 1.54m) and Camera position (>= 1.38m)
+  for (let pass = 0; pass < 4; pass++) {
     for (let i = 0; i < officers.length; i++) {
       const o = officers[i];
       if (!o.active || o.state === 'DOWNED') continue;
@@ -135,7 +189,6 @@ export function separateOfficerPairs(officers, pedestrians, player, camState, bo
       }
     }
 
-    // 2. Officer vs Pedestrians >= 0.75m
     if (pedestrians && pedestrians.pool) {
       for (let i = 0; i < officers.length; i++) {
         const o = officers[i];
@@ -160,7 +213,6 @@ export function separateOfficerPairs(officers, pedestrians, player, camState, bo
       }
     }
 
-    // 3. Officer vs Officer >= 0.75m (tangential bias when near player keeps ring spread)
     for (let i = 0; i < officers.length; i++) {
       const a = officers[i];
       if (!a.active || a.state === 'DOWNED') continue;
@@ -189,11 +241,18 @@ export function separateOfficerPairs(officers, pedestrians, player, camState, bo
         }
       }
     }
+
+    for (let i = 0; i < officers.length; i++) {
+      const o = officers[i];
+      if (!o.active || o.state === 'DOWNED') continue;
+      pushActorOutOfVehicles(o, 0.44, playerCar, cruisers, traffic);
+    }
   }
 
   for (let i = 0; i < officers.length; i++) {
     const o = officers[i];
     if (!o.active || o.state === 'DOWNED') continue;
+    pushActorOutOfVehicles(o, 0.42, playerCar, cruisers, traffic);
     if (o.x < bounds.seaSideMinX) o.x = bounds.seaSideMinX;
     if (o.x > bounds.townSideMaxX) o.x = bounds.townSideMaxX;
     if (o.z < bounds.minZ) o.z = bounds.minZ;
@@ -211,14 +270,13 @@ function pointNearBoxes(x, z, boxes, r) {
   return false;
 }
 
-export function stepSingleOfficer(o, dt, targetX, targetZ, colliders, playerCar, cruisers, bounds, camState = null) {
+export function stepSingleOfficer(o, dt, targetX, targetZ, colliders, playerCar, cruisers, bounds, camState = null, traffic = null) {
   let aimX = targetX;
   let aimZ = targetZ;
   const rawDx = targetX - o.x;
   const rawDz = targetZ - o.z;
   const rawDist = Math.hypot(rawDx, rawDz);
 
-  // Fan officers into a 1.55m perimeter around target so they never clump
   if (rawDist > 0.25) {
     const baseAngle = Math.atan2(o.x - targetX, o.z - targetZ);
     const fanAngle = baseAngle + (o.id - 1) * 0.72;
@@ -226,7 +284,6 @@ export function stepSingleOfficer(o, dt, targetX, targetZ, colliders, playerCar,
     aimZ = targetZ + Math.cos(fanAngle) * 1.55;
   }
 
-  // Keep officer target away from camera position
   if (camState && camState.posY < 3.4) {
     const cdx = aimX - camState.posX;
     const cdz = aimZ - camState.posZ;
@@ -308,30 +365,6 @@ export function stepSingleOfficer(o, dt, targetX, targetZ, colliders, playerCar,
       }
     }
   }
-  const minCarR = r + 1.0;
-  for (let i = 0; i < cruisers.length; i++) {
-    const u = cruisers[i];
-    if (!u.active) continue;
-    const pdx = o.x - u.x;
-    const pdz = o.z - u.z;
-    if (Math.abs(pdx) < 2.2 && Math.abs(pdz) < 2.6) {
-      const d = Math.hypot(pdx, pdz);
-      if (d > 1e-4 && d < minCarR) {
-        o.x += (pdx / d) * (minCarR - d);
-        o.z += (pdz / d) * (minCarR - d);
-      }
-    }
-  }
-  if (playerCar) {
-    const pdx = o.x - playerCar.x;
-    const pdz = o.z - playerCar.z;
-    if (Math.abs(pdx) < 2.2 && Math.abs(pdz) < 2.6) {
-      const d = Math.hypot(pdx, pdz);
-      if (d > 1e-4 && d < minCarR) {
-        o.x += (pdx / d) * (minCarR - d);
-        o.z += (pdz / d) * (minCarR - d);
-      }
-    }
-  }
+  pushActorOutOfVehicles(o, r, playerCar, cruisers, traffic);
   o.y = getGroundHeightAt(o.x, o.z) ?? 0.12;
 }

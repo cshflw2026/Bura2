@@ -36,12 +36,25 @@ test('player car bumping ambient traffic separates positions, slows player, and 
 
   const bumped = resolvePlayerCarVsTraffic(car, traffic);
   assert.equal(bumped, true);
-  assert.ok(car.speed < 6.0, `Expected player car to slow sharply, got ${car.speed}`);
-  assert.equal(c.speed, 0);
-  assert.equal(c.braking, true);
-  assert.ok(c.bumpTimer > 0.5);
+  assert.ok(car.speed < 11.2 && c.speed > 9.5, `Expected momentum transfer (car=${car.speed}, c=${c.speed})`);
   assert.ok(Math.abs(car.z - c.z) > 2.4, 'Cars must separate along Z');
   assert.ok(car.x >= WORLD_BOUNDS.roadMinX && car.x <= WORLD_BOUNDS.roadMaxX);
+
+  // Rear-ending a stopped ambient car transfers momentum cleanly without freezing c.speed=0 or >60% loss
+  car.x = -2.15;
+  car.z = 20;
+  car.speed = 12.0;
+  c.x = -2.15;
+  c.z = 17.5;
+  c.speed = 0;
+  c.bumpTimer = 0;
+  c.braking = false;
+  const hitStopped = resolvePlayerCarVsTraffic(car, traffic);
+  assert.equal(hitStopped, true);
+  assert.ok(car.speed >= 4.8 && car.speed <= 8.0, `Expected <=60% speed loss, got ${car.speed}`);
+  assert.ok(c.speed > 2.0, `Expected stopped car pushed forward instead of frozen, got ${c.speed}`);
+  assert.equal(c.braking, true);
+  assert.ok(Math.abs(car.z - c.z) > 2.4, 'Stopped car must separate along Z after bump');
 });
 
 test('car touching pedestrian slows car sharply and triggers recoverable flinch', () => {

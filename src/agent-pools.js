@@ -186,9 +186,11 @@ export function buildAgentPools({
     carSlots.push({
       root,
       modelsByType,
+      fadeMat: new THREE.MeshStandardMaterial({ roughness: 0.27, metalness: 0.33, envMapIntensity: 1.08, transparent: true, opacity: 1 }),
       activeSub: null,
       appliedVehicleId: '',
       appliedColorId: '',
+      appliedFade: false,
       appliedBrake: false,
       appliedLodFar: false,
     });
@@ -279,20 +281,32 @@ export function buildAgentPools({
             if (s.activeSub) s.activeSub.model.visible = false;
             s.appliedVehicleId = vId;
             s.activeSub = s.modelsByType[vId];
-            s.activeSub.model.visible = true;
             s.appliedColorId = '';
+            s.appliedFade = false;
             s.appliedBrake = !c.braking;
             s.appliedLodFar = !c.isLodFar;
           }
 
           const sub = s.activeSub;
-          if (s.appliedColorId !== cId) {
+          const blinkHide = (c.deadlockBlinkTimer || 0) > 0 && (c.deadlockBlinkPhase || 0) >= 0.5;
+          sub.model.visible = !blinkHide;
+
+          const op = c.camOpacity !== undefined ? c.camOpacity : 1.0;
+          const fading = op < 0.995;
+          if (s.appliedColorId !== cId || s.appliedFade !== fading) {
             s.appliedColorId = cId;
-            const mat = paintBank.get(vId, cId);
-            for (let m = 0; m < sub.bodyMeshes.length; m++) {
-              sub.bodyMeshes[m].material = mat;
+            s.appliedFade = fading;
+            const baseMat = paintBank.get(vId, cId);
+            if (fading) {
+              const prevMap = s.fadeMat.map;
+              s.fadeMat.map = baseMat.map || null;
+              s.fadeMat.color.copy(baseMat.color);
+              if (Boolean(prevMap) !== Boolean(s.fadeMat.map)) s.fadeMat.needsUpdate = true;
             }
+            const mat = fading ? s.fadeMat : baseMat;
+            for (let m = 0; m < sub.bodyMeshes.length; m++) sub.bodyMeshes[m].material = mat;
           }
+          if (fading) s.fadeMat.opacity = Math.max(0.2, Math.min(1.0, op));
 
           if (s.appliedBrake !== c.braking) {
             s.appliedBrake = c.braking;

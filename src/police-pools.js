@@ -144,21 +144,20 @@ export function buildPolicePools({
     const model = carGltf.scene.clone(true);
     model.scale.setScalar(1.48);
 
+    const bodyMeshes = [];
+    const trimMeshes = [];
     model.traverse((obj) => {
       if (!obj.isMesh) return;
       obj.castShadow = true;
       obj.receiveShadow = true;
-      if (obj.name === 'body') {
-        obj.material = cruiserMat;
-      } else if (obj.name === 'spoiler') {
-        obj.material = navyTrimMat;
-      }
+      if (obj.name === 'body') { obj.material = cruiserMat; bodyMeshes.push(obj); }
+      else if (obj.name === 'spoiler') { obj.material = navyTrimMat; trimMeshes.push(obj); }
     });
 
     const sideStripe = new THREE.Mesh(stripeGeo, navyTrimMat);
     sideStripe.position.set(0, 0.50, 0.0);
+    trimMeshes.push(sideStripe);
 
-    // sedan-sports.glb body node t=[0, 0.15, -0.025], mesh maxY=0.95 => roof top at local y=1.10
     const barGroup = new THREE.Group();
     barGroup.position.set(0, 1.13, -0.04);
     const barMount = new THREE.Mesh(barBaseGeo, barBaseMat);
@@ -172,28 +171,23 @@ export function buildPolicePools({
     const hlR = new THREE.Mesh(lampGeo, headlightMat);
     const tlL = new THREE.Mesh(lampGeo, tailDimMat);
     const tlR = new THREE.Mesh(lampGeo, tailDimMat);
-    hlL.position.set(0.42, 0.44, 1.32);
-    hlR.position.set(-0.42, 0.44, 1.32);
-    tlL.position.set(0.42, 0.50, -1.35);
-    tlR.position.set(-0.42, 0.50, -1.35);
+    hlL.position.set(0.42, 0.44, 1.32); hlR.position.set(-0.42, 0.44, 1.32);
+    tlL.position.set(0.42, 0.50, -1.35); tlR.position.set(-0.42, 0.50, -1.35);
     model.add(sideStripe, barGroup, hlL, hlR, tlL, tlR);
     root.add(model);
     scene.add(root);
 
+    const fadeMat = new THREE.MeshStandardMaterial({ map: cruiserMat.map || null, color: cruiserMat.color, roughness: 0.25, metalness: 0.34, envMapIntensity: 1.1, transparent: true, opacity: 1 });
+    const trimFadeMat = new THREE.MeshStandardMaterial({ color: 0x163b6e, roughness: 0.28, metalness: 0.3, transparent: true, opacity: 1 });
     cruiserSlots.push({
-      root,
+      root, model, bodyMeshes, trimMeshes, fadeMat, trimFadeMat,
       wheels: [
         model.getObjectByName('wheel-front-left'),
         model.getObjectByName('wheel-front-right'),
         model.getObjectByName('wheel-back-left'),
         model.getObjectByName('wheel-back-right'),
       ],
-      tlL,
-      tlR,
-      podRed,
-      podBlue,
-      appliedBrake: false,
-      appliedRedOn: true,
+      tlL, tlR, podRed, podBlue, appliedBrake: false, appliedRedOn: true, appliedFade: false,
     });
   }
 
@@ -300,6 +294,23 @@ export function buildPolicePools({
 
         s.root.position.set(u.x, u.y, u.z);
         s.root.rotation.y = u.heading;
+        const blinkHide = (u.deadlockBlinkTimer || 0) > 0 && (u.deadlockBlinkPhase || 0) >= 0.5;
+        s.model.visible = !blinkHide;
+
+        const op = u.camOpacity !== undefined ? u.camOpacity : 1.0;
+        const fading = op < 0.995;
+        if (s.appliedFade !== fading) {
+          s.appliedFade = fading;
+          const bm = fading ? s.fadeMat : cruiserMat;
+          const tm = fading ? s.trimFadeMat : navyTrimMat;
+          for (let m = 0; m < s.bodyMeshes.length; m++) s.bodyMeshes[m].material = bm;
+          for (let m = 0; m < s.trimMeshes.length; m++) s.trimMeshes[m].material = tm;
+        }
+        if (fading) {
+          const clampedOp = Math.max(0.2, Math.min(1.0, op));
+          s.fadeMat.opacity = clampedOp;
+          s.trimFadeMat.opacity = clampedOp;
+        }
 
         if (s.appliedBrake !== u.braking) {
           s.appliedBrake = u.braking;

@@ -15,6 +15,7 @@ import {
   releaseIntersection,
   releaseVehicleFromAllIntersections,
 } from './traffic-mutex.js';
+import { findNearestAheadGap, stepTrafficContactRecovery } from './traffic-ai.js';
 
 export const TRAFFIC_CONFIG = {
   poolSize: 8,
@@ -58,6 +59,10 @@ function createTrafficCar(slotIndex) {
     colorId: spec.colors[0].id,
     variant: slotIndex % TRAFFIC_CONFIG.variantCount,
     lodAccum: 0, isLodFar: false, bumpTimer: 0,
+    slideVx: 0, slideVz: 0, latOffset: 0, crossOffX: 0, crossOffZ: 0,
+    contactTimer: 0, recoverTimer: 0, recoverSteer: 0, recoverDir: -1,
+    _inContact: false, _contactFront: false, _contactRear: false,
+    deadlockBlinkTimer: 0, deadlockBlinkPhase: 0, camOpacity: 1.0,
   };
 }
 
@@ -132,28 +137,20 @@ function spawnCar(traffic, carSlot, focusX, focusZ, playerCar, player, initialSp
   const cIdx = traffic.rng.int(0, vSpec.colors.length - 1);
 
   carSlot.active = true;
-  carSlot.edgeId = chosen.id;
-  carSlot.nextEdgeId = null;
-  carSlot.s = chosenS;
-  carSlot.phase = 'EDGE';
-  carSlot.holdingNodeId = null;
-  carSlot.lane = chosen.dir < 0 ? 0 : 1;
-  carSlot.dir = chosen.dir;
-  carSlot.x = sx;
-  carSlot.y = 0;
-  carSlot.z = sz;
-  carSlot.heading = chosen.heading;
+  carSlot.edgeId = chosen.id; carSlot.nextEdgeId = null; carSlot.s = chosenS;
+  carSlot.phase = 'EDGE'; carSlot.holdingNodeId = null;
+  carSlot.lane = chosen.dir < 0 ? 0 : 1; carSlot.dir = chosen.dir;
+  carSlot.x = sx; carSlot.y = 0; carSlot.z = sz; carSlot.heading = chosen.heading;
   carSlot.targetSpeed = traffic.rng.range(TRAFFIC_CONFIG.minSpeedMs, TRAFFIC_CONFIG.maxSpeedMs);
   carSlot.speed = carSlot.targetSpeed * 0.9;
-  carSlot.wheelSpin = 0;
-  carSlot.steerAngle = 0;
-  carSlot.braking = false;
-  carSlot.vehicleId = vId;
-  carSlot.colorId = vSpec.colors[cIdx].id;
-  carSlot.variant = vIdx * 3 + cIdx;
-  carSlot.lodAccum = 0;
-  carSlot.isLodFar = Math.hypot(sx - focusX, sz - focusZ) > TRAFFIC_CONFIG.lodDistance;
-  carSlot.bumpTimer = 0;
+  carSlot.wheelSpin = 0; carSlot.steerAngle = 0; carSlot.braking = false;
+  carSlot.vehicleId = vId; carSlot.colorId = vSpec.colors[cIdx].id; carSlot.variant = vIdx * 3 + cIdx;
+  carSlot.lodAccum = 0; carSlot.isLodFar = Math.hypot(sx - focusX, sz - focusZ) > TRAFFIC_CONFIG.lodDistance;
+  carSlot.bumpTimer = 0; carSlot.slideVx = 0; carSlot.slideVz = 0;
+  carSlot.latOffset = 0; carSlot.crossOffX = 0; carSlot.crossOffZ = 0;
+  carSlot.contactTimer = 0; carSlot.recoverTimer = 0; carSlot.recoverDir = -1;
+  carSlot._inContact = false; carSlot._contactFront = false; carSlot._contactRear = false;
+  carSlot.deadlockBlinkTimer = 0; carSlot.deadlockBlinkPhase = 0; carSlot.camOpacity = 1.0;
   traffic.spawnCount += 1;
   return true;
 }
@@ -183,58 +180,27 @@ function countActive(traffic) {
   return n;
 }
 
-function findNearestAheadGap(traffic, self, playerCar, player, pedestrians) {
-  let minCenterDist = 999.0;
-  const sinH = Math.sin(self.heading);
-  const cosH = Math.cos(self.heading);
-  const checkTarget = (tx, tz, latHalf, padSubtract) => {
-    const dx = tx - self.x;
-    const dz = tz - self.z;
-    const ahead = dx * sinH + dz * cosH;
-    if (ahead <= 0.1 || ahead >= minCenterDist) return;
-    const lat = Math.abs(dx * cosH - dz * sinH);
-    if (lat < latHalf) {
-      minCenterDist = Math.max(0.4, ahead - padSubtract);
-    }
-  };
-
-  for (let i = 0; i < traffic.pool.length; i++) {
-    const o = traffic.pool[i];
-    if (!o.active || o.id === self.id) continue;
-    checkTarget(o.x, o.z, 1.85, 0);
-  }
-  if (playerCar) checkTarget(playerCar.x, playerCar.z, 1.85, 0);
-  if (player && player.visible) checkTarget(player.x, player.z, 1.4, 1.4);
-  if (pedestrians && pedestrians.pool) {
-    for (let i = 0; i < pedestrians.pool.length; i++) {
-      const p = pedestrians.pool[i];
-      if (p.active) checkTarget(p.x, p.z, 1.45, 1.4);
-    }
-  }
-  return minCenterDist;
-}
-
 function chooseNextEdge(traffic, edge) {
-  const node = traffic.graph.nodeById.get(edge.to);
-  if (!node) return null;
-  let cand0 = null;
-  let cand1 = null;
-  let cand2 = null;
-  let count = 0;
-  for (let i = 0; i < node.outEdgeIds.length; i++) {
-    const out = traffic.graph.edgeById.get(node.outEdgeIds[i]);
-    if (out.to === edge.from && node.outEdgeIds.length > 1) continue;
-    if (count === 0) cand0 = out;
-    else if (count === 1) cand1 = out;
-    else cand2 = out;
-    count += 1;
+  const toNode = traffic.graph.nodeById.get(edge.to);
+  if (!toNode || toNode.outEdgeIds.length === 0) return null;
+  let nonUTurnCount = 0;
+  for (let i = 0; i < toNode.outEdgeIds.length; i++) {
+    const cand = traffic.graph.edgeById.get(toNode.outEdgeIds[i]);
+    if (cand && cand.to !== edge.from) nonUTurnCount += 1;
   }
-  if (count === 0) return traffic.graph.edgeById.get(node.outEdgeIds[0]) || null;
-  const pick = traffic.rng.int(0, count - 1);
-  return pick === 0 ? cand0 : pick === 1 ? cand1 : cand2;
+  const poolCount = nonUTurnCount > 0 ? nonUTurnCount : toNode.outEdgeIds.length;
+  let pick = traffic.rng.int(0, poolCount - 1);
+  for (let i = 0; i < toNode.outEdgeIds.length; i++) {
+    const cand = traffic.graph.edgeById.get(toNode.outEdgeIds[i]);
+    if (!cand) continue;
+    if (nonUTurnCount > 0 && cand.to === edge.from) continue;
+    if (pick === 0) return cand;
+    pick -= 1;
+  }
+  return traffic.graph.edgeById.get(toNode.outEdgeIds[0]) || null;
 }
 
-function updateSingleTrafficCar(traffic, c, stepDt, focusX, focusZ, playerCar, player, pedestrians) {
+function updateSingleTrafficCar(traffic, c, stepDt, focusX, focusZ, playerCar, player, pedestrians, police) {
   if (c.bumpTimer > 0) c.bumpTimer = Math.max(0, c.bumpTimer - stepDt);
 
   if (!c.edgeId) {
@@ -248,7 +214,13 @@ function updateSingleTrafficCar(traffic, c, stepDt, focusX, focusZ, playerCar, p
   const edge = c.edgeId ? traffic.graph.edgeById.get(c.edgeId) : null;
   if (!edge) return;
 
-  let centerGap = findNearestAheadGap(traffic, c, playerCar, player, pedestrians);
+  const wasInContact = Boolean(c._inContact);
+  let centerGap = findNearestAheadGap(traffic, c, playerCar, player, pedestrians, police);
+  if (stepTrafficContactRecovery(traffic, c, edge, stepDt, centerGap)) {
+    c.isLodFar = Math.hypot(c.x - focusX, c.z - focusZ) > TRAFFIC_CONFIG.lodDistance;
+    return;
+  }
+
   let waitingMutex = false;
 
   if (c.phase === 'EDGE') {
@@ -294,25 +266,42 @@ function updateSingleTrafficCar(traffic, c, stepDt, focusX, focusZ, playerCar, p
     }
   }
 
+  const decelRate = (c.bumpTimer > 0 && bumperGap > TRAFFIC_CONFIG.minGapMeters)
+    ? 3.2
+    : TRAFFIC_CONFIG.brakeDecel;
   if (c.speed < desiredSpeed) {
     c.speed = Math.min(desiredSpeed, c.speed + TRAFFIC_CONFIG.accel * stepDt);
   } else if (c.speed > desiredSpeed) {
-    c.speed = Math.max(desiredSpeed, c.speed - TRAFFIC_CONFIG.brakeDecel * stepDt);
+    c.speed = Math.max(desiredSpeed, c.speed - decelRate * stepDt);
     c.braking = true;
   }
 
   let maxMove = c.speed * stepDt;
-  const maxAllowedStep = Math.max(0, centerGap - (TRAFFIC_CONFIG.carLength + 0.65));
+  const maxAllowedStep = Math.max(0, centerGap - (TRAFFIC_CONFIG.carLength + 0.55));
   if (maxMove > maxAllowedStep) {
     maxMove = maxAllowedStep;
-    c.speed = 0;
     c.braking = true;
   }
 
+  let slideDx = 0;
+  let slideDz = 0;
+  if (c.slideVx || c.slideVz) {
+    slideDx = c.slideVx * stepDt;
+    slideDz = c.slideVz * stepDt;
+    const damp = Math.exp(-7.5 * stepDt);
+    c.slideVx *= damp;
+    c.slideVz *= damp;
+  }
+
   if (c.phase === 'EDGE') {
-    c.s = Math.min(edge.travelLength, c.s + maxMove);
-    c.x = edge.startX + edge.fx * c.s;
-    c.z = edge.startZ + edge.fz * c.s;
+    const slideAlong = slideDx * edge.fx + slideDz * edge.fz;
+    const slideLat = -slideDx * edge.fz + slideDz * edge.fx;
+    const minS = c.s < 0 ? Math.max(-3.6, c.s) : 0;
+    c.s = Math.max(minS, Math.min(edge.travelLength, c.s + maxMove + slideAlong));
+    const latDecay = wasInContact ? 1.0 : Math.exp(-2.8 * stepDt);
+    c.latOffset = Math.max(-2.6, Math.min(2.6, (c.latOffset || 0) * latDecay + slideLat));
+    c.x = edge.startX + edge.fx * c.s - edge.fz * c.latOffset;
+    c.z = edge.startZ + edge.fz * c.s + edge.fx * c.latOffset;
     c.heading = edge.heading;
     c.dir = edge.dir;
     c.lane = edge.dir < 0 ? 0 : 1;
@@ -320,23 +309,20 @@ function updateSingleTrafficCar(traffic, c, stepDt, focusX, focusZ, playerCar, p
     c.crossT = Math.min(1, c.crossT + maxMove / c.crossLen);
     const t = c.crossT;
     const inv = 1 - t;
-    c.x = inv * inv * c.crossStartX + 2 * inv * t * c.crossCtrlX + t * t * c.crossEndX;
-    c.z = inv * inv * c.crossStartZ + 2 * inv * t * c.crossCtrlZ + t * t * c.crossEndZ;
+    const offDecay = Math.exp(-3.0 * stepDt);
+    c.crossOffX = (c.crossOffX || 0) * offDecay + slideDx;
+    c.crossOffZ = (c.crossOffZ || 0) * offDecay + slideDz;
+    c.x = inv * inv * c.crossStartX + 2 * inv * t * c.crossCtrlX + t * t * c.crossEndX + c.crossOffX;
+    c.z = inv * inv * c.crossStartZ + 2 * inv * t * c.crossCtrlZ + t * t * c.crossEndZ + c.crossOffZ;
     c.heading = c.crossStartH + wrapAngle(c.crossEndH - c.crossStartH) * t;
     if (c.crossT >= 1.0) {
       releaseIntersection(traffic.mutex, c.holdingNodeId, c.id);
-      c.holdingNodeId = null;
-      c.edgeId = c.nextEdgeId;
-      c.nextEdgeId = null;
-      c.phase = 'EDGE';
-      c.s = 0;
+      c.holdingNodeId = null; c.edgeId = c.nextEdgeId; c.nextEdgeId = null;
+      c.phase = 'EDGE'; c.s = 0; c.latOffset = 0; c.crossOffX = 0; c.crossOffZ = 0;
       const next = traffic.graph.edgeById.get(c.edgeId);
       if (next) {
-        c.x = next.startX;
-        c.z = next.startZ;
-        c.heading = next.heading;
-        c.dir = next.dir;
-        c.lane = next.dir < 0 ? 0 : 1;
+        c.x = next.startX; c.z = next.startZ;
+        c.heading = next.heading; c.dir = next.dir; c.lane = next.dir < 0 ? 0 : 1;
       }
     }
   }
@@ -346,7 +332,7 @@ function updateSingleTrafficCar(traffic, c, stepDt, focusX, focusZ, playerCar, p
   c.isLodFar = Math.hypot(c.x - focusX, c.z - focusZ) > TRAFFIC_CONFIG.lodDistance;
 }
 
-export function stepTraffic(traffic, dt, focusOrPos, playerCar, player, pedestrians) {
+export function stepTraffic(traffic, dt, focusOrPos, playerCar, player, pedestrians, police = null) {
   const frameDt = dt > 0.05 ? 0.05 : dt < 0 ? 0 : dt;
   if (frameDt === 0) return;
 
@@ -381,10 +367,10 @@ export function stepTraffic(traffic, dt, focusOrPos, playerCar, player, pedestri
       if (c.lodAccum < TRAFFIC_CONFIG.lodStepInterval) continue;
       const stepDt = Math.min(0.15, c.lodAccum);
       c.lodAccum = 0;
-      updateSingleTrafficCar(traffic, c, stepDt, focusX, focusZ, playerCar, player, pedestrians);
+      updateSingleTrafficCar(traffic, c, stepDt, focusX, focusZ, playerCar, player, pedestrians, police);
     } else {
       c.lodAccum = 0;
-      updateSingleTrafficCar(traffic, c, frameDt, focusX, focusZ, playerCar, player, pedestrians);
+      updateSingleTrafficCar(traffic, c, frameDt, focusX, focusZ, playerCar, player, pedestrians, police);
     }
   }
 

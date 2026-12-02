@@ -14,10 +14,17 @@ import { SAVE_SEED, createSeededRng } from './rng.js';
 import { createTrafficState, seedInitialTraffic, stepTraffic } from './traffic.js';
 import { resetIntersectionMutexState } from './traffic-mutex.js';
 import { createPedestrianState, seedInitialPedestrians, stepPedestrians } from './pedestrians.js';
-import { resetCrimeImpactEvents, resolvePlayerCarVsTraffic, resolveCarsVsPedestrians, resolvePlayerCarVsPolice, resolvePlayerVsAgents } from './interactions.js';
+import {
+  resetCrimeImpactEvents,
+  createVehicleCollisionState,
+  resetVehicleCollisionState,
+  resolveAllVehicles,
+  resolveCarsVsPedestrians,
+  resolvePlayerVsAgents,
+} from './interactions.js';
 import { createWantedState, WANTED_STATES } from './wanted.js';
 import { createCrimeDetectorState } from './crimes.js';
-import { createPoliceState, resetPoliceState } from './police.js';
+import { createPoliceState, resetPoliceState, stepPolice } from './police.js';
 import { createDeliveryState, resetDeliveryToIdle, stepDelivery } from './delivery.js';
 import { createDeliveryHudController } from './hud-delivery.js';
 import { createDealershipController } from './hud-dealership.js';
@@ -75,6 +82,7 @@ async function boot() {
   const shotRng = createSeededRng(SAVE_SEED + 17);
   const crimes = createCrimeDetectorState();
   const police = createPoliceState(SAVE_SEED);
+  const vehCollision = createVehicleCollisionState();
   const delivery = createDeliveryState(SAVE_SEED);
   const garage = { ownedVehicles: [getDefaultSelectedVehicle()], selectedVehicle: getDefaultSelectedVehicle() };
   const unstuck = createUnstuckState(car);
@@ -180,7 +188,7 @@ async function boot() {
         }
       }
     } else if (player.mode === PLAYER_MODES.DRIVING) {
-      started = startExitCar(player, car, camState, world.worldColliders, traffic);
+      started = startExitCar(player, car, camState, world.worldColliders, traffic, police);
     }
     if (started) { inputs.clear(); refreshHudMode(true); }
     return started;
@@ -207,6 +215,7 @@ async function boot() {
     Object.assign(wanted, createWantedState());
     Object.assign(crimes, createCrimeDetectorState());
     resetPoliceState(police, SAVE_SEED);
+    resetVehicleCollisionState(vehCollision);
     resetDeliveryToIdle(delivery, true, SAVE_SEED);
     if (keepProgress) {
       wanted.walletCents = savedWallet; Object.assign(delivery, savedDelivery);
@@ -343,15 +352,15 @@ async function boot() {
 
       const focus = { x: player.mode === PLAYER_MODES.DRIVING ? car.x : player.x, z: player.mode === PLAYER_MODES.DRIVING ? car.z : player.z };
       resetCrimeImpactEvents(crimes.impactEvents);
-      stepTraffic(traffic, dt, focus, car, player, pedestrians);
+      stepTraffic(traffic, dt, focus, car, player, pedestrians, police);
       stepPedestrians(pedestrians, dt, focus, world.worldColliders, car, player, traffic);
-      resolvePlayerCarVsTraffic(car, traffic, crimes.impactEvents);
-      resolveCarsVsPedestrians(car, traffic, pedestrians, crimes.impactEvents);
-      resolvePlayerCarVsPolice(car, police, crimes.impactEvents);
-      resolvePlayerVsAgents(player, traffic, pedestrians);
+      const policeObs = stepPolice(police, dt, wanted, player, car, world.worldColliders, traffic, camState, pedestrians);
+      resolveAllVehicles({ state: vehCollision, dt, playerCar: car, traffic, police, outEvents: crimes.impactEvents });
+      resolveCarsVsPedestrians(car, traffic, pedestrians, crimes.impactEvents, police);
+      resolvePlayerVsAgents(player, traffic, pedestrians, police, car);
       stepLawSystem({
         dt, wanted, crimes, police, player, car, pedestrians, traffic, world, camState, inputs, lawHud, refreshHudMode,
-        combat, combatHud, delivery, garage,
+        combat, combatHud, delivery, garage, policeObs,
         onPlayerHit: (sx, sz) => combatHud.pushHitIndicator(sx - player.x, sz - player.z),
         onPersistWallet: flushAndSync,
       });

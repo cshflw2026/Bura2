@@ -41,6 +41,11 @@ export function createCarState(vehicleId, colorId) {
     braking: false,
     reversing: false,
     colliding: false,
+    slideVx: 0,
+    slideVz: 0,
+    deadlockBlinkTimer: 0,
+    deadlockBlinkPhase: 0,
+    camOpacity: 1.0,
   };
 }
 
@@ -72,6 +77,11 @@ export function resetCarState(car, vehicleId, colorId) {
   car.braking = false;
   car.reversing = false;
   car.colliding = false;
+  car.slideVx = 0;
+  car.slideVz = 0;
+  car.deadlockBlinkTimer = 0;
+  car.deadlockBlinkPhase = 0;
+  car.camOpacity = 1.0;
 }
 
 /**
@@ -147,6 +157,15 @@ export function stepCarPhysics(car, input, dt, obstacles) {
 
   car.x += sinH * car.speed * stepDt;
   car.z += cosH * car.speed * stepDt;
+  if (car.slideVx || car.slideVz) {
+    car.x += car.slideVx * stepDt;
+    car.z += car.slideVz * stepDt;
+    const latDamp = Math.exp(-7.5 * stepDt);
+    car.slideVx *= latDamp;
+    car.slideVz *= latDamp;
+    if (Math.abs(car.slideVx) < 0.01) car.slideVx = 0;
+    if (Math.abs(car.slideVz) < 0.01) car.slideVz = 0;
+  }
 
   car.wheelSpin += (car.speed * stepDt) / h.wheelRadius;
 
@@ -161,8 +180,15 @@ export function stepCarPhysics(car, input, dt, obstacles) {
 
   car.colliding = false;
 
+  const preClampX = car.x;
+  const preClampZ = car.z;
   if (clampPointToPolyList(car, DEFAULT_ROAD_GRAPH.drivablePolys, 0.5)) {
-    car.speed *= 0.85;
+    const cx = car.x - preClampX;
+    const cz = car.z - preClampZ;
+    const cLen = Math.hypot(cx, cz) || 1;
+    const intoWall = -(sinH * (cx / cLen) + cosH * (cz / cLen)) * Math.sign(car.speed || 1);
+    const curbRetention = intoWall > 0.4 ? 0.85 : Math.max(0.95, 1.0 - 1.5 * stepDt);
+    car.speed *= curbRetention;
     car.colliding = true;
   }
 

@@ -224,9 +224,19 @@ export function buildCarRig(carGltfs, paintBank, initialHeadlightEmissive) {
   contactShadow.position.y = 0.02;
   carRoot.add(contactShadow);
 
+  const fadeMat = new THREE.MeshStandardMaterial({
+    roughness: 0.27,
+    metalness: 0.33,
+    envMapIntensity: 1.08,
+    transparent: true,
+    opacity: 1,
+  });
+
   let activeId = '';
   let activeColor = '';
   let activeSub = null;
+  let appliedFade = false;
+  let lastMatKey = '';
 
   function applyVehicleVisual(vehicleId, colorId) {
     const spec = getVehicleSpec(vehicleId);
@@ -238,6 +248,8 @@ export function buildCarRig(carGltfs, paintBank, initialHeadlightEmissive) {
     activeColor = col.id;
     activeSub = subRigs[spec.id];
     activeSub.carModel.visible = true;
+    appliedFade = false;
+    lastMatKey = '';
 
     const mat = paintBank.get(spec.id, col.id);
     for (let i = 0; i < activeSub.bodyMeshes.length; i++) {
@@ -258,6 +270,29 @@ export function buildCarRig(carGltfs, paintBank, initialHeadlightEmissive) {
     setActiveVehicle: applyVehicleVisual,
     sync(car, isNight) {
       applyVehicleVisual(car.vehicleId, car.colorId);
+      const blinkHide = (car.deadlockBlinkTimer || 0) > 0 && (car.deadlockBlinkPhase || 0) >= 0.5;
+      activeSub.carModel.visible = !blinkHide;
+
+      const op = car.camOpacity !== undefined ? car.camOpacity : 1.0;
+      const fading = op < 0.995;
+      const matKey = `${activeId}:${activeColor}`;
+      if (appliedFade !== fading || (fading && lastMatKey !== matKey)) {
+        appliedFade = fading;
+        lastMatKey = matKey;
+        const baseMat = paintBank.get(activeId, activeColor);
+        if (fading) {
+          const prevMap = fadeMat.map;
+          fadeMat.map = baseMat.map || null;
+          fadeMat.color.copy(baseMat.color);
+          if (Boolean(prevMap) !== Boolean(fadeMat.map)) fadeMat.needsUpdate = true;
+        }
+        const targetMat = fading ? fadeMat : baseMat;
+        for (let i = 0; i < activeSub.bodyMeshes.length; i++) {
+          activeSub.bodyMeshes[i].material = targetMat;
+        }
+      }
+      if (fading) fadeMat.opacity = Math.max(0.2, Math.min(1.0, op));
+
       carRoot.position.set(car.x, car.y, car.z);
       carRoot.rotation.set(car.tiltPitch || 0, car.heading, car.tiltRoll || 0, 'YXZ');
       activeSub.chassisPivot.rotation.z = car.bodyRoll;

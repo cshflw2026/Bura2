@@ -195,13 +195,14 @@ export function stepLawSystem({
   dt, wanted, crimes, police, player, car, pedestrians, traffic,
   world, camState, inputs, lawHud, refreshHudMode,
   combat = null, combatHud = null, delivery = null, garage = null,
+  policeObs = null,
   onPlayerHit = null, onPersistWallet = null,
 }) {
   lawHud.tickToast(dt);
   stepCrimeDetection(crimes, dt, wanted, player, car, pedestrians, police, world.buildingBoxes);
-  const policeObs = stepPolice(police, dt, wanted, player, car, world.worldColliders, traffic, camState, pedestrians);
-  if (combat && combat.wasted) policeObs.bustTriggered = false;
-  stepWanted(wanted, dt, policeObs);
+  const obs = policeObs || stepPolice(police, dt, wanted, player, car, world.worldColliders, traffic, camState, pedestrians);
+  if (combat && combat.wasted) obs.bustTriggered = false;
+  stepWanted(wanted, dt, obs);
   stepPoliceShootback({
     dt, police, wanted, player, combat,
     buildingBoxes: world.buildingBoxes, combatFx: world.combatFx, onPlayerHit,

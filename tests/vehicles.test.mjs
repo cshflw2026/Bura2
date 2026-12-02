@@ -101,7 +101,7 @@ test('massFactor gives heavy van higher momentum retention in bumps than light h
   van.speed = 15.0;
   resolvePlayerCarVsTraffic(van, makeTrafficAt(19.0));
 
-  assert.ok(van.speed > hatch.speed + 2.0, `Expected van (${van.speed}) > hatch (${hatch.speed}) after bump`);
+  assert.ok(van.speed > hatch.speed + 1.5, `Expected van (${van.speed}) > hatch (${hatch.speed}) after bump`);
 });
 
 test('Sportski Bolide uses closed-body low coupe (roof, windows, covered wheels, <=5000 tris) with unchanged handling', async () => {

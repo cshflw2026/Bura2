@@ -40,7 +40,7 @@ export function stepPlayerAndCombatFrame({
 
   if (player.mode === PLAYER_MODES.ON_FOOT) {
     if (!combat.wasted) {
-      stepPlayerOnFoot(player, frameInput, dt, car, world.worldColliders);
+      stepPlayerOnFoot(player, frameInput, dt, car, world.worldColliders, traffic, police);
     }
     updateOnFootCombatCamera(
       camState, player, combat, dt, world.buildingBoxes, 420,
@@ -81,7 +81,7 @@ export function stepPlayerAndCombatFrame({
   } else if (player.mode === PLAYER_MODES.ENTERING) {
     camState.fov = CAMERA_CONFIG.fov;
     camState.aimBlend = 0;
-    const alpha = stepPlayerTransition(player, dt, car, world.worldColliders);
+    const alpha = stepPlayerTransition(player, dt, car, world.worldColliders, traffic, police);
     const sinH = Math.sin(car.heading), cosH = Math.cos(car.heading);
     blendCameraToTarget(
       camState, player,
@@ -92,7 +92,7 @@ export function stepPlayerAndCombatFrame({
   } else if (player.mode === PLAYER_MODES.EXITING) {
     camState.fov = CAMERA_CONFIG.fov;
     camState.aimBlend = 0;
-    const alpha = stepPlayerTransition(player, dt, car, world.worldColliders);
+    const alpha = stepPlayerTransition(player, dt, car, world.worldColliders, traffic, police);
     player.camYaw = car.heading;
     computeOnFootDesiredCamera(player, _camTargetScratch);
     blendCameraToTarget(
