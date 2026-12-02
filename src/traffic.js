@@ -7,6 +7,7 @@
 import { SAVE_SEED, createSeededRng } from './rng.js';
 import { DEFAULT_ROAD_GRAPH } from './road-graph.js';
 import { findMatchingEdge } from './road-routing.js';
+import { TRAFFIC_VEHICLE_IDS, VEHICLE_CATALOG, getVehicleSpec } from './vehicles.js';
 import {
   createIntersectionMutexState,
   stepIntersectionMutex,
@@ -33,7 +34,7 @@ export const TRAFFIC_CONFIG = {
   despawnDist: 155.0,
   lodDistance: 40.0,
   lodStepInterval: 0.1,
-  variantCount: 6,
+  variantCount: 9,
 };
 
 function wrapAngle(a) {
@@ -44,6 +45,8 @@ function wrapAngle(a) {
 }
 
 function createTrafficCar(slotIndex) {
+  const vId = TRAFFIC_VEHICLE_IDS[slotIndex % TRAFFIC_VEHICLE_IDS.length];
+  const spec = VEHICLE_CATALOG[vId];
   return {
     id: slotIndex, active: false, lane: 0, dir: -1, edgeId: null, nextEdgeId: null, s: 0,
     phase: 'EDGE', holdingNodeId: null, crossT: 0, crossLen: 10,
@@ -51,6 +54,8 @@ function createTrafficCar(slotIndex) {
     crossCtrlX: 0, crossCtrlZ: 0, crossEndX: 0, crossEndZ: 0, crossEndH: 0,
     x: 0, y: 0, z: 0, heading: Math.PI, speed: 0, targetSpeed: 9.0,
     wheelSpin: 0, steerAngle: 0, braking: false,
+    vehicleId: vId,
+    colorId: spec.colors[0].id,
     variant: slotIndex % TRAFFIC_CONFIG.variantCount,
     lodAccum: 0, isLodFar: false, bumpTimer: 0,
   };
@@ -121,6 +126,11 @@ function spawnCar(traffic, carSlot, focusX, focusZ, playerCar, player, initialSp
     return false;
   }
 
+  const vIdx = traffic.rng.int(0, TRAFFIC_VEHICLE_IDS.length - 1);
+  const vId = TRAFFIC_VEHICLE_IDS[vIdx];
+  const vSpec = VEHICLE_CATALOG[vId];
+  const cIdx = traffic.rng.int(0, vSpec.colors.length - 1);
+
   carSlot.active = true;
   carSlot.edgeId = chosen.id;
   carSlot.nextEdgeId = null;
@@ -138,7 +148,9 @@ function spawnCar(traffic, carSlot, focusX, focusZ, playerCar, player, initialSp
   carSlot.wheelSpin = 0;
   carSlot.steerAngle = 0;
   carSlot.braking = false;
-  carSlot.variant = traffic.rng.int(0, TRAFFIC_CONFIG.variantCount - 1);
+  carSlot.vehicleId = vId;
+  carSlot.colorId = vSpec.colors[cIdx].id;
+  carSlot.variant = vIdx * 3 + cIdx;
   carSlot.lodAccum = 0;
   carSlot.isLodFar = Math.hypot(sx - focusX, sz - focusZ) > TRAFFIC_CONFIG.lodDistance;
   carSlot.bumpTimer = 0;
@@ -329,7 +341,8 @@ function updateSingleTrafficCar(traffic, c, stepDt, focusX, focusZ, playerCar, p
     }
   }
 
-  c.wheelSpin += maxMove / traffic.wheelRadius;
+  const wRad = getVehicleSpec(c.vehicleId).handling.wheelRadius;
+  c.wheelSpin += maxMove / wRad;
   c.isLodFar = Math.hypot(c.x - focusX, c.z - focusZ) > TRAFFIC_CONFIG.lodDistance;
 }
 

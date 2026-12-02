@@ -382,7 +382,7 @@ async function main() {
     const exportTmp = path.join(OUT_DIR, 'tmp-exported-save.json');
     await download.saveAs(exportTmp);
     const exportedJson = JSON.parse(fs.readFileSync(exportTmp, 'utf8'));
-    assert.equal(exportedJson.version, 2);
+    assert.equal(exportedJson.version, 3);
     assert.equal(exportedJson.walletCents, afterWallet);
 
     // Invalid JSON import must show error and NEVER overwrite current save
@@ -482,6 +482,147 @@ async function main() {
     assert.ok(debugInfo.render.calls <= 250 && debugInfo.render.triangles <= 250000, `Debug budget exceeded: ${JSON.stringify(debugInfo.render)}`);
     console.log('DEBUG STATS:', debugInfo.text, JSON.stringify(debugInfo.render));
 
+    // 7. Pause modal hides HUD + dims scene check
+    await page.click('#btn-pause');
+    await page.waitForSelector('#pause-modal:not([hidden])');
+    assert.equal(await page.evaluate(() => document.getElementById('hud').hidden), true, 'HUD must be hidden while pause modal is open');
+    await page.screenshot({ path: path.join(OUT_DIR, '07-pause-dimmed.png'), animations: 'disabled' });
+    await page.click('#btn-resume');
+
+    // 8. Dealership locked while wanted, then unlocked -> 844x390 zero-scroll + 44px swatches + buy + duplicate block
+    await page.evaluate(() => {
+      const p = window.__LUKA_VALA__.getPlayer();
+      const w = window.__LUKA_VALA__.getWanted();
+      p.mode = 'ON_FOOT';
+      p.x = 6.2; p.z = -36.0;
+      w.status = 'WANTED';
+      w.level = 1;
+      w.walletCents = 100000;
+    });
+    await page.waitForSelector('#location-toast:not([hidden])', { timeout: 10000 });
+    assert.equal(await page.locator('#btn-context.is-inactive').isVisible(), true);
+
+    await page.evaluate(() => {
+      const w = window.__LUKA_VALA__.getWanted();
+      w.status = 'CLEAN';
+      w.level = 0;
+    });
+    await page.waitForSelector('#location-toast', { state: 'hidden', timeout: 10000 });
+    await page.click('#btn-context');
+    await page.waitForSelector('#dealership-modal:not([hidden])', { timeout: 10000 });
+    assert.equal(await page.evaluate(() => document.getElementById('hud').hidden), true, 'HUD must be hidden while dealership modal is open');
+
+    const dealerLayout = await page.evaluate(() => {
+      const card = document.querySelector('.dealership-card');
+      const swatches = Array.from(document.querySelectorAll('.swatch-btn')).map((el) => {
+        const r = el.getBoundingClientRect();
+        return { w: r.width, h: r.height };
+      });
+      const buyBtns = Array.from(document.querySelectorAll('.dealer-buy-btn')).map((el) => {
+        const r = el.getBoundingClientRect();
+        return { id: el.dataset.vehicleId, disabled: el.disabled, text: el.textContent, w: r.width, h: r.height };
+      });
+      return {
+        scrollH: card.scrollHeight,
+        clientH: card.clientHeight,
+        scrollW: card.scrollWidth,
+        clientW: card.clientWidth,
+        swatches,
+        buyBtns,
+      };
+    });
+    assert.ok(dealerLayout.scrollH <= dealerLayout.clientH + 1, `Dealership vertical scroll at 844x390: ${dealerLayout.scrollH} > ${dealerLayout.clientH}`);
+    assert.ok(dealerLayout.scrollW <= dealerLayout.clientW + 1, `Dealership horizontal scroll: ${dealerLayout.scrollW} > ${dealerLayout.clientW}`);
+    for (const sw of dealerLayout.swatches) {
+      assert.ok(sw.w >= 44 && sw.h >= 44, `Swatch smaller than 44px: ${sw.w}x${sw.h}`);
+    }
+    const sedanBtn = dealerLayout.buyBtns.find((b) => b.id === 'sedan');
+    assert.equal(sedanBtn.disabled, true);
+    await page.screenshot({ path: path.join(OUT_DIR, '08-dealership-modal.png'), animations: 'disabled' });
+
+    // Select 2nd swatch on hatchback & buy (100000 - 90000 = 10000)
+    await page.click('.dealer-card[data-vehicle-id="hatchback"] .swatch-btn[data-color-id="ochre"]');
+    await page.click('.dealer-buy-btn[data-vehicle-id="hatchback"]');
+    assert.equal(await page.evaluate(() => window.__LUKA_VALA__.getWanted().walletCents), 10000);
+    assert.equal(await page.evaluate(() => document.querySelector('.dealer-buy-btn[data-vehicle-id="hatchback"]').disabled), true);
+    await page.click('#btn-dealership-close');
+
+    // 9. Garage modal -> select purchased hatchback -> persists across reload -> showcase renders
+    await page.evaluate(() => {
+      const p = window.__LUKA_VALA__.getPlayer();
+      p.mode = 'ON_FOOT';
+      p.x = 6.2; p.z = 89.0;
+    });
+    await page.waitForFunction(() => !document.getElementById('btn-context').hidden);
+    await page.click('#btn-context');
+    await page.waitForSelector('#garage-modal:not([hidden])', { timeout: 10000 });
+    assert.equal(await page.evaluate(() => document.getElementById('hud').hidden), true, 'HUD must be hidden while garage modal is open');
+    await page.screenshot({ path: path.join(OUT_DIR, '09-garage-modal.png'), animations: 'disabled' });
+    await page.click('.garage-select-btn[data-vehicle-id="hatchback"][data-color-id="ochre"]');
+    await page.click('#btn-garage-close');
+    await page.evaluate(() => window.__LUKA_VALA__.flushSaveNow());
+
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForFunction(() => Boolean(window.__LUKA_VALA__), { timeout: 25000 });
+    await page.waitForSelector('#hud:not([hidden])', { timeout: 15000 });
+    const postGarageCar = await page.evaluate(() => ({
+      vehicleId: window.__LUKA_VALA__.getCar().vehicleId,
+      colorId: window.__LUKA_VALA__.getCar().colorId,
+      x: window.__LUKA_VALA__.getCar().x,
+      z: window.__LUKA_VALA__.getCar().z,
+    }));
+    assert.equal(postGarageCar.vehicleId, 'hatchback');
+    assert.equal(postGarageCar.colorId, 'ochre');
+
+    // Capture Hatchback ochre & Sports cobalt driving shots
+    const rHatch = await page.evaluate(() => {
+      const car = window.__LUKA_VALA__.getCar();
+      const cam = window.__LUKA_VALA__.getCamera();
+      const p = window.__LUKA_VALA__.getPlayer();
+      p.mode = 'DRIVING'; p.visible = false;
+      car.vehicleId = 'hatchback'; car.colorId = 'ochre';
+      car.x = -2.15; car.z = 60.0; car.heading = Math.PI; car.speed = 15;
+      cam.posX = -4.2; cam.posY = 2.1; cam.posZ = 65.5;
+      cam.lookX = -2.0; cam.lookY = 0.85; cam.lookZ = 56.0;
+      return window.__LUKA_VALA__.getRenderCount();
+    });
+    await page.waitForFunction((r0) => window.__LUKA_VALA__.getRenderCount() >= r0 + 4, rHatch, { timeout: 15000 });
+    await assertRenderBudget(page, 'hatchback-drive');
+    await page.screenshot({ path: path.join(OUT_DIR, '10-hatchback-drive.png'), animations: 'disabled' });
+
+    const rSports = await page.evaluate(() => {
+      const car = window.__LUKA_VALA__.getCar();
+      const cam = window.__LUKA_VALA__.getCamera();
+      car.vehicleId = 'sports'; car.colorId = 'cobalt';
+      car.x = -2.15; car.z = 60.0; car.heading = Math.PI; car.speed = 24;
+      cam.posX = -4.2; cam.posY = 2.1; cam.posZ = 65.5;
+      cam.lookX = -2.0; cam.lookY = 0.85; cam.lookZ = 56.0;
+      return window.__LUKA_VALA__.getRenderCount();
+    });
+    await page.waitForFunction((r0) => window.__LUKA_VALA__.getRenderCount() >= r0 + 4, rSports, { timeout: 15000 });
+    await assertRenderBudget(page, 'sports-drive');
+    await page.screenshot({ path: path.join(OUT_DIR, '11-sports-drive.png'), animations: 'disabled' });
+
+    const rSedan = await page.evaluate(() => {
+      const car = window.__LUKA_VALA__.getCar();
+      car.vehicleId = 'sedan'; car.colorId = 'burgundy';
+      car.speed = 19;
+      return window.__LUKA_VALA__.getRenderCount();
+    });
+    await page.waitForFunction((r0) => window.__LUKA_VALA__.getRenderCount() >= r0 + 4, rSedan, { timeout: 15000 });
+    await assertRenderBudget(page, 'sedan-drive');
+    await page.screenshot({ path: path.join(OUT_DIR, '12-sedan-drive.png'), animations: 'disabled' });
+
+    const rVan = await page.evaluate(() => {
+      const car = window.__LUKA_VALA__.getCar();
+      car.vehicleId = 'van'; car.colorId = 'adriatic';
+      car.speed = 14; car.braking = true;
+      return window.__LUKA_VALA__.getRenderCount();
+    });
+    await page.waitForFunction((r0) => window.__LUKA_VALA__.getRenderCount() >= r0 + 4, rVan, { timeout: 15000 });
+    await assertRenderBudget(page, 'van-drive');
+    await page.screenshot({ path: path.join(OUT_DIR, '13-van-drive.png'), animations: 'disabled' });
+
     // Offline service worker reload check
     await page.evaluate(async () => {
       if ('serviceWorker' in navigator) await navigator.serviceWorker.ready;
@@ -495,7 +636,7 @@ async function main() {
     assert.equal(consoleErrors.length, 0, `Console errors: ${consoleErrors.join('; ')}`);
     assert.equal(failedRequests.length, 0, `Failed requests: ${failedRequests.join('; ')}`);
 
-    console.log('Captured 6 screenshots and verified chunk budgets, settings, export/import, reload persistence, storage warning, 10 cycles, ?debug, and offline reload.');
+    console.log('Captured 11 screenshots and verified dealership, garage, HUD hiding, v3 persistence, ?debug, and offline reload.');
   } finally {
     await browser.close();
     server.close();

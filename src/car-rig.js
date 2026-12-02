@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { VEHICLE_IDS, VEHICLE_CATALOG, getVehicleSpec, getVehicleColorSpec } from './vehicles.js';
 
 function createContactShadowTexture() {
   const canvas = document.createElement('canvas');
@@ -16,16 +17,80 @@ function createContactShadowTexture() {
   return tex;
 }
 
-/**
- * Build animated car rig from Kenney sedan-sports.glb:
- * - Separate chassisPivot for suspension roll/pitch
- * - Front wheel steering pivots + all-4 wheel rotation
- * - Headlight emitters + SpotLights, brake/night taillights, contact shadow
- */
-export function buildCarRig(carGltf, initialHeadlightEmissive) {
-  const carRoot = new THREE.Group();
-  const carModel = carGltf.scene;
-  carModel.scale.setScalar(1.48);
+function isPaintPixel(sourcePaint, r, g, b) {
+  if (sourcePaint === 'green') {
+    return g > r + 35 && g > b + 15 && r >= 20 && r <= 130 && g >= 115 && b >= 85 && b <= 165;
+  }
+  if (sourcePaint === 'blue') {
+    return b > r + 55 && b > g + 35 && r >= 65 && r <= 140 && g >= 85 && g <= 165 && b >= 175;
+  }
+  return r > 190 && g > 70 && g < 168 && b < 110;
+}
+
+function createRepaintedMaterial(sourceImg, sourcePaint, paintRgb) {
+  const canvas = document.createElement('canvas');
+  canvas.width = sourceImg.width || 256;
+  canvas.height = sourceImg.height || 256;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(sourceImg, 0, 0, canvas.width, canvas.height);
+  const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const d = imgData.data;
+  const baseDiv = sourcePaint === 'green' ? 145 : sourcePaint === 'blue' ? 138 : 172;
+
+  for (let i = 0; i < d.length; i += 4) {
+    const r = d[i];
+    const g = d[i + 1];
+    const b = d[i + 2];
+    if (isPaintPixel(sourcePaint, r, g, b)) {
+      const shade = (0.3 * r + 0.59 * g + 0.11 * b) / baseDiv;
+      d[i] = Math.min(255, Math.round(paintRgb[0] * shade));
+      d[i + 1] = Math.min(255, Math.round(paintRgb[1] * shade));
+      d[i + 2] = Math.min(255, Math.round(paintRgb[2] * shade));
+    }
+  }
+  ctx.putImageData(imgData, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.flipY = false;
+  tex.needsUpdate = true;
+  return new THREE.MeshStandardMaterial({
+    map: tex,
+    roughness: 0.27,
+    metalness: 0.33,
+    envMapIntensity: 1.08,
+  });
+}
+
+export function createCarPaintBank(carGltfs) {
+  const byKey = new Map();
+  for (let i = 0; i < VEHICLE_IDS.length; i++) {
+    const id = VEHICLE_IDS[i];
+    const spec = VEHICLE_CATALOG[id];
+    const gltf = carGltfs[id];
+    const srcImg = gltf?.scene?.getObjectByName('body')?.material?.map?.image;
+    const fallbackMat = gltf?.scene?.getObjectByName('body')?.material;
+    for (let c = 0; c < spec.colors.length; c++) {
+      const col = spec.colors[c];
+      const mat = srcImg
+        ? createRepaintedMaterial(srcImg, spec.sourcePaint, col.rgb)
+        : fallbackMat;
+      byKey.set(`${id}:${col.id}`, mat);
+    }
+  }
+  return {
+    get(vehicleId, colorId) {
+      const spec = getVehicleSpec(vehicleId);
+      const col = getVehicleColorSpec(spec.id, colorId);
+      return byKey.get(`${spec.id}:${col.id}`) || byKey.get(`${spec.id}:${spec.colors[0].id}`);
+    },
+  };
+}
+
+const _sharedLampGeo = new THREE.BoxGeometry(0.22, 0.1, 0.06);
+
+function createVehicleSubRig(gltf, spec, headlightMat, taillightMat) {
+  const carModel = gltf.scene.clone(true);
+  carModel.scale.setScalar(spec.scale);
 
   const chassisPivot = new THREE.Group();
   carModel.add(chassisPivot);
@@ -35,14 +100,13 @@ export function buildCarRig(carGltf, initialHeadlightEmissive) {
   if (bodyNode) chassisPivot.add(bodyNode);
   if (spoilerNode) chassisPivot.add(spoilerNode);
 
+  const bodyMeshes = [];
   carModel.traverse((obj) => {
     if (obj.isMesh) {
       obj.castShadow = true;
       obj.receiveShadow = true;
-      if (obj.material) {
-        obj.material.roughness = 0.26;
-        obj.material.metalness = 0.34;
-        obj.material.envMapIntensity = 1.1;
+      if (obj.name === 'body' || obj.name === 'spoiler' || /wheel/i.test(obj.name)) {
+        bodyMeshes.push(obj);
       }
     }
   });
@@ -67,6 +131,38 @@ export function buildCarRig(carGltf, initialHeadlightEmissive) {
     carModel.add(steerPivotFR);
   }
 
+  const r = spec.rig;
+  const hlLeft = new THREE.Mesh(_sharedLampGeo, headlightMat);
+  hlLeft.position.set(r.hlX, r.hlY, r.hlZ);
+  const hlRight = new THREE.Mesh(_sharedLampGeo, headlightMat);
+  hlRight.position.set(-r.hlX, r.hlY, r.hlZ);
+  chassisPivot.add(hlLeft, hlRight);
+
+  const tlLeft = new THREE.Mesh(_sharedLampGeo, taillightMat);
+  tlLeft.position.set(r.tlX, r.tlY, r.tlZ);
+  const tlRight = new THREE.Mesh(_sharedLampGeo, taillightMat);
+  tlRight.position.set(-r.tlX, r.tlY, r.tlZ);
+  chassisPivot.add(tlLeft, tlRight);
+
+  return {
+    carModel,
+    chassisPivot,
+    bodyMeshes,
+    steerPivotFL,
+    steerPivotFR,
+    wheelFL,
+    wheelFR,
+    wheelBL,
+    wheelBR,
+  };
+}
+
+/**
+ * Pooled 5-vehicle animated player car rig with zero swap allocations and <= 2 spotlights.
+ */
+export function buildCarRig(carGltfs, paintBank, initialHeadlightEmissive) {
+  const carRoot = new THREE.Group();
+
   const headlightMat = new THREE.MeshStandardMaterial({
     color: 0xfff5dc,
     emissive: 0xffdf9e,
@@ -80,26 +176,25 @@ export function buildCarRig(carGltf, initialHeadlightEmissive) {
     roughness: 0.25,
   });
 
-  const lampGeo = new THREE.BoxGeometry(0.22, 0.1, 0.06);
-  const hlLeft = new THREE.Mesh(lampGeo, headlightMat);
-  hlLeft.position.set(0.42, 0.44, 1.32);
-  const hlRight = new THREE.Mesh(lampGeo, headlightMat);
-  hlRight.position.set(-0.42, 0.44, 1.32);
-  chassisPivot.add(hlLeft, hlRight);
+  const subRigs = {};
+  for (let i = 0; i < VEHICLE_IDS.length; i++) {
+    const id = VEHICLE_IDS[i];
+    const spec = VEHICLE_CATALOG[id];
+    const sub = createVehicleSubRig(carGltfs[id], spec, headlightMat, taillightMat);
+    sub.carModel.visible = false;
+    carRoot.add(sub.carModel);
+    subRigs[id] = sub;
+  }
 
-  const tlLeft = new THREE.Mesh(lampGeo, taillightMat);
-  tlLeft.position.set(0.42, 0.50, -1.35);
-  const tlRight = new THREE.Mesh(lampGeo, taillightMat);
-  tlRight.position.set(-0.42, 0.50, -1.35);
-  chassisPivot.add(tlLeft, tlRight);
-
+  const spotGroup = new THREE.Group();
   const headSpotL = new THREE.SpotLight(0xffe7b8, 0, 56, Math.PI / 4.4, 0.62, 0.8);
-  headSpotL.position.set(0.45, 0.55, 1.25);
-  headSpotL.target.position.set(0.35, -0.45, 16);
+  headSpotL.position.set(0.66, 0.82, 1.85);
+  headSpotL.target.position.set(0.52, -0.66, 23.6);
   const headSpotR = new THREE.SpotLight(0xffe7b8, 0, 56, Math.PI / 4.4, 0.62, 0.8);
-  headSpotR.position.set(-0.45, 0.55, 1.25);
-  headSpotR.target.position.set(-0.35, -0.45, 16);
-  chassisPivot.add(headSpotL, headSpotL.target, headSpotR, headSpotR.target);
+  headSpotR.position.set(-0.66, 0.82, 1.85);
+  headSpotR.target.position.set(-0.52, -0.66, 23.6);
+  spotGroup.add(headSpotL, headSpotL.target, headSpotR, headSpotR.target);
+  carRoot.add(spotGroup);
 
   const contactShadow = new THREE.Mesh(
     new THREE.PlaneGeometry(2.3, 4.4),
@@ -113,22 +208,55 @@ export function buildCarRig(carGltf, initialHeadlightEmissive) {
   );
   contactShadow.rotation.x = -Math.PI / 2;
   contactShadow.position.y = 0.02;
-  carRoot.add(contactShadow, carModel);
+  carRoot.add(contactShadow);
+
+  let activeId = '';
+  let activeColor = '';
+  let activeSub = null;
+
+  function applyVehicleVisual(vehicleId, colorId) {
+    const spec = getVehicleSpec(vehicleId);
+    const col = getVehicleColorSpec(spec.id, colorId);
+    if (activeId === spec.id && activeColor === col.id && activeSub) return;
+
+    if (activeSub) activeSub.carModel.visible = false;
+    activeId = spec.id;
+    activeColor = col.id;
+    activeSub = subRigs[spec.id];
+    activeSub.carModel.visible = true;
+
+    const mat = paintBank.get(spec.id, col.id);
+    for (let i = 0; i < activeSub.bodyMeshes.length; i++) {
+      activeSub.bodyMeshes[i].material = mat;
+    }
+
+    const r = spec.rig;
+    const s = spec.scale;
+    headSpotL.position.set(r.hlX * s, (r.hlY + 0.1) * s, r.hlZ * s);
+    headSpotR.position.set(-r.hlX * s, (r.hlY + 0.1) * s, r.hlZ * s);
+    contactShadow.scale.set(r.shadowW / 2.3, r.shadowL / 4.4, 1);
+  }
+
+  applyVehicleVisual('starter', 'coral');
 
   return {
     carRoot,
+    setActiveVehicle: applyVehicleVisual,
     sync(car, isNight) {
+      applyVehicleVisual(car.vehicleId, car.colorId);
       carRoot.position.set(car.x, car.y, car.z);
-      carRoot.rotation.y = car.heading;
-      chassisPivot.rotation.z = car.bodyRoll;
-      chassisPivot.rotation.x = car.bodyPitch;
+      carRoot.rotation.set(car.tiltPitch || 0, car.heading, car.tiltRoll || 0, 'YXZ');
+      activeSub.chassisPivot.rotation.z = car.bodyRoll;
+      activeSub.chassisPivot.rotation.x = car.bodyPitch;
+      spotGroup.rotation.z = car.bodyRoll;
+      spotGroup.rotation.x = car.bodyPitch;
 
-      steerPivotFL.rotation.y = car.steerAngle;
-      steerPivotFR.rotation.y = car.steerAngle;
-      if (wheelFL) wheelFL.rotation.x = car.wheelSpin;
-      if (wheelFR) wheelFR.rotation.x = car.wheelSpin;
-      if (wheelBL) wheelBL.rotation.x = car.wheelSpin;
-      if (wheelBR) wheelBR.rotation.x = car.wheelSpin;
+      activeSub.steerPivotFL.rotation.y = car.steerAngle;
+      activeSub.steerPivotFR.rotation.y = car.steerAngle;
+      if (activeSub.wheelFL) activeSub.wheelFL.rotation.x = car.wheelSpin;
+      if (activeSub.wheelFR) activeSub.wheelFR.rotation.x = car.wheelSpin;
+      if (activeSub.wheelBL) activeSub.wheelBL.rotation.x = car.wheelSpin;
+      if (activeSub.wheelBR) activeSub.wheelBR.rotation.x = car.wheelSpin;
 
       taillightMat.emissiveIntensity = car.braking ? 2.8 : isNight ? 0.9 : 0.35;
     },

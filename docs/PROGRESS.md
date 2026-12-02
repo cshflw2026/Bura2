@@ -140,7 +140,22 @@
     - `delivery-minimap`: `126` draws / `102,506` tris
     - `building-base`: `126` draws / `110,798` tris (`5/21` visible chunks <= 12)
     - `?debug`: `125` draws / `90,061` tris
-  - Automated checks passed: settings buttons >=44 px & non-overlapping, language/sound toggles, JSON export, invalid JSON import rejection without overwrite, valid JSON import restore, 10 open/close cycles with 0 DOM growth, simulated storage warning & recovery, save persistence across browser reload spawning safely (`ON_FOOT`, `CLEAN`, `IDLE`), two-step reset confirm, portrait blocker, and offline SW reload; visually inspected all 6 screenshots (`screens/01`–`06`).
+- **Step (a) Modal backdrop + plinth contrast (`src/district-buildings.js`, `styles/app.css`, `src/main.js`)**:
+  - Darkened `.pause-modal` backdrop to `rgba(7, 12, 19, 0.80)` and hid `#hud` while paused so stars, money, speed, minimap, and controls cannot bleed through menus.
+  - Raised ground-floor stone plinth contrast (`uv = (0.40625, 0.53125)`, ivory limestone ~88% L vs dark facade ~47% L -> >40% lightness difference, 0 extra draw calls) with `0.044 m` strip height and `0.056 m` pad.
+- **Step (b) Unstuck recovery & car-kit asset fetch (`src/unstuck.js`, `src/physics.js`, `src/car-rig.js`, `src/hud-wanted.js`, `src/i18n.js`, `tests/unstuck.test.mjs`, `scripts/fetch-assets.mjs`, `THIRD_PARTY_ASSETS.md`)**:
+  - Added pure unstuck detector & lane recovery (`2.0 s` inverted roof normal or `5.0 s` gas held with `< 0.35 m` travel), localized `"Vrati na cestu"` / `"Reset to road"` (`>= 44 px` button), zero-cost upright lane placement (`speed = 0`, `tiltRoll/Pitch = 0`), and `20`-pose bad-state unit test (`54/54` tests passing, `validate.mjs` green).
+  - Fetched verified CC0 `hatchback-sports.glb`, `sedan.glb`, `van.glb`, and `race.glb` from Kenney Car Kit (`<= 2,088` tris each) and updated `THIRD_PARTY_ASSETS.md`.
+- **Step (c) Vehicle catalog & handling table (`src/vehicles.js`, `src/physics.js`, `src/interactions.js`, `src/player-collision.js`, `tests/vehicles.test.mjs`)**:
+  - Added pure `VEHICLE_CATALOG` (`starter`, `hatchback`, `sedan`, `van`, `sports`) with 3 paint colors each, integer-cent prices (`0`, `90000`, `180000`, `260000`, `450000`), and per-vehicle handling/dimensions/massFactor.
+  - Parameterized `stepCarPhysics`, bump separation/momentum retention, and on-foot capsule/door offsets while preserving `starter` handling (`57/57` tests passing, `validate.mjs` green).
+- **Step (d) Multi-vehicle rigs & ambient traffic variety (`src/car-rig.js`, `src/agent-pools.js`, `src/traffic.js`, `src/scene.js`, `sw.js`, `tests/traffic.test.mjs`)**:
+  - Built shared `createCarPaintBank` handling Kenney orange/green/blue base paint textures (15 pre-baked shared materials) and pre-built 5-vehicle player car sub-rigs (`<= 2,088` tris each, 2 shared SpotLights, spinning wheels, steering front wheels, headlights, brake taillights, body roll/pitch).
+  - Updated pooled ambient traffic (`8` slots) to spawn seeded `hatchback`, `sedan`, and `van` variants with per-vehicle colors while keeping police cruisers on `sedan-sports.glb` (`57/57` tests passing, `validate.mjs` green).
+- **Step (e & f) Dealership (`Autosalon`), Garage (`Garaža`), v3 Save Migration & Stress Suite (`src/locations.js`, `src/dealership.js`, `src/garage.js`, `src/hud-dealership.js`, `src/hud-garage.js`, `src/delivery-markers.js`, `src/hud-minimap.js`, `src/save-schema.js`, `src/main.js`, `index.html`, `styles/app.css`, `sw.js`, `docs/BALANCE.md`, `tests/dealership.test.mjs`, `tests/garage.test.mjs`)**:
+  - Added deterministic road-graph locations (`Autosalon` at `x:6.2, z:-36`, `Garaža` at `x:6.2, z:89`, `GARAGE_CAR_SPAWN` at `x:-1.4, z:86`), pooled >100 m beacons (dimmed when locked), and clamped `'A'`/`'G'` minimap icons.
+  - Built 844×390 non-scrolling Dealership modal (4 cars, formatted € prices, 3 stat bars, `44×44 px` paint swatches, integer-cent deduction, disabled insufficient-fund & duplicate-color states), Garage modal (owned list with starter always owned, clean pooled car swaps), and blocked-entry toast while wanted or on delivery.
+  - Bumped save schema to `v3` (`v1/v2 -> v3` migration, strict validation rejecting unknown vehicle IDs/colors/duplicates) and verified `61/61` `node --test tests/*.test.mjs` (including 6 deliveries -> purchase -> 20 garage swaps -> 60 s driving + wanted/busted across all 5 vehicles) + `npm run validate`.
 
 ## Known Issues / Unverified
 - No git repository / GitHub Pages remote exists in this sandbox.

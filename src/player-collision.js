@@ -8,6 +8,7 @@ import {
   DEFAULT_ROAD_GRAPH,
   getGraphGroundHeightAt,
 } from './road-graph.js';
+import { getVehicleSpec } from './vehicles.js';
 
 export const PLAYER_COLLISION_BOUNDS = {
   radius: 0.36,
@@ -45,23 +46,29 @@ export function getGroundHeightAt(x, z) {
 }
 
 function updateCarCapsules(car) {
+  const h = getVehicleSpec(car?.vehicleId).handling;
   const sinH = Math.sin(car.heading);
   const cosH = Math.cos(car.heading);
-  _carCircles[0].x = car.x - sinH * 1.15;
-  _carCircles[0].z = car.z - cosH * 1.15;
+  const off = h.capsuleOffset;
+  _carCircles[0].x = car.x - sinH * off;
+  _carCircles[0].z = car.z - cosH * off;
+  _carCircles[0].r = h.halfW;
   _carCircles[1].x = car.x;
   _carCircles[1].z = car.z;
-  _carCircles[2].x = car.x + sinH * 1.15;
-  _carCircles[2].z = car.z + cosH * 1.15;
+  _carCircles[1].r = h.halfW;
+  _carCircles[2].x = car.x + sinH * off;
+  _carCircles[2].z = car.z + cosH * off;
+  _carCircles[2].r = h.halfW;
 }
 
 export function computeDoorPositions(car, player, out = {
   driverX: 0, driverZ: 0, passengerX: 0, passengerZ: 0,
   closestX: 0, closestZ: 0, distToDriver: 0, distToPassenger: 0, minDist: 0,
 }) {
+  const h = getVehicleSpec(car?.vehicleId).handling;
   const sinH = Math.sin(car.heading);
   const cosH = Math.cos(car.heading);
-  const lx = PLAYER_COLLISION_BOUNDS.doorLocalX;
+  const lx = h.doorLocalX;
   const lz = PLAYER_COLLISION_BOUNDS.doorLocalZ;
 
   out.driverX = car.x + cosH * lx + sinH * lz;

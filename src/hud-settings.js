@@ -10,6 +10,7 @@ function mapImportErrorKey(errorCode) {
   if (errorCode === 'malformed_json') return 'importErrMalformed';
   if (errorCode === 'unknown_version') return 'importErrVersion';
   if (errorCode === 'invalid_money') return 'importErrMoney';
+  if (errorCode === 'invalid_vehicle') return 'importErrVehicle';
   return 'importErrGeneric';
 }
 

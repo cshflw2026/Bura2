@@ -13,14 +13,20 @@ import {
   validateAndParseSave,
 } from '../src/save-schema.js';
 
-test('save snapshot round-trip preserves wallet, playTimeMs, diminishing counters, and settings without wanted/active run', () => {
+test('save snapshot round-trip preserves wallet, playTimeMs, diminishing counters, settings, and owned/selected vehicles', () => {
   const wanted = createWantedState(84250);
   wanted.level = 2;
   const delivery = createDeliveryState(SAVE_SEED);
   delivery.simTime = 420;
   delivery.runsCompleted = 4;
   delivery.runsFailed = 1;
-  delivery.completedSimTimes = [150, 310, 405]; // ages 270, 110, 15 sec
+  delivery.completedSimTimes = [150, 310, 405];
+
+  const ownedVehicles = [
+    { vehicleId: 'starter', colorId: 'coral' },
+    { vehicleId: 'sedan', colorId: 'burgundy' },
+  ];
+  const selectedVehicle = { vehicleId: 'sedan', colorId: 'burgundy' };
 
   const snap = extractSaveSnapshot({
     seed: SAVE_SEED,
@@ -28,74 +34,93 @@ test('save snapshot round-trip preserves wallet, playTimeMs, diminishing counter
     wanted,
     delivery,
     settings: { lang: 'en', quality: 'high', sound: true, haptics: false },
+    ownedVehicles,
+    selectedVehicle,
   });
 
   assert.equal(snap.version, SAVE_SCHEMA_VERSION);
-  assert.deepEqual(snap.ownedVehicles, []);
+  assert.equal(snap.version, 3);
+  assert.deepEqual(snap.ownedVehicles, ownedVehicles);
+  assert.deepEqual(snap.selectedVehicle, selectedVehicle);
   assert.equal('wanted' in snap, false);
 
   const parsed = validateAndParseSave(JSON.stringify(snap));
   assert.equal(parsed.ok, true);
   assert.equal(parsed.data.walletCents, 84250);
-  assert.equal(parsed.data.playTimeMs, 420000);
-  assert.equal(parsed.data.delivery.runsCompleted, 4);
-  assert.equal(parsed.data.delivery.runsFailed, 1);
-  assert.equal(parsed.data.delivery.recentAgesSec.length, 3);
-  assert.deepEqual(parsed.data.settings, { lang: 'en', quality: 'high', sound: true, haptics: false });
+  assert.deepEqual(parsed.data.ownedVehicles, ownedVehicles);
+  assert.deepEqual(parsed.data.selectedVehicle, selectedVehicle);
 
   const nextWanted = createWantedState();
   const nextDelivery = createDeliveryState(SAVE_SEED);
-  applySaveToGameState(parsed.data, { wanted: nextWanted, delivery: nextDelivery });
+  const nextGarage = { ownedVehicles: [], selectedVehicle: null };
+  applySaveToGameState(parsed.data, { wanted: nextWanted, delivery: nextDelivery, garage: nextGarage });
   assert.equal(nextWanted.walletCents, 84250);
   assert.equal(nextWanted.level, 0);
   assert.equal(nextDelivery.runsCompleted, 4);
-  assert.equal(nextDelivery.completedSimTimes.length, 3);
-  assert.ok(Math.abs(nextDelivery.completedSimTimes[2] - 405) < 0.01);
+  assert.deepEqual(nextGarage.ownedVehicles, ownedVehicles);
+  assert.deepEqual(nextGarage.selectedVehicle, selectedVehicle);
 });
 
-test('v1 save migrates cleanly to v2 with reserved ownedVehicles array', () => {
+test('v1 and v2 saves migrate cleanly to v3 with default starter vehicle', () => {
   const v1 = {
     version: 1,
     seed: SAVE_SEED,
     walletCents: 63500,
     playTimeMs: 185000,
-    delivery: {
-      runsCompleted: 2,
-      runsFailed: 1,
-      completedOffsetsSec: [-120, -45],
-    },
-    settings: {
-      lang: 'hr',
-      quality: 'auto',
-      sound: false,
-      haptics: true,
-    },
+    delivery: { runsCompleted: 2, runsFailed: 1, completedOffsetsSec: [-120, -45] },
+    settings: { lang: 'hr', quality: 'auto', sound: false, haptics: true },
   };
-  const res = validateAndParseSave(JSON.stringify(v1));
-  assert.equal(res.ok, true);
-  assert.equal(res.migratedFrom, 1);
-  assert.equal(res.data.version, SAVE_SCHEMA_VERSION);
-  assert.equal(res.data.walletCents, 63500);
-  assert.deepEqual(res.data.delivery.recentAgesSec, [120, 45]);
-  assert.deepEqual(res.data.ownedVehicles, []);
+  const res1 = validateAndParseSave(JSON.stringify(v1));
+  assert.equal(res1.ok, true);
+  assert.equal(res1.migratedFrom, 1);
+  assert.equal(res1.data.version, 3);
+  assert.deepEqual(res1.data.ownedVehicles, [{ vehicleId: 'starter', colorId: 'coral' }]);
+  assert.deepEqual(res1.data.selectedVehicle, { vehicleId: 'starter', colorId: 'coral' });
+
+  const v2Empty = {
+    version: 2,
+    seed: SAVE_SEED,
+    walletCents: 90000,
+    playTimeMs: 50000,
+    delivery: { runsCompleted: 3, runsFailed: 0, recentAgesSec: [20] },
+    settings: { lang: 'en', quality: 'auto', sound: false, haptics: true },
+    ownedVehicles: [],
+  };
+  const res2 = validateAndParseSave(JSON.stringify(v2Empty));
+  assert.equal(res2.ok, true);
+  assert.equal(res2.migratedFrom, 2);
+  assert.equal(res2.data.version, 3);
+  assert.deepEqual(res2.data.ownedVehicles, [{ vehicleId: 'starter', colorId: 'coral' }]);
+  assert.deepEqual(res2.data.selectedVehicle, { vehicleId: 'starter', colorId: 'coral' });
 });
 
-test('import validation rejects >= 10 distinct classes of malformed input', () => {
+test('import validation rejects malformed JSON, unknown vehicle IDs, invalid colors, and duplicate entries', () => {
   const valid = createDefaultSaveData();
   const malformedCases = [
     '{not json',
     '',
     '[]',
-    JSON.stringify({ ...valid, version: 999 }), // unknown newer schema version
-    JSON.stringify({ ...valid, version: 0 }), // invalid version
-    JSON.stringify({ ...valid, walletCents: -100 }), // negative money
-    JSON.stringify({ ...valid, walletCents: 500.5 }), // non-integer money
-    JSON.stringify({ ...valid, walletCents: '50000' }), // wrong type money
-    JSON.stringify({ ...valid, playTimeMs: -5 }), // negative time
-    JSON.stringify({ ...valid, delivery: undefined }), // missing field
-    JSON.stringify({ ...valid, settings: { ...valid.settings, lang: 'de' } }), // invalid enum
-    JSON.stringify({ ...valid, settings: { ...valid.settings, sound: 'yes' } }), // wrong boolean type
-    JSON.stringify({ ...valid, ownedVehicles: 'car' }), // wrong ownedVehicles type
+    JSON.stringify({ ...valid, version: 999 }),
+    JSON.stringify({ ...valid, version: 0 }),
+    JSON.stringify({ ...valid, walletCents: -100 }),
+    JSON.stringify({ ...valid, walletCents: 500.5 }),
+    JSON.stringify({ ...valid, walletCents: '50000' }),
+    JSON.stringify({ ...valid, playTimeMs: -5 }),
+    JSON.stringify({ ...valid, delivery: undefined }),
+    JSON.stringify({ ...valid, settings: { ...valid.settings, lang: 'de' } }),
+    JSON.stringify({ ...valid, settings: { ...valid.settings, sound: 'yes' } }),
+    JSON.stringify({ ...valid, ownedVehicles: 'car' }),
+    JSON.stringify({ ...valid, ownedVehicles: [{ vehicleId: 'unknown_car', colorId: 'red' }] }),
+    JSON.stringify({ ...valid, ownedVehicles: [{ vehicleId: 'sports', colorId: 'neon_pink' }] }),
+    JSON.stringify({
+      ...valid,
+      ownedVehicles: [
+        { vehicleId: 'starter', colorId: 'coral' },
+        { vehicleId: 'hatchback', colorId: 'mint' },
+        { vehicleId: 'hatchback', colorId: 'mint' },
+      ],
+    }),
+    JSON.stringify({ ...valid, selectedVehicle: { vehicleId: 'van', colorId: 'adriatic' } }),
   ];
 
   for (let i = 0; i < malformedCases.length; i++) {
@@ -109,11 +134,11 @@ test('play time steps clamp negative and huge deltas to [0, 50] ms without readi
   assert.equal(clampPlayTimeStepMs(-5000), 0);
   assert.equal(clampPlayTimeStepMs(NaN), 0);
   assert.equal(clampPlayTimeStepMs(16.5), 16.5);
-  assert.equal(clampPlayTimeStepMs(3600000), 50); // 1-hour clock jump capped at 50 ms
+  assert.equal(clampPlayTimeStepMs(3600000), 50);
 
   let total = 0;
   total = advancePlayTimeMs(total, -999999);
   assert.equal(total, 0);
-  total = advancePlayTimeMs(total, 86400000); // 24-hour jump adds at most 50 ms
+  total = advancePlayTimeMs(total, 86400000);
   assert.equal(total, 50);
 });

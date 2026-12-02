@@ -29,6 +29,7 @@ export function collectHudElements() {
     driveRightControls: byId('drive-right-controls'), moveStick: byId('move-stick'), moveKnob: byId('move-knob'),
     btnSprint: byId('btn-sprint'), labelSprint: byId('label-sprint'),
     btnContext: byId('btn-context'), labelContext: byId('label-context'),
+    btnUnstuck: byId('btn-unstuck'), labelUnstuck: byId('label-unstuck'),
     btnLeft: byId('btn-left'), btnRight: byId('btn-right'),
     btnGas: byId('btn-gas'), btnBrake: byId('btn-brake'),
     labelGas: byId('label-gas'), labelBrake: byId('label-brake'),
@@ -38,7 +39,7 @@ export function collectHudElements() {
     btnInstall: byId('btn-install'), iosHint: byId('ios-install-hint'),
     debugOverlay: byId('debug-overlay'), wantedHud: byId('wanted-hud'),
     wantedBar: byId('wanted-bar'), wantedStars: byId('wanted-stars'),
-    walletValue: byId('wallet-value'), lawToast: byId('law-toast'), bustedFade: byId('busted-fade'),
+    walletValue: byId('wallet-value'), lawToast: byId('law-toast'), locationToast: byId('location-toast'), bustedFade: byId('busted-fade'),
     saveWarning: byId('save-warning'),
   };
 }
@@ -55,6 +56,8 @@ export function applyHudTranslations(el, lang, isNight) {
   el.moveStick.setAttribute('aria-label', t(lang, 'moveStick'));
   el.btnSprint.setAttribute('aria-label', t(lang, 'sprint'));
   el.labelSprint.textContent = t(lang, 'sprint');
+  if (el.btnUnstuck) el.btnUnstuck.setAttribute('aria-label', t(lang, 'unstuck'));
+  if (el.labelUnstuck) el.labelUnstuck.textContent = t(lang, 'unstuck');
   el.btnLeft.setAttribute('aria-label', t(lang, 'steerLeft'));
   el.btnRight.setAttribute('aria-label', t(lang, 'steerRight'));
   el.btnGas.setAttribute('aria-label', t(lang, 'gas'));

@@ -138,6 +138,7 @@ body {
 .speed-readout[hidden],
 .delivery-hud[hidden],
 .delivery-toast[hidden],
+.location-toast[hidden],
 .look-zone[hidden] {
   display: none;
 }
@@ -306,6 +307,17 @@ body {
 .delivery-toast.is-failed {
   border-color: rgba(255, 96, 80, 0.72);
   color: #ffb8b0;
+}
+
+.location-toast {
+  padding: 5px 12px;
+  border-radius: 10px;
+  background: rgba(18, 28, 39, 0.92);
+  border: 1px solid rgba(255, 130, 108, 0.65);
+  color: #ffd0c6;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
 .save-warning {
@@ -514,6 +526,18 @@ body {
   white-space: nowrap;
 }
 
+.unstuck-btn {
+  background: rgba(26, 194, 180, 0.94);
+  border-color: rgba(235, 255, 252, 0.65);
+  color: #0e1d29;
+}
+
+.context-btn.is-inactive {
+  background: rgba(58, 72, 88, 0.85);
+  border-color: rgba(255, 240, 214, 0.25);
+  color: var(--text-muted);
+}
+
 .steer-btn {
   width: 66px;
   height: 58px;
@@ -538,7 +562,7 @@ body {
   white-space: nowrap;
 }
 
-/* Pause Menu Modal */
+/* Pause & Menu Modals */
 .pause-modal {
   position: fixed;
   inset: 0;
@@ -548,7 +572,7 @@ body {
   justify-content: center;
   padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
     max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
-  background: rgba(11, 18, 26, 0.68);
+  background: rgba(7, 12, 19, 0.80);
 }
 .pause-card {
   width: min(376px, 92vw);
@@ -650,5 +674,232 @@ body {
 .pause-modal[hidden],
 .menu-btn[hidden],
 .ios-hint[hidden],
-.debug-overlay[hidden] { display: none; }
+.debug-overlay[hidden],
+.modal-inline-feedback[hidden] { display: none; }
+
+/* Dealership & Garage Modals */
+.dealership-card,
+.garage-card {
+  width: min(812px, 96vw);
+  max-height: calc(100vh - 20px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: var(--surface-panel);
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+}
+.garage-card {
+  width: min(680px, 95vw);
+}
+.modal-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  flex-shrink: 0;
+}
+.modal-title-left {
+  text-align: left;
+  margin: 0;
+}
+.modal-header-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.modal-wallet-badge {
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--border-subtle);
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-gold);
+  white-space: nowrap;
+}
+.modal-close-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  font-size: 16px;
+}
+.modal-inline-feedback {
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: rgba(39, 217, 128, 0.16);
+  border: 1px solid rgba(39, 217, 128, 0.45);
+  color: #aaf7ce;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.modal-inline-feedback.is-error {
+  background: rgba(255, 96, 80, 0.16);
+  border-color: rgba(255, 112, 96, 0.5);
+  color: #ffc2ba;
+}
+
+.dealership-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+.dealer-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 7px;
+  padding: 10px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid var(--border-subtle);
+}
+.dealer-name {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--text-light);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dealer-price {
+  font-size: 16px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-gold);
+  line-height: 1.1;
+}
+.dealer-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.stat-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.stat-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.stat-pips {
+  display: inline-flex;
+  gap: 3px;
+}
+.stat-pip {
+  width: 11px;
+  height: 6px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.14);
+}
+.stat-pip.is-on {
+  background: var(--accent-sea);
+}
+.swatch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.swatch-btn {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 12px;
+  border: 2px solid rgba(255, 255, 255, 0.24);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.swatch-btn.is-selected {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 2px var(--accent-gold);
+}
+.dealer-buy-btn {
+  min-height: 44px;
+  padding: 6px 8px;
+  font-size: 13px;
+}
+.dealer-buy-btn:disabled {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-muted);
+  border-color: rgba(255, 240, 214, 0.14);
+  cursor: not-allowed;
+  transform: none;
+}
+
+.garage-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.garage-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border-subtle);
+}
+.garage-item.is-selected {
+  border-color: var(--accent-gold);
+  background: rgba(235, 179, 118, 0.12);
+}
+.garage-item-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.garage-color-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  border: 1.5px solid rgba(255, 255, 255, 0.45);
+  flex-shrink: 0;
+}
+.garage-item-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.garage-item-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-light);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.garage-item-color {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.garage-select-btn {
+  min-height: 44px;
+  min-width: 104px;
+  padding: 6px 10px;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.garage-select-btn:disabled {
+  background: rgba(235, 179, 118, 0.22);
+  color: var(--accent-gold);
+  border-color: rgba(235, 179, 118, 0.45);
+  cursor: default;
+}
 

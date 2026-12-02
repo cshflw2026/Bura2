@@ -1,6 +1,6 @@
-# Economy & Delivery Balance — Luka Vala
+# Economy, Vehicles & Delivery Balance — Luka Vala
 
-All monetary values in code and HUD formatting are stored as **integer cents** (`100` cents = `1,00 €`).
+All monetary values in code, saves, and HUD formatting are stored as **integer cents** (`100` cents = `1,00 €`).
 
 ## 1. Wallet & Law Enforcement Fines (`src/wanted.js`)
 
@@ -11,36 +11,32 @@ All monetary values in code and HUD formatting are stored as **integer cents** (
 | Wanted Level 2 Fine | `10000` | `100,00 €` | 2-star arrest (repeat crime / cruiser crash) |
 | Wanted Level 3 Fine | `20000` | `200,00 €` | 3-star arrest (escalated pursuit) |
 
-## 2. Delivery Run Parameters (`src/delivery.js`)
+## 2. Vehicle Catalog, Handling & Sizes (`src/vehicles.js`)
+
+All 5 drivable vehicles share the same custom arcade physics model (`stepCarPhysics` in `src/physics.js`) with distinct tuned parameters, GLB silhouettes (`<= 2,088` triangles each), 3 paint colors per model, and `massFactor` momentum transfer for bumps:
+
+| ID | GLB Model | Price (`c`) | Display (`hr`) | Top Speed | Accel / Brake (`m/s²`) | Max Steer / Grip | Box `halfW × halfL` | `massFactor` | Role & Feel |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `starter` | `sedan-sports.glb` | `0` | Owned | `96 km/h` (`26.8`) | `15.5 / 26.0` | `0.46 / 1.00` | `0.96 × 1.88` | `1.00` | Balanced baseline coastal coupe; always owned |
+| `hatchback` | `hatchback-sports.glb` | `90000` | `900,00 €` | `130 km/h` (`36.11`) | `17.2 / 28.5` | `0.50 / 1.12` | `0.90 × 1.92` | `0.82` | Nimble narrow compact; sharpest turn-in, lighter in bumps |
+| `sedan` | `sedan.glb` | `180000` | `1800,00 €` | `150 km/h` (`41.67`) | `18.8 / 27.5` | `0.45 / 1.04` | `1.11 × 1.92` | `1.08` | Composed highway cruiser; strong straight-line pull |
+| `van` | `van.glb` | `260000` | `2600,00 €` | `110 km/h` (`30.56`) | `12.8 / 21.5` | `0.39 / 0.84` | `1.20 × 2.20` | `1.55` | Heavy hauler; slower cornering, high momentum retention in bumps |
+| `sports` | `race.glb` | `450000` | `4500,00 €` | `190 km/h` (`52.78`) | `24.5 / 35.0` | `0.48 / 1.26` | `0.92 × 1.95` | `0.94` | Endgame apex roadster; fastest launch, braking, and grip |
+
+## 3. Delivery Run Parameters (`src/delivery.js`)
 
 - **Pickup Trigger**: `(-2.15, 78.0)`, radius `3.4 m`, max entry speed `< 15 km/h` (`4.17 m/s`). Walking into it on foot starts `GOTO_PICKUP` (`"Sjedi u auto"` / `"Get in the car"`).
 - **Route Distance**: Seeded deterministic Dijkstra shortest road path across the 640×420 m district grid (`300–600 m`), dispatching north (`-Z`) or south (`+Z`) from pickup (`n_0_2` / `n_0_3`) across waterfront, inland avenues, and cross streets.
-  - *District waypoint flow*: Intermediate intersection waypoints (`radius = 7.5 m`) advance smoothly at normal driving speed so the HUD arrow and 2D minimap guide turn-by-turn without forced braking at intersections; only pickup and the final curbside drop-off (`radius = 4.2 m`) require slowing below `15 km/h`.
-- **Time Limit Formula**:
-  $$\text{timeLimitSec} = 40 + 0.12 \times \text{distanceMeters}$$
-  - At `300 m`: `76.0 s`
-  - At `450 m`: `94.0 s`
-  - At `600 m`: `112.0 s`
-  - *Reasoning*: Walking from spawn/pickup into the parked car takes ~5–7 s; driving at moderate coastal speed (`50–65 km/h`, `14–18 m/s`) through 1–3 district turns takes ~26–44 s. This gives casual players comfortable completion (`~50–60%` clock left) while keeping the `> 30%` speed bonus meaningfully earned if they avoid heavy crashes or police pins.
-- **Timers**: Stepped strictly with clamped simulation delta (`0 <= dt <= 0.05 s`), completely immune to system clock jumps.
-- **Failure Conditions**: Timer reaches `0 s` OR wanted state becomes `BUSTED`. Getting `WANTED` / `SEARCHING` never cancels an active run; it only forfeits the clean bonus. Failure pays `0` cents and charges nothing.
+- **Time Limit Formula**: `timeLimitSec = 40 + 0.12 * distanceMeters` (`76 s` at `300 m`, `94 s` at `450 m`, `112 s` at `600 m`).
+- **Timers**: Stepped strictly with clamped simulation delta (`0 <= dt <= 0.05 s`), immune to device clock jumps.
 - **Cooldown**: `20.0 s` (`COOLDOWN`) after `COMPLETED` or `FAILED` before the yellow pickup pillar reactivates.
 
-## 3. Payout Formula & Diminishing Returns
+## 4. Payout Formula & Diminishing Returns
 
-1. **Base Payout**:
-   $$\text{baseCents} = 3000 + \lfloor 8 \times \text{distanceMeters} \rfloor$$
-   - `300 m` -> `5400` c (`54,00 €`)
-   - `450 m` -> `6600` c (`66,00 €`)
-   - `600 m` -> `7800` c (`78,00 €`)
-2. **Bonuses** (calculated on `baseCents`, integer `Math.floor`):
-   - **Clean Run (`+20%`)**: `+Math.floor(baseCents * 0.20)` if never `WANTED` or `SEARCHING` during the run.
-   - **Speed Bonus (`+15%`)**: `+Math.floor(baseCents * 0.15)` if `timeLeftSec / timeLimitSec > 0.30`.
-   - `grossCents = baseCents + cleanBonusCents + speedBonusCents`.
-3. **Diminishing Returns** (within `600 s` / `10 min` of accumulated simulation play time):
-   $$\text{multiplierPct} = \max(50, 100 - 10 \times \text{recentCompletionsIn600s})$$
-   - 1st run (`100%`), 2nd (`90%`), 3rd (`80%`), 4th (`70%`), 5th (`60%`), 6th+ (`50%` floor).
-   - `totalCents = Math.floor((grossCents * multiplierPct) / 100)`.
+1. **Base Payout**: `baseCents = 3000 + floor(8 * distanceMeters)` (`5400` c at `300 m`, `6600` c at `450 m`, `7800` c at `600 m`).
+2. **Bonuses**: Clean Run `+20%` (never `WANTED`/`SEARCHING`) + Speed Bonus `+15%` (`> 30%` time left).
+3. **Diminishing Returns** (`600 s` simulation window):
+   `multiplierPct = max(50, 100 - 10 * recentCompletionsIn600s)` (`100% -> 90% -> 80% -> 70% -> 60% -> 50%` floor).
 
 ### Representative Payout Table (450 m Average Route, Base = 6600 c)
 
@@ -53,10 +49,17 @@ All monetary values in code and HUD formatting are stored as **integer cents** (
 | `4` (5th run) | `60%` | `3960` (`39,60 €`) | `4752` (`47,52 €`) | `5346` (`53,46 €`) |
 | `5+` (6th+ floor) | `50%` | `3300` (`33,00 €`) | `3960` (`39,60 €`) | `4455` (`44,55 €`) |
 
-## 4. Runs Needed to Cover Police Fines
+## 5. Dealership Progression & Fine Sink Analysis
 
-- **Level-1 Fine (`5000` cents / `50,00 €`)**:
-  - **1 run** in almost all conditions: even the minimum `300 m` base payout with zero bonuses (`5400` c) already exceeds `5000` c (`+400` c surplus). Even at the `50%` diminishing floor, `2` short runs (`>= 5400` c) cover it.
-- **Level-3 Fine (`20000` cents / `200,00 €`)**:
-  - **Clean + Speed runs** (`450 m` avg, within 10 min): `8910 + 8019 + 7128 = 24057` c -> **3 runs**. (Even on minimum `300 m` clean+speed runs: `7290 + 6561 + 5832 = 19683` c, **3–4 runs** depending on rolled distance.)
-  - **No-bonus runs** (`450 m` avg, getting chased/slow within 10 min): `6600 + 5940 + 5280 + 4620 = 22440` c -> **4 runs** (up to **5 runs** if rolling consecutive minimum `300 m` distances).
+Typical clean deliveries pay ~`5000–8000` cents per run (`6600–8910` c full rate, tapering toward `4455` c at the `50%` continuous-grind floor).
+
+| Vehicle | Price (`c`) | Deficit from Start (`50000` c) | Runs Needed from Start (Clean+Speed, Sprint / Paced) | Runs Needed from `0` c (Clean+Speed, Sprint / Paced) |
+| --- | ---: | ---: | --- | --- |
+| `hatchback` | `90000` | `40000` | **6** sprint (`40095` c) / **5–6** paced | **17–18** sprint / **11–13** paced |
+| `sedan` | `180000` | `130000` | **26–27** sprint / **15–20** paced | **38** sprint / **21–28** paced |
+| `van` | `260000` | `210000` | **45** sprint / **24–33** paced | **56** sprint / **30–40** paced |
+| `sports` | `450000` | `400000` | **87** sprint / **45–60** paced | **98** sprint / **51–68** paced |
+
+- **Police Fine Sink Check (`5000` / `10000` / `20000` c)**:
+  - Level 1 (`5000` c = 1 run) nudges careless drivers (~12.5% of the Hatchback deficit) without stalling unlocks.
+  - Level 2 (`10000` c = ~1.5–2 runs) and Level 3 (`20000` c = ~3–4 runs) wipe out roughly 2–4 clean deliveries of savings—punishing reckless high-speed crashes near cruisers as a genuine economic sink while never locking progression (`walletCents` clamps at `0` and the starter car always remains free and owned in the garage).

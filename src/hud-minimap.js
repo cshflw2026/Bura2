@@ -7,6 +7,7 @@
 
 import { DEFAULT_ROAD_GRAPH } from './road-graph.js';
 import { DELIVERY_STATES, getActiveDeliveryTarget } from './delivery.js';
+import { WORLD_LOCATIONS } from './locations.js';
 import { t } from './i18n.js';
 
 const MAP_MIN_X = -65;
@@ -104,7 +105,7 @@ export function createMinimapController(canvasEl, graph = DEFAULT_ROAD_GRAPH) {
       canvasEl.setAttribute('aria-label', t(lang, 'minimapLabel'));
     },
 
-    sync(player, car, camState, delivery, police) {
+    sync(player, car, camState, delivery, police, locationAvail = null) {
       if (!ctx || !camState) return;
       const inCar = Boolean(player && (player.mode === 'DRIVING' || player.mode === 'ENTERING'));
       const px = inCar && car ? car.x : (player ? player.x : 0);
@@ -151,7 +152,33 @@ export function createMinimapController(canvasEl, graph = DEFAULT_ROAD_GRAPH) {
         }
       }
 
-      // 3. Police cruiser blips (small red/blue dots during active chase)
+      // 3. Dealership (A) & Garage (G) icons (clamped at rim when off-radar)
+      const dimmed = Boolean(locationAvail && !locationAvail.available);
+      ctx.save();
+      ctx.globalAlpha = dimmed ? 0.45 : 1.0;
+      ctx.font = 'bold 11px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (let i = 0; i < WORLD_LOCATIONS.length; i++) {
+        const loc = WORLD_LOCATIONS[i];
+        project(loc.x, loc.z, px, pz, fx, fz);
+        const pad = 13;
+        const cx = Math.max(pad, Math.min(size - pad, _pt.x));
+        const cy = Math.max(pad, Math.min(size - pad, _pt.y));
+        ctx.fillStyle = '#0f1720';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = loc.mapColor;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#0b141e';
+        ctx.fillText(loc.letter, cx, cy + 0.5);
+      }
+      ctx.restore();
+
+      // 4. Police cruiser blips (small red/blue dots during active chase)
       if (police && police.cruisers) {
         for (let i = 0; i < police.cruisers.length; i++) {
           const u = police.cruisers[i];

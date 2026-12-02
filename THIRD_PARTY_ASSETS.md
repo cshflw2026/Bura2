@@ -16,7 +16,7 @@ All game engine code uses a locally vendored copy of **Three.js** (`vendor/three
 - **Author**: Kenney (Kenney.nl)
 - **Source URL**: https://kenney.nl/assets/car-kit
 - **License**: CC0 1.0 Universal (`assets/kenney/car-kit/License.txt`)
-- **Files**: `assets/kenney/car-kit/sedan-sports.glb`, `assets/kenney/car-kit/Textures/colormap.png`
+- **Files**: `assets/kenney/car-kit/sedan-sports.glb`, `assets/kenney/car-kit/hatchback-sports.glb`, `assets/kenney/car-kit/sedan.glb`, `assets/kenney/car-kit/van.glb`, `assets/kenney/car-kit/race.glb`, `assets/kenney/car-kit/Textures/colormap.png`
 
 ### City Kit (Commercial)
 - **Author**: Kenney (Kenney.nl)

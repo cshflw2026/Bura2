@@ -28,12 +28,20 @@ test('seeded traffic produces identical spawn sequences for the same seed', () =
 
   assert.equal(tA.pool.length, TRAFFIC_CONFIG.poolSize);
   assert.equal(tB.pool.length, TRAFFIC_CONFIG.poolSize);
+  const seenTypes = new Set();
   for (let i = 0; i < TRAFFIC_CONFIG.poolSize; i++) {
     assert.equal(tA.pool[i].active, tB.pool[i].active);
     assert.equal(tA.pool[i].lane, tB.pool[i].lane);
     assert.equal(tA.pool[i].variant, tB.pool[i].variant);
+    assert.equal(tA.pool[i].vehicleId, tB.pool[i].vehicleId);
+    assert.equal(tA.pool[i].colorId, tB.pool[i].colorId);
     assert.equal(tA.pool[i].z, tB.pool[i].z);
+    if (tA.pool[i].active) {
+      assert.ok(['hatchback', 'sedan', 'van'].includes(tA.pool[i].vehicleId));
+      seenTypes.add(tA.pool[i].vehicleId);
+    }
   }
+  assert.ok(seenTypes.size >= 2, 'Expected multiple cheaper vehicle types in seeded traffic');
 });
 
 test('10,000 simulated steps keep constant pool size, zero NaNs, and zero car overlaps', () => {

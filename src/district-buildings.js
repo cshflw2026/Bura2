@@ -156,16 +156,17 @@ function addBuildingPlinthStrip(geo) {
   geo.computeBoundingBox();
   const bb = geo.boundingBox;
   if (!bb) return geo;
-  const w = (bb.max.x - bb.min.x) + 0.044;
-  const d = (bb.max.z - bb.min.z) + 0.044;
-  const h = 0.036;
+  const w = (bb.max.x - bb.min.x) + 0.056;
+  const d = (bb.max.z - bb.min.z) + 0.056;
+  const h = 0.044;
   const rawPlinth = new THREE.BoxGeometry(w, h, d);
   rawPlinth.translate((bb.min.x + bb.max.x) * 0.5, h * 0.5, (bb.min.z + bb.max.z) * 0.5);
   const plinth = rawPlinth.index ? rawPlinth.toNonIndexed() : rawPlinth;
   if (plinth !== rawPlinth) rawPlinth.dispose();
   const pUv = plinth.attributes.uv;
   if (pUv) {
-    for (let i = 0; i < pUv.count; i++) pUv.setXY(i, 0.094, 0.725);
+    // Pale limestone swatch (255,255,255 -> warm ivory ~88% L vs dark facade ~47% L)
+    for (let i = 0; i < pUv.count; i++) pUv.setXY(i, 0.40625, 0.53125);
   }
   for (const attr of Object.keys(plinth.attributes)) {
     if (!geo.attributes[attr]) plinth.deleteAttribute(attr);

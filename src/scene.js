@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createAdriaticWater } from './water.js';
-import { buildCarRig } from './car-rig.js';
+import { buildCarRig, createCarPaintBank } from './car-rig.js';
 import { buildHarborEnvironment } from './harbor.js';
 import { buildPlayerRig } from './player-rig.js';
 import { buildAgentPools } from './agent-pools.js';
@@ -10,7 +10,8 @@ import { buildPolicePools } from './police-pools.js';
 import { TRAFFIC_CONFIG } from './traffic.js';
 import { PED_CONFIG } from './pedestrians.js';
 import { POLICE_CONFIG } from './police.js';
-import { buildDeliveryMarkers } from './delivery-markers.js';
+import { buildDeliveryMarkers, buildLocationMarkers } from './delivery-markers.js';
+import { WORLD_LOCATIONS } from './locations.js';
 
 const _sunOffset = new THREE.Vector3();
 
@@ -189,12 +190,17 @@ export async function createHarborScene(canvas) {
     new Promise((resolve, reject) => texLoader.load(relPath, resolve, undefined, reject));
 
   const [
-    carGltf, bSubA, bSubB, bSubC, bSubD, bComA, bComD, bComF,
+    carStarter, carHatch, carSedan, carVan, carSports,
+    bSubA, bSubB, bSubC, bSubD, bComA, bComD, bComF,
     palmDetShort, palmDetTall, palmSimple, pineTallA, pineTallB,
     lampGltf, planterGltf, rockAGltf,
     charGltf, idleGltf, walkGltf, runGltf, skinTex,
   ] = await Promise.all([
     loadGlb('./assets/kenney/car-kit/sedan-sports.glb'),
+    loadGlb('./assets/kenney/car-kit/hatchback-sports.glb'),
+    loadGlb('./assets/kenney/car-kit/sedan.glb'),
+    loadGlb('./assets/kenney/car-kit/van.glb'),
+    loadGlb('./assets/kenney/car-kit/race.glb'),
     loadGlb('./assets/kenney/city-kit-suburban/building-type-a.glb'),
     loadGlb('./assets/kenney/city-kit-suburban/building-type-b.glb'),
     loadGlb('./assets/kenney/city-kit-suburban/building-type-c.glb'),
@@ -217,9 +223,13 @@ export async function createHarborScene(canvas) {
     loadTex('./assets/kenney/animated-characters-protagonists/Skins/skater-masculine.png'),
   ]);
 
+  const carGltfs = { starter: carStarter, hatchback: carHatch, sedan: carSedan, van: carVan, sports: carSports };
+  const paintBank = createCarPaintBank(carGltfs);
+
   const agentPools = buildAgentPools({
     scene,
-    carGltf,
+    carGltfs,
+    paintBank,
     charGltf,
     idleGltf,
     walkGltf,
@@ -231,7 +241,7 @@ export async function createHarborScene(canvas) {
 
   const policePools = buildPolicePools({
     scene,
-    carGltf,
+    carGltf: carStarter,
     charGltf,
     idleGltf,
     walkGltf,
@@ -241,12 +251,13 @@ export async function createHarborScene(canvas) {
     officerCount: POLICE_CONFIG.officerPoolSize,
   });
 
-  const carRig = buildCarRig(carGltf, GOLDEN_PRESET.headlightEmissive);
+  const carRig = buildCarRig(carGltfs, paintBank, GOLDEN_PRESET.headlightEmissive);
   scene.add(carRig.carRoot);
 
   const playerRig = buildPlayerRig({ charGltf, idleGltf, walkGltf, runGltf, skinTex });
   scene.add(playerRig.playerRoot);
   const deliveryMarkers = buildDeliveryMarkers(scene);
+  const locationMarkers = buildLocationMarkers(scene, WORLD_LOCATIONS);
 
   const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const harbor = await buildHarborEnvironment(
@@ -354,7 +365,7 @@ export async function createHarborScene(canvas) {
       applyPixelRatio();
       renderer.setSize(window.innerWidth, window.innerHeight, false);
     },
-    syncFrame(car, player, traffic, pedestrians, police, camState, elapsed, dt, delivery = null) {
+    syncFrame(car, player, traffic, pedestrians, police, camState, elapsed, dt, delivery = null, locationAvail = null) {
       carRig.sync(car, isNight);
       if (player) {
         playerRig.sync(player, dt || 0);
@@ -362,6 +373,7 @@ export async function createHarborScene(canvas) {
       agentPools.sync(traffic, pedestrians, isNight, dt || 0);
       policePools.sync(police, isNight, dt || 0);
       deliveryMarkers.sync(delivery, elapsed);
+      locationMarkers.sync(locationAvail, elapsed);
       camera.position.set(camState.posX, camState.posY, camState.posZ);
       camera.lookAt(camState.lookX, camState.lookY, camState.lookZ);
 

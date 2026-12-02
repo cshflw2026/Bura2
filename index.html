@@ -94,6 +94,7 @@
           </div>
           <div id="law-toast" class="law-toast" role="status" aria-live="polite" hidden></div>
           <div id="delivery-toast" class="delivery-toast" role="status" aria-live="polite" hidden></div>
+          <div id="location-toast" class="location-toast" role="status" aria-live="polite" hidden></div>
           <div id="save-warning" class="save-warning" role="status" aria-live="polite" hidden></div>
         </div>
 
@@ -128,6 +129,14 @@
         </div>
 
         <div class="right-hud-stack">
+          <button id="btn-unstuck" class="hud-btn context-btn unstuck-btn" type="button" aria-label="Vrati na cestu" hidden>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+              <polyline points="3 3 3 8 8 8" />
+            </svg>
+            <span id="label-unstuck" class="context-label">Vrati na cestu</span>
+          </button>
+
           <button id="btn-context" class="hud-btn context-btn" type="button" aria-label="Uđi" hidden>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M5 12h14" />
@@ -197,6 +206,33 @@
           <p id="settings-feedback" class="settings-feedback" role="status" aria-live="polite" hidden></p>
           <button id="btn-settings-back" class="menu-btn primary" type="button">Natrag</button>
         </div>
+      </div>
+    </div>
+
+    <!-- Dealership Modal (fits 844x390 with zero scrolling) -->
+    <div id="dealership-modal" class="pause-modal" role="dialog" aria-modal="true" hidden>
+      <div class="dealership-card">
+        <div class="modal-header-row">
+          <h2 id="dealership-title" class="pause-title modal-title-left">Autosalon</h2>
+          <span id="dealership-feedback" class="modal-inline-feedback" role="status" aria-live="polite" hidden></span>
+          <div class="modal-header-right">
+            <span id="dealership-wallet" class="modal-wallet-badge">500,00 €</span>
+            <button id="btn-dealership-close" class="menu-btn modal-close-btn" type="button" aria-label="Zatvori">✕</button>
+          </div>
+        </div>
+        <div id="dealership-grid" class="dealership-grid"></div>
+      </div>
+    </div>
+
+    <!-- Garage Modal -->
+    <div id="garage-modal" class="pause-modal" role="dialog" aria-modal="true" hidden>
+      <div class="garage-card">
+        <div class="modal-header-row">
+          <h2 id="garage-title" class="pause-title modal-title-left">Garaža</h2>
+          <span id="garage-feedback" class="modal-inline-feedback" role="status" aria-live="polite" hidden></span>
+          <button id="btn-garage-close" class="menu-btn modal-close-btn" type="button" aria-label="Zatvori">✕</button>
+        </div>
+        <div id="garage-list" class="garage-grid"></div>
       </div>
     </div>
 

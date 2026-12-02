@@ -21,7 +21,13 @@ const PACKS = [
     title: 'Car Kit',
     author: 'Kenney (Kenney.nl)',
     pageUrl: 'https://kenney.nl/assets/car-kit',
-    keepGlbs: ['sedan-sports.glb'],
+    keepGlbs: [
+      'sedan-sports.glb',
+      'hatchback-sports.glb',
+      'sedan.glb',
+      'van.glb',
+      'race.glb',
+    ],
   },
   {
     slug: 'city-kit-commercial',

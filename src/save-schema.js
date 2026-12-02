@@ -1,5 +1,5 @@
 /**
- * Pure versioned save schema, v1->v2 migration, strict import validation,
+ * Pure versioned save schema (v3), v1/v2->v3 migration, strict import validation,
  * and clamped simulation-time accumulation (max 50 ms per step, zero device clock reads).
  * Zero DOM, zero WebGL, zero per-frame allocations.
  */
@@ -7,9 +7,15 @@
 import { SAVE_SEED } from './rng.js';
 import { WANTED_CONFIG } from './wanted.js';
 import { DELIVERY_CONFIG } from './delivery.js';
+import {
+  getDefaultSelectedVehicle,
+  isValidVehicleId,
+  isValidVehicleColor,
+} from './vehicles.js';
+import { normalizeOwnedVehicles } from './garage.js';
 
-export const PREVIOUS_SAVE_VERSION = 1;
-export const SAVE_SCHEMA_VERSION = 2;
+export const PREVIOUS_SAVE_VERSION = 2;
+export const SAVE_SCHEMA_VERSION = 3;
 export const MAX_TIME_STEP_MS = 50;
 
 export const VALID_LANGS = Object.freeze(['hr', 'en']);
@@ -28,6 +34,7 @@ export function advancePlayTimeMs(currentMs, rawDtMs) {
 export function createDefaultSaveData(overrides = {}) {
   const lang = VALID_LANGS.includes(overrides.lang) ? overrides.lang : 'hr';
   const quality = VALID_QUALITIES.includes(overrides.quality) ? overrides.quality : 'auto';
+  const starter = getDefaultSelectedVehicle();
   return {
     version: SAVE_SCHEMA_VERSION,
     seed: Number.isInteger(overrides.seed) && overrides.seed > 0 ? overrides.seed : SAVE_SEED,
@@ -44,7 +51,8 @@ export function createDefaultSaveData(overrides = {}) {
       sound: false,
       haptics: true,
     },
-    ownedVehicles: [],
+    ownedVehicles: [{ ...starter }],
+    selectedVehicle: { ...starter },
   };
 }
 
@@ -62,7 +70,7 @@ function validateRecentAges(arr) {
     }
     out.push(Number(val.toFixed(3)));
   }
-  out.sort((a, b) => b - a); // oldest first so simTime - age is ascending
+  out.sort((a, b) => b - a);
   return out;
 }
 
@@ -70,13 +78,38 @@ function fail(code, detail = '') {
   return { ok: false, errorCode: code, detail, data: null };
 }
 
+function validateOwnedVehicleListStrict(rawList, allowEmptyMigration = false) {
+  if (!Array.isArray(rawList)) return { ok: false, errorCode: 'invalid_type', detail: 'ownedVehicles must be an array' };
+  const starter = getDefaultSelectedVehicle();
+  if (rawList.length === 0) {
+    if (allowEmptyMigration) return { ok: true, list: [{ ...starter }] };
+    return { ok: false, errorCode: 'invalid_vehicle', detail: 'ownedVehicles cannot be empty in v3' };
+  }
+  const seen = new Set();
+  const out = [];
+  for (let i = 0; i < rawList.length; i++) {
+    const entry = rawList[i];
+    if (!isPlainObject(entry) || !isValidVehicleId(entry.vehicleId) || !isValidVehicleColor(entry.vehicleId, entry.colorId)) {
+      return { ok: false, errorCode: 'invalid_vehicle', detail: 'Unknown vehicleId or colorId in ownedVehicles' };
+    }
+    const key = `${entry.vehicleId}:${entry.colorId}`;
+    if (seen.has(key)) {
+      return { ok: false, errorCode: 'invalid_vehicle', detail: `Duplicate owned vehicle: ${key}` };
+    }
+    seen.add(key);
+    out.push({ vehicleId: entry.vehicleId, colorId: entry.colorId });
+  }
+  if (!seen.has(`${starter.vehicleId}:${starter.colorId}`)) {
+    out.unshift({ ...starter });
+  }
+  return { ok: true, list: out };
+}
+
 export function migrateSaveData(raw) {
   if (!isPlainObject(raw)) {
     return fail('invalid_structure', 'Root save payload must be an object');
   }
-  if (!('version' in raw)) {
-    return fail('missing_field', 'Missing version');
-  }
+  if (!('version' in raw)) return fail('missing_field', 'Missing version');
   if (!Number.isInteger(raw.version) || raw.version < 1) {
     return fail('invalid_version', `Invalid schema version: ${raw.version}`);
   }
@@ -86,17 +119,16 @@ export function migrateSaveData(raw) {
 
   const requiredCommon = ['seed', 'walletCents', 'playTimeMs', 'delivery', 'settings'];
   for (let i = 0; i < requiredCommon.length; i++) {
-    if (!(requiredCommon[i] in raw)) {
-      return fail('missing_field', `Missing field: ${requiredCommon[i]}`);
-    }
+    if (!(requiredCommon[i] in raw)) return fail('missing_field', `Missing field: ${requiredCommon[i]}`);
   }
   if (raw.version >= 2 && !('ownedVehicles' in raw)) {
     return fail('missing_field', 'Missing field: ownedVehicles');
   }
-
-  if (!Number.isInteger(raw.seed) || raw.seed <= 0) {
-    return fail('invalid_type', 'seed must be a positive integer');
+  if (raw.version >= 3 && !('selectedVehicle' in raw)) {
+    return fail('missing_field', 'Missing field: selectedVehicle');
   }
+
+  if (!Number.isInteger(raw.seed) || raw.seed <= 0) return fail('invalid_type', 'seed must be a positive integer');
   if (typeof raw.walletCents !== 'number' || !Number.isInteger(raw.walletCents) || raw.walletCents < 0) {
     return fail('invalid_money', 'walletCents must be a non-negative integer');
   }
@@ -104,9 +136,7 @@ export function migrateSaveData(raw) {
     return fail('invalid_time', 'playTimeMs must be a non-negative finite number');
   }
 
-  if (!isPlainObject(raw.delivery)) {
-    return fail('invalid_type', 'delivery must be an object');
-  }
+  if (!isPlainObject(raw.delivery)) return fail('invalid_type', 'delivery must be an object');
   if (!Number.isInteger(raw.delivery.runsCompleted) || raw.delivery.runsCompleted < 0) {
     return fail('invalid_counters', 'delivery.runsCompleted must be a non-negative integer');
   }
@@ -126,44 +156,44 @@ export function migrateSaveData(raw) {
         const age = off <= 0 ? -off : off;
         if (age <= DELIVERY_CONFIG.diminishingWindowSec) converted.push(age);
       }
-      if (converted.length === raw.delivery.completedOffsetsSec.length) {
-        recentAges = validateRecentAges(converted);
-      }
+      if (converted.length === raw.delivery.completedOffsetsSec.length) recentAges = validateRecentAges(converted);
     } else {
       recentAges = [];
     }
   } else {
-    if (!('recentAgesSec' in raw.delivery)) {
-      return fail('missing_field', 'Missing field: delivery.recentAgesSec');
-    }
+    if (!('recentAgesSec' in raw.delivery)) return fail('missing_field', 'Missing field: delivery.recentAgesSec');
     recentAges = validateRecentAges(raw.delivery.recentAgesSec);
   }
-  if (!recentAges) {
-    return fail('invalid_type', 'delivery diminishing-return timestamps invalid');
-  }
+  if (!recentAges) return fail('invalid_type', 'delivery diminishing-return timestamps invalid');
 
-  if (!isPlainObject(raw.settings)) {
-    return fail('invalid_type', 'settings must be an object');
-  }
+  if (!isPlainObject(raw.settings)) return fail('invalid_type', 'settings must be an object');
   const st = raw.settings;
-  if (!VALID_LANGS.includes(st.lang)) {
-    return fail('invalid_type', 'settings.lang must be hr or en');
-  }
-  if (!VALID_QUALITIES.includes(st.quality)) {
-    return fail('invalid_type', 'settings.quality must be auto, high, or low');
-  }
+  if (!VALID_LANGS.includes(st.lang)) return fail('invalid_type', 'settings.lang must be hr or en');
+  if (!VALID_QUALITIES.includes(st.quality)) return fail('invalid_type', 'settings.quality must be auto, high, or low');
   if (typeof st.sound !== 'boolean' || typeof st.haptics !== 'boolean') {
     return fail('invalid_type', 'settings.sound and settings.haptics must be booleans');
   }
 
-  const ownedVehiclesRaw = raw.version === 1 ? [] : raw.ownedVehicles;
-  if (!Array.isArray(ownedVehiclesRaw)) {
-    return fail('invalid_type', 'ownedVehicles must be an array');
+  const starter = getDefaultSelectedVehicle();
+  let ownedVehicles = [{ ...starter }];
+  let selectedVehicle = { ...starter };
+
+  if (raw.version >= 2) {
+    const ownedRes = validateOwnedVehicleListStrict(raw.ownedVehicles, raw.version === 2);
+    if (!ownedRes.ok) return fail(ownedRes.errorCode, ownedRes.detail);
+    ownedVehicles = ownedRes.list;
   }
-  for (let i = 0; i < ownedVehiclesRaw.length; i++) {
-    if (typeof ownedVehiclesRaw[i] !== 'string') {
-      return fail('invalid_type', 'ownedVehicles entries must be strings');
+
+  if (raw.version >= 3) {
+    const sel = raw.selectedVehicle;
+    if (!isPlainObject(sel) || !isValidVehicleId(sel.vehicleId) || !isValidVehicleColor(sel.vehicleId, sel.colorId)) {
+      return fail('invalid_vehicle', 'selectedVehicle has unknown vehicleId or colorId');
     }
+    const isOwned = ownedVehicles.some((v) => v.vehicleId === sel.vehicleId && v.colorId === sel.colorId);
+    if (!isOwned) {
+      return fail('invalid_vehicle', 'selectedVehicle is not in ownedVehicles');
+    }
+    selectedVehicle = { vehicleId: sel.vehicleId, colorId: sel.colorId };
   }
 
   return {
@@ -187,7 +217,8 @@ export function migrateSaveData(raw) {
         sound: st.sound,
         haptics: st.haptics,
       },
-      ownedVehicles: ownedVehiclesRaw.slice(),
+      ownedVehicles,
+      selectedVehicle,
     },
   };
 }
@@ -205,7 +236,15 @@ export function validateAndParseSave(input) {
   return migrateSaveData(parsed);
 }
 
-export function extractSaveSnapshot({ seed = SAVE_SEED, playTimeMs = 0, wanted, delivery, settings }) {
+export function extractSaveSnapshot({
+  seed = SAVE_SEED,
+  playTimeMs = 0,
+  wanted,
+  delivery,
+  settings,
+  ownedVehicles = null,
+  selectedVehicle = null,
+}) {
   const base = createDefaultSaveData(settings);
   base.seed = Number.isInteger(seed) && seed > 0 ? seed : SAVE_SEED;
   base.playTimeMs = Math.max(0, Math.round(Number.isFinite(playTimeMs) ? playTimeMs : 0));
@@ -233,10 +272,19 @@ export function extractSaveSnapshot({ seed = SAVE_SEED, playTimeMs = 0, wanted, 
     base.settings.sound = Boolean(settings.sound);
     base.settings.haptics = settings.haptics !== false;
   }
+  base.ownedVehicles = normalizeOwnedVehicles(ownedVehicles);
+  if (
+    selectedVehicle &&
+    isValidVehicleId(selectedVehicle.vehicleId) &&
+    isValidVehicleColor(selectedVehicle.vehicleId, selectedVehicle.colorId) &&
+    base.ownedVehicles.some((v) => v.vehicleId === selectedVehicle.vehicleId && v.colorId === selectedVehicle.colorId)
+  ) {
+    base.selectedVehicle = { vehicleId: selectedVehicle.vehicleId, colorId: selectedVehicle.colorId };
+  }
   return base;
 }
 
-export function applySaveToGameState(saveData, { wanted, delivery }) {
+export function applySaveToGameState(saveData, { wanted, delivery, garage = null }) {
   if (wanted) {
     wanted.walletCents = Math.max(0, Math.round(saveData.walletCents));
   }
@@ -254,5 +302,10 @@ export function applySaveToGameState(saveData, { wanted, delivery }) {
     }
     restoredTimes.sort((a, b) => a - b);
     delivery.completedSimTimes = restoredTimes;
+  }
+  if (garage) {
+    garage.ownedVehicles = normalizeOwnedVehicles(saveData.ownedVehicles);
+    const sel = saveData.selectedVehicle || getDefaultSelectedVehicle();
+    garage.selectedVehicle = { vehicleId: sel.vehicleId, colorId: sel.colorId };
   }
 }

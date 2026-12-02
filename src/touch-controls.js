@@ -238,7 +238,7 @@ export function createInputController(elements, onContextAction, onPauseToggle) 
     return frameInput;
   }
 
-  function syncModeUI(mode, contextActionLabel) {
+  function syncModeUI(mode, contextActionLabel, contextInactive = false) {
     const isOnFoot = mode === PLAYER_MODES.ON_FOOT;
     const isDriving = mode === PLAYER_MODES.DRIVING;
 
@@ -251,10 +251,14 @@ export function createInputController(elements, onContextAction, onPauseToggle) 
 
     if (contextActionLabel) {
       elements.btnContext.hidden = false;
+      elements.btnContext.classList.toggle('is-inactive', Boolean(contextInactive));
+      elements.btnContext.setAttribute('aria-disabled', contextInactive ? 'true' : 'false');
       elements.labelContext.textContent = contextActionLabel;
       elements.btnContext.setAttribute('aria-label', contextActionLabel);
     } else {
       elements.btnContext.hidden = true;
+      elements.btnContext.classList.remove('is-inactive');
+      elements.btnContext.removeAttribute('aria-disabled');
     }
   }
 
