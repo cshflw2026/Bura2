@@ -9,6 +9,7 @@ export const CAMERA_CONFIG = {
   near: 0.25,
   far: 420,
   followDist: 6.0,
+  minDist: 4.0,
   followHeight: 2.2,
   lookAheadDist: 3.5,
   lookHeight: 1.1,
@@ -28,7 +29,7 @@ export function createCameraState(car) {
     lookX: car.x + sinH * CAMERA_CONFIG.lookAheadDist,
     lookY: car.y + CAMERA_CONFIG.lookHeight,
     lookZ: car.z + cosH * CAMERA_CONFIG.lookAheadDist,
-    vehiclePullT: 1.0,
+    vehicleLift: 0.0,
   };
 }
 
@@ -46,11 +47,7 @@ export function intersectSegmentAABB(ox, oy, oz, dx, dy, dz, box) {
     const invD = 1.0 / dx;
     let t1 = (box.minX - ox) * invD;
     let t2 = (box.maxX - ox) * invD;
-    if (t1 > t2) {
-      const tmp = t1;
-      t1 = t2;
-      t2 = tmp;
-    }
+    if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
     if (t1 > tMin) tMin = t1;
     if (t2 < tMax) tMax = t2;
     if (tMin > tMax) return 1.0;
@@ -62,11 +59,7 @@ export function intersectSegmentAABB(ox, oy, oz, dx, dy, dz, box) {
     const invD = 1.0 / dy;
     let t1 = (box.minY - oy) * invD;
     let t2 = (box.maxY - oy) * invD;
-    if (t1 > t2) {
-      const tmp = t1;
-      t1 = t2;
-      t2 = tmp;
-    }
+    if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
     if (t1 > tMin) tMin = t1;
     if (t2 < tMax) tMax = t2;
     if (tMin > tMax) return 1.0;
@@ -78,17 +71,31 @@ export function intersectSegmentAABB(ox, oy, oz, dx, dy, dz, box) {
     const invD = 1.0 / dz;
     let t1 = (box.minZ - oz) * invD;
     let t2 = (box.maxZ - oz) * invD;
-    if (t1 > t2) {
-      const tmp = t1;
-      t1 = t2;
-      t2 = tmp;
-    }
+    if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
     if (t1 > tMin) tMin = t1;
     if (t2 < tMax) tMax = t2;
     if (tMin > tMax) return 1.0;
   }
 
   return tMin >= 0.0 && tMin <= 1.0 ? tMin : 1.0;
+}
+
+function intersectSegmentCylinderXZ(ox, oy, oz, dx, dy, dz, cx, cz, radius, maxY = 5.5) {
+  const a = dx * dx + dz * dz;
+  if (a < 1e-6) return 1.0;
+  const fx = ox - cx;
+  const fz = oz - cz;
+  const b = 2 * (fx * dx + fz * dz);
+  const c = fx * fx + fz * fz - radius * radius;
+  const disc = b * b - 4 * a * c;
+  if (disc < 0) return 1.0;
+  const sqrtD = Math.sqrt(disc);
+  const t1 = (-b - sqrtD) / (2 * a);
+  const t2 = (-b + sqrtD) / (2 * a);
+  const tHit = t1 >= 0.001 && t1 <= 1.0 ? t1 : (t2 >= 0.001 && t2 <= 1.0 ? t2 : 1.0);
+  if (tHit >= 1.0) return 1.0;
+  const hitY = oy + dy * tHit;
+  return hitY >= -0.2 && hitY <= maxY ? tHit : 1.0;
 }
 
 export const ON_FOOT_CAM_CONFIG = {
@@ -104,16 +111,21 @@ export const ON_FOOT_CAM_CONFIG = {
   minHeight: 0.85,
 };
 
-const _camScratch = {
-  posX: 0,
-  posY: 0,
-  posZ: 0,
-  lookX: 0,
-  lookY: 0,
-  lookZ: 0,
-};
-
+const _camScratch = { posX: 0, posY: 0, posZ: 0, lookX: 0, lookY: 0, lookZ: 0 };
 const _obbScratch = { minX: 0, maxX: 0, minY: -0.2, maxY: 1.85, minZ: 0, maxZ: 0 };
+
+export function isPointInsideCarBox(x, y, z, car, halfW = 1.08, maxY = 1.72, halfL = 2.15) {
+  if (!car) return false;
+  const ly = y - (car.y || 0);
+  if (ly < -0.2 || ly > maxY) return false;
+  const wx = x - car.x;
+  const wz = z - car.z;
+  const cosH = Math.cos(car.heading);
+  const sinH = Math.sin(car.heading);
+  const lx = cosH * wx - sinH * wz;
+  const lz = sinH * wx + cosH * wz;
+  return Math.abs(lx) <= halfW && Math.abs(lz) <= halfL;
+}
 
 function intersectSegmentCarOBB(ox, oy, oz, dx, dy, dz, car, halfW, maxY, halfL) {
   const wx = ox - car.x;
@@ -137,25 +149,22 @@ function intersectSegmentCarOBB(ox, oy, oz, dx, dy, dz, car, halfW, maxY, halfL)
   return tHit > 0.001 ? tHit : 1.0;
 }
 
-function checkVehiclesAlongRay(ox, oy, oz, ex, ey, ez, playerCar, traffic, police, halfW, maxY, halfL, clearance) {
+function isAnyVehicleBlockingRay(ox, oy, oz, ex, ey, ez, parkedCar, traffic, police) {
   const rayDx = ex - ox;
   const rayDy = ey - oy;
   const rayDz = ez - oz;
-  const rayLen = Math.sqrt(rayDx * rayDx + rayDy * rayDy + rayDz * rayDz);
-  if (rayLen < 0.05) return 1.0;
+  const rayLen = Math.hypot(rayDx, rayDy, rayDz);
+  if (rayLen < 0.05) return false;
 
-  let bestT = 1.0;
-  if (playerCar) {
-    const hitT = intersectSegmentCarOBB(ox, oy, oz, rayDx, rayDy, rayDz, playerCar, halfW, maxY, halfL);
-    if (hitT < bestT) bestT = hitT;
+  if (parkedCar && intersectSegmentCarOBB(ox, oy, oz, rayDx, rayDy, rayDz, parkedCar, 1.15, 1.85, 2.25) < 1.0) {
+    return true;
   }
   if (traffic && traffic.pool) {
     for (let i = 0; i < traffic.pool.length; i++) {
       const c = traffic.pool[i];
       if (!c.active) continue;
       if (Math.abs(c.x - ox) > 10 && Math.abs(c.z - oz) > 12) continue;
-      const hitT = intersectSegmentCarOBB(ox, oy, oz, rayDx, rayDy, rayDz, c, halfW, maxY, halfL);
-      if (hitT < bestT) bestT = hitT;
+      if (intersectSegmentCarOBB(ox, oy, oz, rayDx, rayDy, rayDz, c, 1.15, 1.85, 2.25) < 1.0) return true;
     }
   }
   if (police && police.cruisers) {
@@ -163,35 +172,42 @@ function checkVehiclesAlongRay(ox, oy, oz, ex, ey, ez, playerCar, traffic, polic
       const u = police.cruisers[i];
       if (!u.active) continue;
       if (Math.abs(u.x - ox) > 10 && Math.abs(u.z - oz) > 12) continue;
-      const hitT = intersectSegmentCarOBB(ox, oy, oz, rayDx, rayDy, rayDz, u, halfW, maxY, halfL);
-      if (hitT < bestT) bestT = hitT;
+      if (intersectSegmentCarOBB(ox, oy, oz, rayDx, rayDy, rayDz, u, 1.15, 1.95, 2.25) < 1.0) return true;
     }
   }
-  if (bestT >= 1.0) return 1.0;
-  return Math.max(0.22, bestT - clearance / rayLen);
+  return false;
 }
 
-function findVehicleBlockingT(pivotX, pivotY, pivotZ, nextX, nextY, nextZ, playerCar, traffic, police, halfW, maxY, halfL, clearance, sightX, sightZ) {
-  let t = checkVehiclesAlongRay(pivotX, pivotY, pivotZ, nextX, nextY, nextZ, playerCar, traffic, police, halfW, maxY, halfL, clearance);
-  if (sightX !== undefined) {
-    const st = checkVehiclesAlongRay(sightX, pivotY, sightZ, nextX, nextY, nextZ, playerCar, traffic, police, halfW, maxY, halfL, clearance);
-    if (st < t) t = st;
-  }
-  return t;
-}
-
-function clampRayAgainstScene(camState, pivotX, pivotY, pivotZ, nextX, nextY, nextZ, buildingBoxes, wallClearance, buildingWallMaxX, playerCar, traffic, stepDt, sightX, sightZ, minSubjectDist = 0, police = null) {
+function clampRayAgainstScene(
+  camState, pivotX, pivotY, pivotZ, nextX, nextY, nextZ,
+  buildingBoxes, wallClearance, buildingWallMaxX, parkedCar, traffic, stepDt,
+  sightX, sightZ, minSubjectDist = 0, police = null, ownCar = null
+) {
   const rayDx = nextX - pivotX;
   const rayDy = nextY - pivotY;
   const rayDz = nextZ - pivotZ;
-  const rayLen = Math.sqrt(rayDx * rayDx + rayDy * rayDy + rayDz * rayDz);
+  const rayLen = Math.hypot(rayDx, rayDy, rayDz);
   let wallBlocked = false;
 
-  if (rayLen > 0.01 && buildingBoxes && buildingBoxes.length > 0) {
+  // Static geometry collision ONLY (buildings, pier wall, trees, lamp posts)
+  if (rayLen > 0.01) {
     let bestT = 1.0;
-    for (let i = 0; i < buildingBoxes.length; i++) {
-      const hitT = intersectSegmentAABB(pivotX, pivotY, pivotZ, rayDx, rayDy, rayDz, buildingBoxes[i]);
-      if (hitT < bestT) bestT = hitT;
+    if (buildingBoxes && buildingBoxes.length > 0) {
+      for (let i = 0; i < buildingBoxes.length; i++) {
+        const hitT = intersectSegmentAABB(pivotX, pivotY, pivotZ, rayDx, rayDy, rayDz, buildingBoxes[i]);
+        if (hitT < bestT) bestT = hitT;
+      }
+    }
+    const staticCircles = buildingBoxes && buildingBoxes.staticCircles;
+    if (staticCircles && staticCircles.length > 0) {
+      for (let i = 0; i < staticCircles.length; i++) {
+        const sc = staticCircles[i];
+        const hitT = intersectSegmentCylinderXZ(
+          pivotX, pivotY, pivotZ, rayDx, rayDy, rayDz,
+          sc.x, sc.z, sc.r + 0.28, sc.maxY || 5.5
+        );
+        if (hitT < bestT) bestT = hitT;
+      }
     }
     if (bestT < 1.0) {
       wallBlocked = true;
@@ -202,34 +218,23 @@ function clampRayAgainstScene(camState, pivotX, pivotY, pivotZ, nextX, nextY, ne
     }
   }
 
-  if (playerCar || (traffic && traffic.pool) || (police && police.cruisers)) {
-    const softT = findVehicleBlockingT(pivotX, pivotY, pivotZ, nextX, nextY, nextZ, playerCar, traffic, police, 1.24, 1.85, 2.30, 0.45, sightX, sightZ);
-    const hardT = findVehicleBlockingT(pivotX, pivotY, pivotZ, nextX, nextY, nextZ, playerCar, traffic, police, 0.98, 1.62, 2.04, 0.28, sightX, sightZ);
-    const minT = minSubjectDist > 0 && rayLen > 0.05 ? Math.min(1.0, minSubjectDist / rayLen) : 0.22;
-    const prevT = camState && typeof camState.vehiclePullT === 'number' ? camState.vehiclePullT : 1.0;
-    let appliedT = softT;
-    if (stepDt > 0 && camState) {
-      const lambda = softT < prevT ? 22.0 : 6.5;
-      const smoothed = prevT + (softT - prevT) * (1 - Math.exp(-lambda * stepDt));
-      camState.vehiclePullT = smoothed;
-      appliedT = Math.min(smoothed, hardT);
-    } else if (camState) {
-      camState.vehiclePullT = softT;
-    }
-    if (appliedT < 1.0) {
-      const clampedT = Math.max(minT, appliedT);
-      nextX = pivotX + (nextX - pivotX) * clampedT;
-      nextY = pivotY + (nextY - pivotY) * clampedT;
-      nextZ = pivotZ + (nextZ - pivotZ) * clampedT;
-      if (minSubjectDist > 0 && appliedT < minT) {
-        // Lift smoothly over nearby vehicle roof while keeping >= minSubjectDist from character
-        const liftFrac = Math.min(1.0, (minT - appliedT) / Math.max(0.1, minT));
-        const roofClearY = (pivotY - 1.35) + 2.45;
-        nextY = Math.max(nextY, nextY + (roofClearY - nextY) * liftFrac);
-      }
-    }
+  // Moving/parked vehicles NEVER pull camera inward; raise camera smoothly instead
+  const blockedByVehicle =
+    isAnyVehicleBlockingRay(pivotX, pivotY, pivotZ, nextX, nextY, nextZ, parkedCar, traffic, police) ||
+    (sightX !== undefined && isAnyVehicleBlockingRay(sightX, pivotY, sightZ, nextX, nextY, nextZ, parkedCar, traffic, police));
+
+  const targetLift = blockedByVehicle ? (ownCar ? 1.45 : 1.15) : 0.0;
+  if (stepDt > 0 && camState) {
+    const prevLift = typeof camState.vehicleLift === 'number' ? camState.vehicleLift : 0.0;
+    const lambda = targetLift > prevLift ? 10.0 : 5.0;
+    camState.vehicleLift = prevLift + (targetLift - prevLift) * (1 - Math.exp(-lambda * stepDt));
+    nextY += camState.vehicleLift;
+  } else if (camState) {
+    camState.vehicleLift = targetLift;
+    nextY += targetLift;
   }
 
+  // Enforce minimum XZ distance (4m vehicle mode, 3m on foot) unless blocked by static building
   if (minSubjectDist > 0 && !wallBlocked) {
     const dx = nextX - pivotX;
     const dz = nextZ - pivotZ;
@@ -243,6 +248,13 @@ function clampRayAgainstScene(camState, pivotX, pivotY, pivotZ, nextX, nextY, ne
 
   if (nextX > buildingWallMaxX) nextX = buildingWallMaxX;
   if (nextY < CAMERA_CONFIG.minHeight) nextY = CAMERA_CONFIG.minHeight;
+
+  // Never allow camera position inside the player's own car or parked car bounding box
+  const guardCar = ownCar || parkedCar;
+  if (guardCar && isPointInsideCarBox(nextX, nextY, nextZ, guardCar)) {
+    nextY = Math.max(nextY, (guardCar.y || 0) + 2.25);
+  }
+
   _camScratch.posX = nextX;
   _camScratch.posY = nextY;
   _camScratch.posZ = nextZ;
@@ -266,7 +278,8 @@ export function updateChaseCamera(camState, car, dt, buildingBoxes, buildingWall
   const nextZ = camState.posZ + (desiredPosZ - camState.posZ) * posAlpha;
   const clamped = clampRayAgainstScene(
     camState, car.x, car.y + 1.3, car.z, nextX, nextY, nextZ,
-    buildingBoxes, CAMERA_CONFIG.wallClearance, buildingWallMaxX, null, traffic, stepDt, undefined, undefined, 0, police
+    buildingBoxes, CAMERA_CONFIG.wallClearance, buildingWallMaxX, null, traffic, stepDt,
+    undefined, undefined, CAMERA_CONFIG.minDist, police, car
   );
   camState.posX = clamped.posX;
   camState.posY = clamped.posY;
@@ -300,7 +313,7 @@ export function computeOnFootDesiredCamera(player, out = _camScratch) {
 
 export function createOnFootCameraState(player, buildingBoxes, playerCar = null, traffic = null) {
   const desired = computeOnFootDesiredCamera(player, {
-    posX: 0, posY: 0, posZ: 0, lookX: 0, lookY: 0, lookZ: 0, vehiclePullT: 1.0,
+    posX: 0, posY: 0, posZ: 0, lookX: 0, lookY: 0, lookZ: 0, vehicleLift: 0.0,
   });
   const sOff = ON_FOOT_CAM_CONFIG.shoulderOffset;
   const sightX = player.x - Math.cos(player.camYaw) * sOff;
@@ -364,7 +377,7 @@ export function computeCharacterScreenFraction(camState, player, fovDeg = 60, as
 
 export function blendCameraToTarget(
   camState, player, targetX, targetY, targetZ, lookX, lookY, lookZ, alpha,
-  buildingBoxes, pivotX, pivotY, pivotZ, blockingCar = null, traffic = null
+  buildingBoxes, pivotX, pivotY, pivotZ, blockingCar = null, traffic = null, ownCar = null
 ) {
   const nextX = player.camFromPosX + (targetX - player.camFromPosX) * alpha;
   const nextY = player.camFromPosY + (targetY - player.camFromPosY) * alpha;
@@ -372,7 +385,8 @@ export function blendCameraToTarget(
 
   const clamped = clampRayAgainstScene(
     camState, pivotX, pivotY, pivotZ, nextX, nextY, nextZ,
-    buildingBoxes, ON_FOOT_CAM_CONFIG.wallClearance, 8.1, blockingCar, traffic, 1 / 60
+    buildingBoxes, ON_FOOT_CAM_CONFIG.wallClearance, 8.1, blockingCar, traffic, 1 / 60,
+    undefined, undefined, blockingCar ? ON_FOOT_CAM_CONFIG.minDist : CAMERA_CONFIG.minDist, null, ownCar || blockingCar
   );
 
   camState.posX = clamped.posX;

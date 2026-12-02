@@ -64,9 +64,21 @@
       <div id="busted-fade" class="busted-fade" aria-hidden="true"></div>
 
       <div class="hud-top">
-        <div id="speed-readout" class="speed-readout" aria-live="off" hidden>
-          <span id="speed-value" class="speed-value">0</span>
-          <span id="speed-unit" class="speed-unit">km/h</span>
+        <div class="hud-top-left">
+          <div id="speed-readout" class="speed-readout" aria-live="off" hidden>
+            <span id="speed-value" class="speed-value">0</span>
+            <span id="speed-unit" class="speed-unit">km/h</span>
+          </div>
+
+          <div id="delivery-hud" class="delivery-hud" aria-label="Dostava" hidden>
+            <svg id="delivery-arrow" class="delivery-arrow" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <polygon points="12 2.5 20.5 20.5 12 16.5 3.5 20.5" />
+            </svg>
+            <div class="delivery-info">
+              <span id="delivery-objective" class="delivery-objective">Sjedi u auto</span>
+              <span id="delivery-meta" class="delivery-meta">0 m · 0 s</span>
+            </div>
+          </div>
         </div>
 
         <div id="wanted-hud" class="wanted-hud" aria-label="Razina traženosti">
@@ -79,6 +91,7 @@
             <span id="wallet-value" class="wallet-value">500,00 €</span>
           </div>
           <div id="law-toast" class="law-toast" role="status" aria-live="polite" hidden></div>
+          <div id="delivery-toast" class="delivery-toast" role="status" aria-live="polite" hidden></div>
         </div>
 
         <button id="btn-pause" class="hud-btn hud-pause-btn" type="button" aria-label="Pauza">

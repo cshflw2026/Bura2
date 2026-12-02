@@ -234,3 +234,60 @@ test('3-minute (10,800-step) repeated-crime pursuit simulation maintains constan
   const lateMs = (lateNs / 2400) / 1e6;
   assert.ok(lateMs < Math.max(0.35, earlyMs * 2.5), `Step latency drifted: early=${earlyMs.toFixed(4)}ms late=${lateMs.toFixed(4)}ms`);
 });
+
+test('on-foot officers stay >=0.7m apart from all characters, stop at >=1.5m from player, and avoid camera', () => {
+  const colliders = makeColliders();
+  const police = createPoliceState(SAVE_SEED);
+  const wanted = createWantedState();
+  const player = createPlayerState();
+  const car = createCarState();
+  const pedestrians = createPedestrianState(SAVE_SEED);
+  player.mode = PLAYER_MODES.ON_FOOT;
+  player.visible = true;
+  player.x = -6.0;
+  player.z = 35.0;
+  car.x = -2.15;
+  car.z = 22.0;
+
+  const camState = { posX: -4.6, posY: 1.8, posZ: 39.2 };
+
+  // Raise wanted to 3 so all 3 officers deploy
+  registerWitnessedCrime(wanted, 2);
+  registerWitnessedCrime(wanted, 1);
+  stepPolice(police, 1 / 60, wanted, player, car, colliders, null, camState, pedestrians);
+
+  // Place cruisers & pedestrians nearby and force all 3 officers active clumped near player & camera
+  for (let i = 0; i < 3; i++) {
+    police.cruisers[i].x = -2.25;
+    police.cruisers[i].z = 33.0 + i * 2.5;
+    police.cruisers[i].speed = 0;
+    police.officers[i].active = true;
+    police.officers[i].x = -5.8 + i * 0.05;
+    police.officers[i].z = 35.1 + i * 0.05;
+  }
+  pedestrians.pool[0].active = true;
+  pedestrians.pool[0].x = -6.0;
+  pedestrians.pool[0].z = 36.8;
+
+  for (let s = 0; s < 120; s++) {
+    stepPolice(police, 1 / 60, wanted, player, car, colliders, null, camState, pedestrians);
+
+    for (let i = 0; i < 3; i++) {
+      const a = police.officers[i];
+      if (!a.active) continue;
+      const dPlayer = Math.hypot(a.x - player.x, a.z - player.z);
+      assert.ok(dPlayer >= 1.48, `Officer ${i} closer than 1.5m to player: ${dPlayer}`);
+      const dCam = Math.hypot(a.x - camState.posX, a.z - camState.posZ);
+      assert.ok(dCam >= 1.25, `Officer ${i} occupied camera position: ${dCam}`);
+      const dPed = Math.hypot(a.x - pedestrians.pool[0].x, a.z - pedestrians.pool[0].z);
+      assert.ok(dPed >= 0.70, `Officer ${i} closer than 0.7m to pedestrian: ${dPed}`);
+
+      for (let j = i + 1; j < 3; j++) {
+        const b = police.officers[j];
+        if (!b.active) continue;
+        const dPair = Math.hypot(a.x - b.x, a.z - b.z);
+        assert.ok(dPair >= 0.70, `Officers ${i}&${j} closer than 0.7m: ${dPair}`);
+      }
+    }
+  }
+});

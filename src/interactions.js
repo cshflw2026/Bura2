@@ -287,7 +287,7 @@ export function resolvePlayerVsAgents(player, traffic, pedestrians) {
   }
 
   if (pedestrians && pedestrians.pool) {
-    const minD = r + PED_CONFIG.radius;
+    const minD = 0.72;
     const minDSq = minD * minD;
     for (let i = 0; i < pedestrians.pool.length; i++) {
       const p = pedestrians.pool[i];
@@ -302,6 +302,21 @@ export function resolvePlayerVsAgents(player, traffic, pedestrians) {
         player.z += (dz / d) * push;
         p.x -= (dx / d) * push;
         p.z -= (dz / d) * push;
+      }
+      for (let j = i + 1; j < pedestrians.pool.length; j++) {
+        const q = pedestrians.pool[j];
+        if (!q.active) continue;
+        const qdx = p.x - q.x;
+        const qdz = p.z - q.z;
+        const qdSq = qdx * qdx + qdz * qdz;
+        if (qdSq < minDSq && qdSq > 1e-6) {
+          const qd = Math.sqrt(qdSq);
+          const qPush = (minD - qd) * 0.5;
+          p.x += (qdx / qd) * qPush;
+          p.z += (qdz / qd) * qPush;
+          q.x -= (qdx / qd) * qPush;
+          q.z -= (qdz / qd) * qPush;
+        }
       }
     }
   }

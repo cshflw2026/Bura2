@@ -217,6 +217,7 @@ export async function buildHarborEnvironment(scene, models, maxAniso, initialLam
 
   const buildingBoxes = [];
   const obstacles = [];
+  const camCircles = [];
   const tempBox = new THREE.Box3();
 
   for (const def of buildingDefs) {
@@ -283,6 +284,7 @@ export async function buildHarborEnvironment(scene, models, maxAniso, initialLam
     });
     scene.add(palm);
     propColliders.push({ x: -8.8, z: zPos, r: 0.55 });
+    camCircles.push({ x: -8.8, z: zPos, r: 0.55, maxY: 6.5 });
 
     if (i % 2 === 0) {
       const planter = models.planterGltf.scene.clone(true);
@@ -322,6 +324,7 @@ export async function buildHarborEnvironment(scene, models, maxAniso, initialLam
     });
     scene.add(cypress);
     propColliders.push({ x: 8.8, z: zPos, r: 0.55 });
+    camCircles.push({ x: 8.8, z: zPos, r: 0.55, maxY: 7.5 });
   }
 
   for (let i = 0; i < 4; i++) {
@@ -355,6 +358,7 @@ export async function buildHarborEnvironment(scene, models, maxAniso, initialLam
     });
     scene.add(lamp);
     propColliders.push({ x: -5.05, z: zPos, r: 0.35 });
+    camCircles.push({ x: -5.05, z: zPos, r: 0.35, maxY: 4.8 });
 
     const bulb = new THREE.Mesh(bulbGeo, lampBulbMat);
     bulb.position.set(-3.92, 4.3, zPos);
@@ -385,6 +389,7 @@ export async function buildHarborEnvironment(scene, models, maxAniso, initialLam
   bollards.computeBoundingSphere();
   scene.add(bollards);
 
+  buildingBoxes.staticCircles = camCircles;
   const worldColliders = { boxes: [...buildingBoxes, pierBox], circles: propColliders };
   return { buildingBoxes, obstacles, worldColliders, lampBulbMat, nightLights };
 }

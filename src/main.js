@@ -39,6 +39,8 @@ import {
 import { createWantedState, WANTED_STATES } from './wanted.js';
 import { createCrimeDetectorState } from './crimes.js';
 import { createPoliceState, resetPoliceState } from './police.js';
+import { createDeliveryState, resetDeliveryToIdle, stepDelivery } from './delivery.js';
+import { createDeliveryHudController } from './hud-delivery.js';
 import {
   collectHudElements,
   applyHudTranslations,
@@ -112,7 +114,9 @@ async function boot() {
   const wanted = createWantedState();
   const crimes = createCrimeDetectorState();
   const police = createPoliceState(SAVE_SEED);
+  const delivery = createDeliveryState(SAVE_SEED);
   const lawHud = createLawHudController(el);
+  const deliveryHud = createDeliveryHudController();
   seedInitialTraffic(traffic, player.z, car, player);
   seedInitialPedestrians(pedestrians, player.z, world.worldColliders, car, player);
   const camState = createOnFootCameraState(player, world.buildingBoxes, car, traffic);
@@ -180,13 +184,16 @@ async function boot() {
     Object.assign(wanted, createWantedState());
     Object.assign(crimes, createCrimeDetectorState());
     resetPoliceState(police, SAVE_SEED);
+    resetDeliveryToIdle(delivery, true, SAVE_SEED);
     lawHud.reset();
+    deliveryHud.reset();
     seedInitialTraffic(traffic, player.z, car, player);
     seedInitialPedestrians(pedestrians, player.z, world.worldColliders, car, player);
     Object.assign(camState, createOnFootCameraState(player, world.buildingBoxes, car, traffic));
     inputs.clear();
     refreshHudMode(true);
     lawHud.sync(wanted, currentLang, true);
+    deliveryHud.sync(delivery, player, car, camState, currentLang, true);
     setPaused(false);
   });
 
@@ -203,6 +210,7 @@ async function boot() {
     applyTranslations(world.getNightMode());
     refreshHudMode(true);
     lawHud.sync(wanted, currentLang, true);
+    deliveryHud.sync(delivery, player, car, camState, currentLang, true);
   });
 
   el.btnInstall.addEventListener('click', async () => {
@@ -234,6 +242,7 @@ async function boot() {
     getPedestrians: () => pedestrians,
     getPolice: () => police,
     getWanted: () => wanted,
+    getDelivery: () => delivery,
     getMode: () => player.mode,
     getCamera: () => camState,
     getBuildingBoxes: () => world.buildingBoxes,
@@ -253,7 +262,8 @@ async function boot() {
 
   refreshHudMode(true);
   lawHud.sync(wanted, currentLang, true);
-  world.syncFrame(car, player, traffic, pedestrians, police, camState, 0, 0);
+  deliveryHud.sync(delivery, player, car, camState, currentLang, true);
+  world.syncFrame(car, player, traffic, pedestrians, police, camState, 0, 0, delivery);
   world.render();
   el.loadingOverlay.hidden = true;
   el.hud.hidden = false;
@@ -287,7 +297,7 @@ async function boot() {
           camState, player,
           car.x - sinH * CAMERA_CONFIG.followDist, car.y + CAMERA_CONFIG.followHeight, car.z - cosH * CAMERA_CONFIG.followDist,
           car.x + sinH * CAMERA_CONFIG.lookAheadDist, car.y + CAMERA_CONFIG.lookHeight, car.z + cosH * CAMERA_CONFIG.lookAheadDist,
-          alpha, world.buildingBoxes, car.x, car.y + 1.3, car.z, null, traffic
+          alpha, world.buildingBoxes, car.x, car.y + 1.3, car.z, null, traffic, car
         );
       } else if (player.mode === PLAYER_MODES.EXITING) {
         const alpha = stepPlayerTransition(player, dt, car, world.worldColliders);
@@ -310,12 +320,14 @@ async function boot() {
       resolvePlayerCarVsPolice(car, police, crimes.impactEvents);
       resolvePlayerVsAgents(player, traffic, pedestrians);
       stepLawSystem({ dt, wanted, crimes, police, player, car, pedestrians, traffic, world, camState, inputs, lawHud, refreshHudMode });
+      stepDelivery(delivery, dt, player, car, wanted);
 
       refreshHudMode(false);
       lawHud.sync(wanted, currentLang, false);
+      deliveryHud.sync(delivery, player, car, camState, currentLang, false);
     }
 
-    world.syncFrame(car, player, traffic, pedestrians, police, camState, elapsed, paused ? 0 : dt);
+    world.syncFrame(car, player, traffic, pedestrians, police, camState, elapsed, paused ? 0 : dt, delivery);
     world.render();
     renderCount += 1;
 
@@ -329,7 +341,7 @@ async function boot() {
         const fps = Math.round(1000 / Math.max(1, emaFrameMs));
         const { calls, triangles } = world.renderer.info.render;
         const dpr = world.getPixelRatio().toFixed(2);
-        el.debugOverlay.textContent = `${emaFrameMs.toFixed(1)} ms | ${fps} fps | DPR ${dpr} | ${calls} draws | ${triangles} tris | W:${wanted.level}(${wanted.status[0]}) C:${police.activeCruisers} €${(wanted.walletCents / 100).toFixed(0)}`;
+        el.debugOverlay.textContent = `${emaFrameMs.toFixed(1)} ms | ${fps} fps | DPR ${dpr} | ${calls} draws | ${triangles} tris | W:${wanted.level} D:${delivery.status[0]} €${(wanted.walletCents / 100).toFixed(0)}`;
       }
     }
 

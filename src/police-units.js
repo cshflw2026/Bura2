@@ -73,19 +73,156 @@ export function separateCruiserPairs(cruisers, roadMinX, roadMaxX) {
   }
 }
 
-export function stepSingleOfficer(o, dt, targetX, targetZ, colliders, playerCar, cruisers, bounds) {
-  const dx = targetX - o.x;
-  const dz = targetZ - o.z;
-  const dist = Math.hypot(dx, dz);
-  if (dist > 0.1) {
-    const desired = Math.atan2(dx, dz);
-    const diff = wrapPoliceAngle(desired - o.heading);
+export function separateOfficerPairs(officers, pedestrians, player, camState, bounds, minCharDist = 0.75) {
+  const minDSq = minCharDist * minCharDist;
+
+  for (let pass = 0; pass < 3; pass++) {
+    // 1. Officer vs On-foot Player (>= 1.54m) and Camera position (>= 1.38m)
+    for (let i = 0; i < officers.length; i++) {
+      const o = officers[i];
+      if (!o.active) continue;
+      if (player && player.visible) {
+        const dx = o.x - player.x;
+        const dz = o.z - player.z;
+        const dSq = dx * dx + dz * dz;
+        const minPD = 1.54;
+        if (dSq < minPD * minPD) {
+          const d = dSq > 1e-6 ? Math.sqrt(dSq) : 0.01;
+          const push = minPD - d;
+          const a = i * 2.094;
+          const nx = dSq > 1e-6 ? dx / d : Math.sin(a);
+          const nz = dSq > 1e-6 ? dz / d : Math.cos(a);
+          o.x += nx * push;
+          o.z += nz * push;
+          o.speed = 0;
+        }
+      }
+      if (camState && camState.posY < 3.4) {
+        const dx = o.x - camState.posX;
+        const dz = o.z - camState.posZ;
+        const dSq = dx * dx + dz * dz;
+        const minCD = 1.38;
+        if (dSq < minCD * minCD) {
+          const d = dSq > 1e-6 ? Math.sqrt(dSq) : 0.01;
+          const push = minCD - d;
+          const nx = dSq > 1e-6 ? dx / d : 1;
+          const nz = dSq > 1e-6 ? dz / d : 0;
+          o.x += nx * push;
+          o.z += nz * push;
+        }
+      }
+    }
+
+    // 2. Officer vs Pedestrians >= 0.75m
+    if (pedestrians && pedestrians.pool) {
+      for (let i = 0; i < officers.length; i++) {
+        const o = officers[i];
+        if (!o.active) continue;
+        for (let j = 0; j < pedestrians.pool.length; j++) {
+          const p = pedestrians.pool[j];
+          if (!p.active) continue;
+          const dx = o.x - p.x;
+          const dz = o.z - p.z;
+          const dSq = dx * dx + dz * dz;
+          if (dSq < minDSq) {
+            const d = dSq > 1e-6 ? Math.sqrt(dSq) : 0.01;
+            const push = (minCharDist - d) * 0.5;
+            const nx = dSq > 1e-6 ? dx / d : 1;
+            const nz = dSq > 1e-6 ? dz / d : 0;
+            o.x += nx * push;
+            o.z += nz * push;
+            p.x -= nx * push;
+            p.z -= nz * push;
+          }
+        }
+      }
+    }
+
+    // 3. Officer vs Officer >= 0.75m (tangential bias when near player keeps ring spread)
+    for (let i = 0; i < officers.length; i++) {
+      const a = officers[i];
+      if (!a.active) continue;
+      for (let j = i + 1; j < officers.length; j++) {
+        const b = officers[j];
+        if (!b.active) continue;
+        const dx = a.x - b.x;
+        const dz = a.z - b.z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < minDSq) {
+          const d = dSq > 1e-6 ? Math.sqrt(dSq) : 0.01;
+          const push = (minCharDist - d) * 0.52;
+          let nx = dSq > 1e-6 ? dx / d : Math.cos(i * 1.9);
+          let nz = dSq > 1e-6 ? dz / d : Math.sin(i * 1.9);
+          if (dSq <= 1e-6 && player && player.visible) {
+            const rx = a.x - player.x;
+            const rz = a.z - player.z;
+            const rLen = Math.hypot(rx, rz) || 1;
+            nx = -rz / rLen;
+            nz = rx / rLen;
+          }
+          a.x += nx * push;
+          a.z += nz * push;
+          b.x -= nx * push;
+          b.z -= nz * push;
+        }
+      }
+    }
+  }
+
+  for (let i = 0; i < officers.length; i++) {
+    const o = officers[i];
+    if (!o.active) continue;
+    if (o.x < bounds.seaSideMinX) o.x = bounds.seaSideMinX;
+    if (o.x > bounds.townSideMaxX) o.x = bounds.townSideMaxX;
+    if (o.z < bounds.minZ) o.z = bounds.minZ;
+    if (o.z > bounds.maxZ) o.z = bounds.maxZ;
+    o.y = Math.abs(o.x) >= 4.4 ? 0.16 : 0;
+  }
+}
+
+export function stepSingleOfficer(o, dt, targetX, targetZ, colliders, playerCar, cruisers, bounds, camState = null) {
+  let aimX = targetX;
+  let aimZ = targetZ;
+  const rawDx = targetX - o.x;
+  const rawDz = targetZ - o.z;
+  const rawDist = Math.hypot(rawDx, rawDz);
+
+  // Fan officers into a 1.55m perimeter around target so they never clump
+  if (rawDist > 0.25) {
+    const baseAngle = Math.atan2(o.x - targetX, o.z - targetZ);
+    const fanAngle = baseAngle + (o.id - 1) * 0.72;
+    aimX = targetX + Math.sin(fanAngle) * 1.55;
+    aimZ = targetZ + Math.cos(fanAngle) * 1.55;
+  }
+
+  // Keep officer target away from camera position
+  if (camState && camState.posY < 3.4) {
+    const cdx = aimX - camState.posX;
+    const cdz = aimZ - camState.posZ;
+    const cDist = Math.hypot(cdx, cdz);
+    if (cDist < 1.5) {
+      const awayA = cDist > 0.05 ? Math.atan2(cdx, cdz) : o.id * 1.7;
+      aimX = camState.posX + Math.sin(awayA) * 1.6;
+      aimZ = camState.posZ + Math.cos(awayA) * 1.6;
+    }
+  }
+
+  const dx = aimX - o.x;
+  const dz = aimZ - o.z;
+  const distToAim = Math.hypot(dx, dz);
+  if (rawDist > 0.15) {
+    const faceTarget = rawDist <= 2.1 ? Math.atan2(rawDx, rawDz) : Math.atan2(dx, dz);
+    const diff = wrapPoliceAngle(faceTarget - o.heading);
     o.heading = wrapPoliceAngle(o.heading + diff * Math.min(1, dt * 8.0));
   }
-  const desiredSpeed = dist > 1.2 ? bounds.officerJogSpeed : 0;
+
+  const desiredSpeed = rawDist > 1.55 && distToAim > 0.35 ? bounds.officerJogSpeed : 0;
   o.speed += (desiredSpeed - o.speed) * Math.min(1, dt * 7.0);
-  o.x += Math.sin(o.heading) * o.speed * dt;
-  o.z += Math.cos(o.heading) * o.speed * dt;
+  if (o.speed > 0.02 && distToAim > 0.1) {
+    const moveAngle = Math.atan2(dx, dz);
+    o.x += Math.sin(moveAngle) * o.speed * dt;
+    o.z += Math.cos(moveAngle) * o.speed * dt;
+  }
   o.animSpeed = o.speed;
 
   if (o.x < bounds.seaSideMinX) o.x = bounds.seaSideMinX;

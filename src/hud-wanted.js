@@ -168,7 +168,7 @@ export function stepLawSystem({
 }) {
   lawHud.tickToast(dt);
   stepCrimeDetection(crimes, dt, wanted, player, car, pedestrians, police, world.buildingBoxes);
-  const policeObs = stepPolice(police, dt, wanted, player, car, world.worldColliders, traffic);
+  const policeObs = stepPolice(police, dt, wanted, player, car, world.worldColliders, traffic, camState, pedestrians);
   stepWanted(wanted, dt, policeObs);
 
   if (wanted.status === WANTED_STATES.BUSTED && wanted.outcomeTimer <= 0) {

@@ -25,8 +25,10 @@ import {
   updateChaseCamera,
   updateOnFootCamera,
   computeCharacterScreenFraction,
+  isPointInsideCarBox,
 } from '../src/camera.js';
 import { createTrafficState } from '../src/traffic.js';
+import { createPoliceState } from '../src/police.js';
 
 const TEST_WORLD = {
   boxes: [
@@ -231,7 +233,7 @@ test('on-foot camera stays ~4.2m behind / ~1.8m up, >=3m min distance, <20% scre
   assert.ok(cam.posZ < boxes[0].minZ, `On-foot camera clipped wall: posZ=${cam.posZ}`);
 });
 
-test('camera pulls in or lifts smoothly over vehicles while keeping >=3m distance and never clipping inside', () => {
+test('camera collides only against static geometry, rises over vehicles, keeps 4m/3m min distance, and never enters player car box', () => {
   const car = createCarState();
   car.x = -1.4;
   car.z = 53.0;
@@ -243,30 +245,66 @@ test('camera pulls in or lifts smoothly over vehicles while keeping >=3m distanc
   player.camYaw = Math.PI;
   player.camPitch = 0.0;
   const cam = createOnFootCameraState(player, [], null, null);
-  assert.ok(cam.posZ > 52.0);
+  const baseFootY = cam.posY;
 
   for (let i = 0; i < 45; i++) {
     updateOnFootCamera(cam, player, 1 / 60, [], 8.5, car, null);
   }
   const dPlayer = Math.hypot(cam.posX - player.x, cam.posZ - player.z);
   assert.ok(dPlayer >= 2.99, `Camera violated 3m minimum near car: ${dPlayer}`);
-  const insideCar = Math.abs(cam.posX - car.x) < 0.96 && cam.posY < 1.65 && Math.abs(cam.posZ - car.z) < 2.02;
-  assert.equal(insideCar, false, 'On-foot camera clipped inside parked car');
-  assert.ok(cam.vehiclePullT < 0.95);
+  assert.equal(isPointInsideCarBox(cam.posX, cam.posY, cam.posZ, car), false, 'On-foot camera entered parked car box');
+  assert.ok(cam.posY > baseFootY + 0.5, `On-foot camera should rise over parked car: base=${baseFootY}, got=${cam.posY}`);
 
-  // Ambient traffic car cutting right behind driven car pulls chase camera in smoothly
+  // Static tree/lamp cylinder pulls on-foot camera in smoothly while >=3m when unobstructed
+  const staticBoxes = [];
+  staticBoxes.staticCircles = [{ x: -2.5, z: 52.0, r: 0.45, maxY: 5.5 }];
+  const treeCam = createOnFootCameraState(player, staticBoxes, null, null);
+  for (let i = 0; i < 40; i++) {
+    updateOnFootCamera(treeCam, player, 1 / 60, staticBoxes, 8.5, null, null);
+  }
+  assert.ok(treeCam.posZ < 52.1, `Static lamp/tree should pull camera forward: posZ=${treeCam.posZ}`);
+
+  // Traffic & police cruiser behind driven car must NEVER pull chase camera closer (<4m) or inside player car box
   const traffic = createTrafficState(1);
   const blocker = traffic.pool[0];
   blocker.active = true;
   blocker.x = -2.15;
   blocker.z = 54.0;
   blocker.heading = Math.PI;
+
+  const police = createPoliceState(1);
+  police.cruisers[0].active = true;
+  police.cruisers[0].x = -2.15;
+  police.cruisers[0].z = 52.6;
+  police.cruisers[0].heading = Math.PI;
+
   car.x = -2.15;
   car.z = 50.0;
   car.heading = Math.PI;
   const chaseCam = createCameraState(car);
-  for (let i = 0; i < 45; i++) {
-    updateChaseCamera(chaseCam, car, 1 / 60, [], 8.1, traffic);
+  for (let i = 0; i < 60; i++) {
+    car.heading = Math.PI + Math.sin(i * 0.1) * 0.35;
+    updateChaseCamera(chaseCam, car, 1 / 60, [], 8.1, traffic, police);
+    const camDist = Math.hypot(chaseCam.posX - car.x, chaseCam.posZ - car.z);
+    assert.ok(camDist >= 3.99, `Chase camera violated 4m minimum distance: ${camDist}`);
+    assert.equal(
+      isPointInsideCarBox(chaseCam.posX, chaseCam.posY, chaseCam.posZ, car),
+      false,
+      'Chase camera entered player car bounding box'
+    );
   }
-  assert.ok(chaseCam.posZ < blocker.z - 1.8, `Chase camera clipped into traffic car: posZ=${chaseCam.posZ}`);
+  assert.ok(chaseCam.posY > 3.1, `Chase camera should rise over blocking traffic/cruiser: posY=${chaseCam.posY}`);
+
+  // Even when a building sits immediately behind car, camera must not sit inside car bounding box
+  const tightWall = [{ minX: -5, maxX: 5, minY: 0, maxY: 12, minZ: 51.0, maxZ: 56 }];
+  car.heading = Math.PI;
+  const tightCam = createCameraState(car);
+  for (let i = 0; i < 60; i++) {
+    updateChaseCamera(tightCam, car, 1 / 60, tightWall, 8.1, null, null);
+    assert.equal(
+      isPointInsideCarBox(tightCam.posX, tightCam.posY, tightCam.posZ, car),
+      false,
+      'Wall-clamped chase camera clipped inside player car bounding box'
+    );
+  }
 });

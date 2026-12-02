@@ -42,7 +42,14 @@ function createPoliceCruiserMaterial(sourceImg) {
   });
 }
 
-function createOfficerUniformMaterial(sourceImg) {
+const OFFICER_PALETTES = [
+  { hair: [42, 28, 20], skin: [242, 192, 160] },
+  { hair: [164, 118, 62], skin: [246, 204, 176] },
+  { hair: [28, 24, 24], skin: [184, 130, 94] },
+  { hair: [132, 128, 124], skin: [228, 174, 138] },
+];
+
+function createOfficerUniformMaterial(sourceImg, pal) {
   const w = sourceImg.width || 512;
   const h = sourceImg.height || 512;
   const canvas = document.createElement('canvas');
@@ -61,18 +68,28 @@ function createOfficerUniformMaterial(sourceImg) {
       const r = d[i];
       const g = d[i + 1];
       const b = d[i + 2];
+      const inFaceBox = nx > 0.22 && nx < 0.42 && ny > 0.15 && ny < 0.32;
 
-      if (ny >= 0.48 && nx > 0.58 && b > r + 15 && g > r + 10) {
+      if (ny < 0.48 && !inFaceBox && r < 95 && g < 60 && b < 50) {
+        d[i] = pal.hair[0];
+        d[i + 1] = pal.hair[1];
+        d[i + 2] = pal.hair[2];
+      } else if (ny >= 0.48 && nx > 0.58 && b > r + 15 && g > r + 10) {
         const luma = (0.3 * r + 0.59 * g + 0.11 * b) / 80;
-        d[i] = Math.min(255, Math.round(22 * luma));
-        d[i + 1] = Math.min(255, Math.round(38 * luma));
-        d[i + 2] = Math.min(255, Math.round(64 * luma));
+        d[i] = Math.min(255, Math.round(16 * luma));
+        d[i + 1] = Math.min(255, Math.round(28 * luma));
+        d[i + 2] = Math.min(255, Math.round(52 * luma));
       } else if (ny >= 0.48 && nx < 0.60) {
         if ((r > 180 && g < 145) || (r > 195 && g > 195 && b > 195 && nx < 0.50)) {
-          d[i] = 32;
-          d[i + 1] = 66;
-          d[i + 2] = 112;
+          d[i] = 24;
+          d[i + 1] = 48;
+          d[i + 2] = 86;
         }
+      } else if (!inFaceBox && r > 185 && g > 110 && g < 185 && b > 70 && b < 155) {
+        const shade = (0.3 * r + 0.59 * g + 0.11 * b) / 182;
+        d[i] = Math.min(255, Math.round(pal.skin[0] * shade));
+        d[i + 1] = Math.min(255, Math.round(pal.skin[1] * shade));
+        d[i + 2] = Math.min(255, Math.round(pal.skin[2] * shade));
       }
     }
   }
@@ -100,9 +117,9 @@ export function buildPolicePools({
     ? createPoliceCruiserMaterial(carImg)
     : new THREE.MeshStandardMaterial({ color: 0xeaf0f5, roughness: 0.25, metalness: 0.34 });
 
-  const officerMat = skinTex?.image
-    ? createOfficerUniformMaterial(skinTex.image)
-    : new THREE.MeshStandardMaterial({ map: skinTex, roughness: 0.72, metalness: 0.06 });
+  const officerMats = skinTex?.image
+    ? OFFICER_PALETTES.map((pal) => createOfficerUniformMaterial(skinTex.image, pal))
+    : [new THREE.MeshStandardMaterial({ map: skinTex, roughness: 0.72, metalness: 0.06 })];
 
   const headlightMat = new THREE.MeshStandardMaterial({
     color: 0xfff8e4,
@@ -206,20 +223,49 @@ export function buildPolicePools({
     polygonOffsetFactor: -1,
   });
 
+  const capCrownGeo = new THREE.CylinderGeometry(0.49, 0.45, 0.30, 14);
+  const capBandGeo = new THREE.CylinderGeometry(0.46, 0.46, 0.08, 14);
+  const capVisorGeo = new THREE.BoxGeometry(0.70, 0.06, 0.34);
+  const capNavyMat = new THREE.MeshStandardMaterial({ color: 0x132642, roughness: 0.55, metalness: 0.12 });
+  const capBandMat = new THREE.MeshStandardMaterial({ color: 0xd9c282, roughness: 0.35, metalness: 0.35 });
+  const capVisorMat = new THREE.MeshStandardMaterial({ color: 0x0b121c, roughness: 0.35, metalness: 0.2 });
+
   const officerSlots = [];
   for (let i = 0; i < officerCount; i++) {
     const root = new THREE.Group();
     root.visible = false;
     const model = cloneSkinnedHierarchy(charGltf.scene);
     model.scale.setScalar(0.47);
+    const meshes = [];
     model.traverse((obj) => {
       if (obj.isMesh || obj.isSkinnedMesh) {
         obj.castShadow = true;
         obj.receiveShadow = true;
         obj.frustumCulled = false;
-        obj.material = officerMat;
+        obj.material = officerMats[i % officerMats.length];
+        meshes.push(obj);
       }
     });
+
+    const capGroup = new THREE.Group();
+    const capCrown = new THREE.Mesh(capCrownGeo, capNavyMat);
+    capCrown.position.set(0, 0.16, 0);
+    capCrown.castShadow = true;
+    const capBand = new THREE.Mesh(capBandGeo, capBandMat);
+    capBand.position.set(0, 0.02, 0);
+    const capVisor = new THREE.Mesh(capVisorGeo, capVisorMat);
+    capVisor.position.set(0, -0.01, 0.48);
+    capVisor.rotation.x = 0.18;
+    capGroup.add(capCrown, capBand, capVisor);
+
+    const headBone = model.getObjectByName('Head');
+    if (headBone) {
+      capGroup.position.set(0, 0.96, -0.03);
+      headBone.add(capGroup);
+    } else {
+      capGroup.position.set(0, 3.66, -0.03);
+      model.add(capGroup);
+    }
 
     const shadow = new THREE.Mesh(footShadowGeo, footShadowMat);
     shadow.rotation.x = -Math.PI / 2;
@@ -240,10 +286,12 @@ export function buildPolicePools({
 
     officerSlots.push({
       root,
+      meshes,
       mixer,
       idleAction,
       walkAction,
       runAction,
+      appliedVariant: i % officerMats.length,
     });
   }
 
@@ -286,6 +334,15 @@ export function buildPolicePools({
         const s = officerSlots[i];
         s.root.visible = o.active;
         if (!o.active) continue;
+
+        const v = (o.variant || 0) % officerMats.length;
+        if (s.appliedVariant !== v) {
+          s.appliedVariant = v;
+          const mat = officerMats[v];
+          for (let m = 0; m < s.meshes.length; m++) {
+            s.meshes[m].material = mat;
+          }
+        }
 
         s.root.position.set(o.x, o.y, o.z);
         s.root.rotation.y = o.heading;

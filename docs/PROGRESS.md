@@ -72,8 +72,26 @@
   - Positioned cruiser roof lightbar cleanly at `y = 1.13` above `sedan-sports.glb` roof (`y = 1.10`) and narrowed navy side patrol stripe (`1.29 × 0.10 × 0.70`) inside wheel arches.
   - Verified `node scripts/build-static.mjs`, `node scripts/stamp-sw.mjs dist/sw.js`, `node --test tests/*.test.mjs` (28/28 passing), `node scripts/validate.mjs` (all 24 `src/*.js` modules < 400 lines, `6127` total lines), and `node scripts/capture-screens.mjs dist screens` (`178 draws | 58194 tris` baseline, `500,00 €` -> `450,00 €` fine on bust, zero console/page/network errors, portrait blocker, offline SW reload; inspected `01-on-foot-camera.png`, `02-wanted-chase.png`, `03-busted-toast.png`).
 
+- **Fix A — Camera static-only collision & car-box guard (`src/camera.js`, `src/harbor.js`, `src/main.js`, `tests/player.test.mjs`)**:
+  - Removed vehicle pull-in so the camera never shrinks toward or clips inside the player car, traffic, or cruisers; occluding vehicles now smoothly lift `camState.vehicleLift` instead.
+  - Added static tall tree & lamp post cylinder intersection (`buildingBoxes.staticCircles`) alongside building/pier AABBs, enforced minimum distances (`>= 4.0 m` vehicle mode, `>= 3.0 m` on foot), and added `isPointInsideCarBox` guard + pure-math unit tests.
+  - Verified `28/28` `node --test tests/*.test.mjs` and `node scripts/validate.mjs`.
+
+- **Fix B — On-foot officer separation, camera avoidance & police patrol look (`src/police-units.js`, `src/police.js`, `src/police-pools.js`, `src/interactions.js`, `src/hud-wanted.js`, `tests/police.test.mjs`)**:
+  - Enforced `>= 0.7 m` separation across all on-foot character pairs (officer-officer, officer-pedestrian, player-pedestrian, pedestrian-pedestrian), `>= 1.5 m` officer standoff arc around the on-foot player, and camera clearance steering/pushout.
+  - Gave on-foot officers dark navy patrol uniforms (`4` skin/hair variations) and a Head-mounted geometric patrol cap with gold band & visor (`y = 0.96, z = -0.03` on `Head` bone, zero real insignia).
+  - Verified `29/29` `node --test tests/*.test.mjs` and `node scripts/validate.mjs` with all modules under 400 lines.
+
+- **Delivery Run Activity & Economy (`src/delivery.js`, `src/delivery-markers.js`, `src/hud-delivery.js`, `src/i18n.js`, `src/scene.js`, `src/main.js`, `index.html`, `styles/app.css`, `sw.js`, `tests/delivery.test.mjs`, `docs/BALANCE.md`)**:
+  - Added pure delivery state machine (`IDLE`, `GOTO_PICKUP`, `GOTO_DROPOFF`, `COMPLETED`, `FAILED`, `COOLDOWN`) with legal transition enforcement, clamped simulation time (`0 <= dt <= 0.05`), deterministic seeded `300–600 m` routes along the harbor street, `40 + 0.12*d` s timer, `20 s` cooldown, and integer-cent payouts (`3000 + 8*d`, `+20%` clean, `+15%` speed, `-10%/run` diminishing returns in `600 s` simulation time down to `50%`).
+  - Added pooled glowing yellow pickup & green drop-off beacons readable >100 m (normal blending for clean color saturation), compact HUD under speed readout with rotating directional arrow, localized Croatian (`č ć š ž đ`) & English strings/toasts, and `docs/BALANCE.md`.
+  - Verified `34/34` `node --test tests/*.test.mjs` (including 5-run scripted delivery simulation), `node scripts/validate.mjs` (27 `src/*.js` modules, all < 400 lines), `node scripts/build-static.mjs`, and `node scripts/capture-screens.mjs dist screens` (`844×390` SwiftShader screenshots inspected: `01-on-foot-police.png`, `02-vehicle-cruiser.png`, `03-delivery-hud-marker.png`; `182 draws | 58330 tris`; offline SW reload & portrait blocker green; zero console/page/network errors).
+
 ## Known Issues / Unverified
-- Repository has no GitHub remote or live GitHub Pages deployment configured in this sandbox (`git remote -v` is empty).
-- Real-phone hardware FPS and physical touchscreen ergonomics are unverified in sandbox (verified via SwiftShader 844x390 headless Chromium + pointer events only).
-- Visual polish notes from inspecting screenshots: roof lightbar amber/orange-tinted side can blend slightly with sunset sky at shallow rear chase angles, `sedan-sports.glb` taillights/headlights/plate remain blocky primitives inherited from the kit mesh, and on-foot officer deployment is verified in unit tests (`tests/police.test.mjs`) rather than captured mid-bust in the 3 Playwright screenshots.
+- No git remote / GitHub Pages deployment exists in this sandbox (`git` repo is uninitialized).
+- Real-phone hardware FPS and physical touchscreen ergonomics are unverified in sandbox (verified via SwiftShader 844×390 headless Chromium + pointer/touch events only).
+- **3 honest visual weaknesses noted from inspecting the `844×390` screenshots**:
+  1. Patrol caps on `character-medium.glb` officers sit slightly high with a visible flat seam/air gap at the sides of the rounded cartoon head (`01-on-foot-police.png`).
+  2. Delivery routes of `300–600 m` require 180° harbor turnarounds (`Okreni kod pristaništa`) because the single street spans `232 m` (`z ∈ [-116, +116]`), so the initial drop-off beacon sits near the pier barrier rather than on a single straight 600 m boulevard (`03-delivery-hud-marker.png`).
+  3. At low driving speed near a flanking cruiser, the `"Izađi"` context button visually overlaps the right edge of the cruiser's rear quarter on screen (`02-vehicle-cruiser.png`), and the static lamppost base appears close to the left screen edge behind the thumbstick when standing right beside a pole (`01-on-foot-police.png`).
 

@@ -11,6 +11,7 @@ import {
   wrapPoliceAngle,
   isPoliceSpawnClear,
   separateCruiserPairs,
+  separateOfficerPairs,
   stepSingleOfficer,
 } from './police-units.js';
 
@@ -40,34 +41,17 @@ export const POLICE_CONFIG = Object.freeze({
 
 function createCruiserSlot(id) {
   return {
-    id,
-    active: false,
-    x: -2.15,
-    y: 0,
-    z: 112,
-    heading: Math.PI,
-    speed: 0,
-    steerAngle: 0,
-    wheelSpin: 0,
-    braking: false,
-    sirenPhase: (id * 0.33) % 1,
-    flankSide: id === 0 ? 0 : id === 1 ? -1 : 1,
-    lastSeenX: 0,
-    lastSeenZ: 0,
+    id, active: false, x: -2.15, y: 0, z: 112, heading: Math.PI,
+    speed: 0, steerAngle: 0, wheelSpin: 0, braking: false,
+    sirenPhase: (id * 0.33) % 1, flankSide: id === 0 ? 0 : id === 1 ? -1 : 1,
+    lastSeenX: 0, lastSeenZ: 0,
   };
 }
 
 function createOfficerSlot(id) {
   return {
-    id,
-    active: false,
-    cruiserId: id,
-    x: 0,
-    y: 0,
-    z: 0,
-    heading: 0,
-    speed: 0,
-    animSpeed: 0,
+    id, active: false, cruiserId: id, variant: id % 4,
+    x: 0, y: 0, z: 0, heading: 0, speed: 0, animSpeed: 0,
   };
 }
 
@@ -80,25 +64,14 @@ export function createPoliceState(seed = SAVE_SEED) {
   }
   return {
     rng: createSeededRng((seed ^ 0x51a7c3) >>> 0),
-    cruisers,
-    officers,
-    activeCruisers: 0,
-    activeOfficers: 0,
-    cruiserBustTimer: 0,
-    officerBustTimer: 0,
-    obs: {
-      seenByPolice: false,
-      allPoliceBeyondEscapeDist: true,
-      bustTriggered: false,
-      bustProgress: 0,
-    },
+    cruisers, officers, activeCruisers: 0, activeOfficers: 0,
+    cruiserBustTimer: 0, officerBustTimer: 0,
+    obs: { seenByPolice: false, allPoliceBeyondEscapeDist: true, bustTriggered: false, bustProgress: 0 },
   };
 }
 
 export function resetPoliceState(police, seed = null) {
-  if (seed !== null) {
-    police.rng = createSeededRng((seed ^ 0x51a7c3) >>> 0);
-  }
+  if (seed !== null) police.rng = createSeededRng((seed ^ 0x51a7c3) >>> 0);
   for (let i = 0; i < police.cruisers.length; i++) {
     const u = police.cruisers[i];
     u.active = false;
@@ -236,23 +209,13 @@ function stepSingleCruiser(u, dt, targetX, targetZ, targetSpeed, isDriving, sear
   u.z += Math.cos(u.heading) * u.speed * dt;
   u.wheelSpin += (u.speed * dt) / 0.43;
 
-  if (u.x < POLICE_CONFIG.roadMinX) {
-    u.x = POLICE_CONFIG.roadMinX;
-    u.speed *= 0.8;
-  } else if (u.x > POLICE_CONFIG.roadMaxX) {
-    u.x = POLICE_CONFIG.roadMaxX;
-    u.speed *= 0.8;
-  }
-  if (u.z < POLICE_CONFIG.minZ) {
-    u.z = POLICE_CONFIG.minZ;
-    u.speed = 0;
-  } else if (u.z > POLICE_CONFIG.maxZ) {
-    u.z = POLICE_CONFIG.maxZ;
-    u.speed = 0;
-  }
+  if (u.x < POLICE_CONFIG.roadMinX) { u.x = POLICE_CONFIG.roadMinX; u.speed *= 0.8; }
+  else if (u.x > POLICE_CONFIG.roadMaxX) { u.x = POLICE_CONFIG.roadMaxX; u.speed *= 0.8; }
+  if (u.z < POLICE_CONFIG.minZ) { u.z = POLICE_CONFIG.minZ; u.speed = 0; }
+  else if (u.z > POLICE_CONFIG.maxZ) { u.z = POLICE_CONFIG.maxZ; u.speed = 0; }
 }
 
-export function stepPolice(police, dt, wantedState, player, playerCar, colliders, traffic = null) {
+export function stepPolice(police, dt, wantedState, player, playerCar, colliders, traffic = null, camState = null, pedestrians = null) {
   const stepDt = clampDt(dt);
   const obs = police.obs;
   obs.seenByPolice = false;
@@ -341,23 +304,15 @@ export function stepPolice(police, dt, wantedState, player, playerCar, colliders
     if (!isDriving && !searching) {
       if (!o.active && dist < 18 && u.speed < 2.2) {
         o.active = true;
+        o.variant = (i + police.rng.int(0, 3)) % 4;
         o.x = Math.max(POLICE_CONFIG.seaSideMinX, Math.min(POLICE_CONFIG.townSideMaxX, u.x + (targetX >= u.x ? 1.25 : -1.25)));
         o.y = Math.abs(o.x) >= 4.4 ? 0.16 : 0;
-        o.z = u.z;
+        o.z = u.z + (i - 1) * 0.9;
         o.heading = Math.atan2(targetX - o.x, targetZ - o.z);
         o.speed = 0;
       }
       if (o.active) {
-        stepSingleOfficer(o, stepDt, targetX, targetZ, colliders, playerCar, police.cruisers, POLICE_CONFIG);
-        const oDist = Math.hypot(targetX - o.x, targetZ - o.z);
-        if (oDist <= WANTED_CONFIG.minEscapeDist) obs.allPoliceBeyondEscapeDist = false;
-        if (oDist <= POLICE_CONFIG.sightRange && hasLineOfSightXZ(o.x, o.z, targetX, targetZ, buildingBoxes)) {
-          obs.seenByPolice = true;
-          u.lastSeenX = targetX;
-          u.lastSeenZ = targetZ;
-        }
-        if (oDist < minOfficerDist) minOfficerDist = oDist;
-        activeOfficers += 1;
+        stepSingleOfficer(o, stepDt, targetX, targetZ, colliders, playerCar, police.cruisers, POLICE_CONFIG, camState);
       }
     } else if (o.active) {
       o.active = false;
@@ -367,6 +322,23 @@ export function stepPolice(police, dt, wantedState, player, playerCar, colliders
   }
 
   separateCruiserPairs(police.cruisers, POLICE_CONFIG.roadMinX, POLICE_CONFIG.roadMaxX);
+  separateOfficerPairs(police.officers, pedestrians, player, camState, POLICE_CONFIG, 0.74);
+
+  for (let i = 0; i < police.officers.length; i++) {
+    const o = police.officers[i];
+    if (!o.active) continue;
+    const u = police.cruisers[i];
+    const oDist = Math.hypot(targetX - o.x, targetZ - o.z);
+    if (oDist <= WANTED_CONFIG.minEscapeDist) obs.allPoliceBeyondEscapeDist = false;
+    if (oDist <= POLICE_CONFIG.sightRange && hasLineOfSightXZ(o.x, o.z, targetX, targetZ, buildingBoxes)) {
+      obs.seenByPolice = true;
+      u.lastSeenX = targetX;
+      u.lastSeenZ = targetZ;
+    }
+    if (oDist < minOfficerDist) minOfficerDist = oDist;
+    activeOfficers += 1;
+  }
+
   police.activeCruisers = activeCount;
   police.activeOfficers = activeOfficers;
 
