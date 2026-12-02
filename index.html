@@ -94,6 +94,7 @@
           </div>
           <div id="law-toast" class="law-toast" role="status" aria-live="polite" hidden></div>
           <div id="delivery-toast" class="delivery-toast" role="status" aria-live="polite" hidden></div>
+          <div id="save-warning" class="save-warning" role="status" aria-live="polite" hidden></div>
         </div>
 
         <button id="btn-pause" class="hud-btn hud-pause-btn" type="button" aria-label="Pauza">
@@ -166,13 +167,36 @@
     <!-- Pause Menu -->
     <div id="pause-modal" class="pause-modal" role="dialog" aria-modal="true" hidden>
       <div class="pause-card">
-        <h2 id="pause-title" class="pause-title">Pauza</h2>
-        <button id="btn-resume" class="menu-btn primary" type="button">Nastavi vožnju</button>
-        <button id="btn-restart" class="menu-btn" type="button">Početna pozicija</button>
-        <button id="btn-lighting" class="menu-btn" type="button">Noćna vožnja</button>
-        <button id="btn-lang" class="menu-btn" type="button">Jezik: Hrvatski</button>
-        <button id="btn-install" class="menu-btn" type="button" hidden>Instaliraj aplikaciju</button>
-        <p id="ios-install-hint" class="ios-hint" hidden></p>
+        <div id="pause-main-view" class="pause-view">
+          <h2 id="pause-title" class="pause-title">Pauza</h2>
+          <button id="btn-resume" class="menu-btn primary" type="button">Nastavi vožnju</button>
+          <button id="btn-restart" class="menu-btn" type="button">Početna pozicija</button>
+          <button id="btn-lighting" class="menu-btn" type="button">Noćna vožnja</button>
+          <button id="btn-settings" class="menu-btn" type="button">Postavke</button>
+          <button id="btn-install" class="menu-btn" type="button" hidden>Instaliraj aplikaciju</button>
+          <p id="ios-install-hint" class="ios-hint" hidden></p>
+        </div>
+
+        <div id="pause-settings-view" class="pause-view" hidden>
+          <h2 id="settings-title" class="pause-title">Postavke</h2>
+          <button id="btn-lang" class="menu-btn" type="button">Jezik: Hrvatski</button>
+          <button id="btn-sound" class="menu-btn" type="button">Zvuk: Isključen</button>
+          <div class="menu-row">
+            <button id="btn-export" class="menu-btn" type="button">Izvezi napredak</button>
+            <button id="btn-import" class="menu-btn" type="button">Uvezi napredak</button>
+          </div>
+          <input id="import-file-input" type="file" accept=".json,application/json" hidden />
+          <button id="btn-reset-progress" class="menu-btn danger" type="button">Obriši napredak</button>
+          <div id="reset-confirm-box" class="reset-confirm-box" hidden>
+            <p id="reset-confirm-prompt" class="reset-confirm-prompt">Obrisati spremljeni napredak?</p>
+            <div class="menu-row">
+              <button id="btn-reset-yes" class="menu-btn danger" type="button">Da, obriši</button>
+              <button id="btn-reset-no" class="menu-btn" type="button">Odustani</button>
+            </div>
+          </div>
+          <p id="settings-feedback" class="settings-feedback" role="status" aria-live="polite" hidden></p>
+          <button id="btn-settings-back" class="menu-btn primary" type="button">Natrag</button>
+        </div>
       </div>
     </div>
 

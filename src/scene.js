@@ -327,6 +327,7 @@ export async function createHarborScene(canvas) {
     buildingBoxes: harbor.buildingBoxes,
     obstacles: harbor.obstacles,
     worldColliders: harbor.worldColliders,
+    getChunkStats: harbor.getChunkStats,
     setNightMode,
     getNightMode: () => isNight,
     getPixelRatio: () => appliedPixelRatio,

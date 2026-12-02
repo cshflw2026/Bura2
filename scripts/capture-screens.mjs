@@ -101,7 +101,7 @@ async function assertRenderBudget(page, label) {
   const stats = await page.evaluate(() => window.__LUKA_VALA__.getRenderStats());
   console.log(`RENDER [${label}]:`, JSON.stringify(stats));
   assert.ok(stats.calls <= 250, `${label}: draw calls ${stats.calls} > 250`);
-  assert.ok(stats.triangles <= 400000, `${label}: triangles ${stats.triangles} > 400000`);
+  assert.ok(stats.triangles <= 250000, `${label}: triangles ${stats.triangles} > 250000`);
 }
 
 async function main() {
@@ -329,6 +329,139 @@ async function main() {
     const afterWallet = await page.evaluate(() => window.__LUKA_VALA__.getWanted().walletCents);
     assert.ok(afterWallet > 50000, `Expected delivery payout, wallet=${afterWallet}`);
 
+    // 5. Building base plinth + adjacent facade variety close-up screenshot
+    const rBase = await page.evaluate(() => {
+      const car = window.__LUKA_VALA__.getCar();
+      const cam = window.__LUKA_VALA__.getCamera();
+      car.x = -2.15;
+      car.z = 58.0;
+      car.heading = Math.PI;
+      car.speed = 0;
+      cam.posX = 3.2;
+      cam.posY = 1.65;
+      cam.posZ = 81.5;
+      cam.lookX = 11.5;
+      cam.lookY = 1.05;
+      cam.lookZ = 67.0;
+      cam.vehicleLift = 0;
+      return window.__LUKA_VALA__.getRenderCount();
+    });
+    await page.waitForFunction((r0) => window.__LUKA_VALA__.getRenderCount() >= r0 + 4, rBase, { timeout: 15000 });
+    await assertRenderBudget(page, 'building-base');
+    const chunkStats = await page.evaluate(() => window.__LUKA_VALA__.getChunkStats());
+    console.log('CHUNKS [building-base]:', JSON.stringify(chunkStats));
+    assert.ok(chunkStats && chunkStats.visibleCount <= 12, `Visible chunks exceeded 12: ${JSON.stringify(chunkStats)}`);
+    await page.screenshot({ path: path.join(OUT_DIR, '06-building-base.png'), animations: 'disabled' });
+
+    // 6. Settings UI screenshot, button bounds, export, invalid+valid import, 10 open/close cycles
+    await page.click('#btn-pause');
+    await page.waitForSelector('#pause-modal:not([hidden])');
+    await page.click('#btn-settings');
+    await page.waitForSelector('#pause-settings-view:not([hidden])');
+    assertRectsValid(
+      await getVisibleRects(page, ['btn-lang', 'btn-sound', 'btn-export', 'btn-import', 'btn-reset-progress', 'btn-settings-back']),
+      new Set(['btn-lang', 'btn-sound', 'btn-export', 'btn-import', 'btn-reset-progress', 'btn-settings-back'])
+    );
+    await page.screenshot({ path: path.join(OUT_DIR, '05-settings-menu.png'), animations: 'disabled' });
+
+    // Language + sound toggles
+    await page.click('#btn-lang');
+    assert.ok((await page.textContent('#btn-lang')).includes('English'));
+    await page.click('#btn-lang');
+    assert.ok((await page.textContent('#btn-lang')).includes('Hrvatski'));
+    await page.click('#btn-sound');
+    assert.equal(await page.evaluate(() => window.__LUKA_VALA__.getSaveSnapshot().settings.sound), true);
+    await page.click('#btn-sound');
+    assert.equal(await page.evaluate(() => window.__LUKA_VALA__.getSaveSnapshot().settings.sound), false);
+
+    // Export JSON save
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.click('#btn-export'),
+    ]);
+    const exportTmp = path.join(OUT_DIR, 'tmp-exported-save.json');
+    await download.saveAs(exportTmp);
+    const exportedJson = JSON.parse(fs.readFileSync(exportTmp, 'utf8'));
+    assert.equal(exportedJson.version, 2);
+    assert.equal(exportedJson.walletCents, afterWallet);
+
+    // Invalid JSON import must show error and NEVER overwrite current save
+    const badJsonPath = path.join(OUT_DIR, 'tmp-bad-save.json');
+    fs.writeFileSync(badJsonPath, '{"version":2,"seed":19730517,"walletCents":"bad"}', 'utf8');
+    await page.setInputFiles('#import-file-input', badJsonPath);
+    await page.waitForSelector('#settings-feedback.is-error:not([hidden])');
+    assert.equal(await page.evaluate(() => window.__LUKA_VALA__.getWanted().walletCents), afterWallet);
+
+    // Valid JSON import restores bumped wallet & clean state
+    const goodJsonPath = path.join(OUT_DIR, 'tmp-good-save.json');
+    exportedJson.walletCents = 77700;
+    exportedJson.delivery.runsCompleted = Math.max(1, exportedJson.delivery?.runsCompleted || 1);
+    fs.writeFileSync(goodJsonPath, JSON.stringify(exportedJson), 'utf8');
+    await page.setInputFiles('#import-file-input', goodJsonPath);
+    await page.waitForFunction(
+      () => !document.getElementById('settings-feedback').hidden && !document.getElementById('settings-feedback').classList.contains('is-error')
+    );
+    assert.equal(await page.evaluate(() => window.__LUKA_VALA__.getWanted().walletCents), 77700);
+    await page.click('#btn-settings-back');
+    await page.click('#btn-resume');
+    await page.waitForSelector('#pause-modal', { state: 'hidden' });
+
+    // 10 open/close cycles of Pause -> Settings -> Back -> Resume without DOM growth or errors
+    const domBefore = await page.evaluate(() => document.querySelectorAll('*').length);
+    for (let cycle = 0; cycle < 10; cycle++) {
+      await page.click('#btn-pause');
+      await page.click('#btn-settings');
+      await page.click('#btn-settings-back');
+      await page.click('#btn-resume');
+    }
+    const domAfter = await page.evaluate(() => document.querySelectorAll('*').length);
+    assert.equal(domAfter, domBefore, `DOM node count leaked across 10 cycles: ${domBefore} -> ${domAfter}`);
+
+    // Simulated storage failure banner + recovery
+    await page.evaluate(() => window.__LUKA_VALA__.simulateStorageFailure(true));
+    await page.waitForSelector('#save-warning:not([hidden])');
+    assert.ok((await page.textContent('#save-warning')).trim().length > 5);
+    await page.evaluate(() => window.__LUKA_VALA__.simulateStorageFailure(false));
+    await page.waitForSelector('#save-warning', { state: 'hidden' });
+
+    // Flush save and reload browser -> verify persistence & safe spawn
+    await page.evaluate(() => window.__LUKA_VALA__.flushSaveNow());
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForFunction(() => Boolean(window.__LUKA_VALA__), { timeout: 25000 });
+    await page.waitForSelector('#hud:not([hidden])', { timeout: 15000 });
+    const restored = await page.evaluate(() => ({
+      wallet: window.__LUKA_VALA__.getWanted().walletCents,
+      wantedStatus: window.__LUKA_VALA__.getWanted().status,
+      wantedLevel: window.__LUKA_VALA__.getWanted().level,
+      deliveryStatus: window.__LUKA_VALA__.getDelivery().status,
+      runsCompleted: window.__LUKA_VALA__.getDelivery().runsCompleted,
+      mode: window.__LUKA_VALA__.getMode(),
+    }));
+    assert.equal(restored.wallet, 77700);
+    assert.ok(restored.runsCompleted >= 1);
+    assert.equal(restored.mode, 'ON_FOOT');
+    assert.equal(restored.wantedStatus, 'CLEAN');
+    assert.equal(restored.wantedLevel, 0);
+    assert.equal(restored.deliveryStatus, 'IDLE');
+
+    // Reset progress with inline confirmation (No keeps progress, Yes wipes back to 50000)
+    await page.click('#btn-pause');
+    await page.click('#btn-settings');
+    await page.click('#btn-reset-progress');
+    await page.waitForSelector('#reset-confirm-box:not([hidden])');
+    await page.click('#btn-reset-no');
+    assert.equal(await page.evaluate(() => window.__LUKA_VALA__.getWanted().walletCents), 77700);
+    await page.click('#btn-reset-progress');
+    await page.click('#btn-reset-yes');
+    assert.equal(await page.evaluate(() => window.__LUKA_VALA__.getWanted().walletCents), 50000);
+    assert.equal(await page.evaluate(() => window.__LUKA_VALA__.getDelivery().runsCompleted), 0);
+    await page.click('#btn-settings-back');
+    await page.click('#btn-resume');
+
+    fs.rmSync(exportTmp, { force: true });
+    fs.rmSync(badJsonPath, { force: true });
+    fs.rmSync(goodJsonPath, { force: true });
+
     // Portrait blocker check
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(200);
@@ -346,7 +479,7 @@ async function main() {
       text: document.getElementById('debug-overlay')?.textContent || '',
       render: window.__LUKA_VALA__.getRenderStats(),
     }));
-    assert.ok(debugInfo.render.calls <= 250 && debugInfo.render.triangles <= 400000, `Debug budget exceeded: ${JSON.stringify(debugInfo.render)}`);
+    assert.ok(debugInfo.render.calls <= 250 && debugInfo.render.triangles <= 250000, `Debug budget exceeded: ${JSON.stringify(debugInfo.render)}`);
     console.log('DEBUG STATS:', debugInfo.text, JSON.stringify(debugInfo.render));
 
     // Offline service worker reload check
@@ -362,7 +495,7 @@ async function main() {
     assert.equal(consoleErrors.length, 0, `Console errors: ${consoleErrors.join('; ')}`);
     assert.equal(failedRequests.length, 0, `Failed requests: ${failedRequests.join('; ')}`);
 
-    console.log('Captured 4 district screenshots and verified render budgets, minimap/HUD margins, delivery payout, ?debug, and offline reload.');
+    console.log('Captured 6 screenshots and verified chunk budgets, settings, export/import, reload persistence, storage warning, 10 cycles, ?debug, and offline reload.');
   } finally {
     await browser.close();
     server.close();

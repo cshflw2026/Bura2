@@ -104,27 +104,29 @@ export async function buildHarborEnvironment(scene, models, maxAniso, initialLam
     ),
   ]);
 
+  const baseWall = [246, 224, 178];
+  const baseRoof = [200, 84, 48];
   const palettes = [
-    { wall: [244, 214, 158], roof: [196, 80, 48] },
-    { wall: [232, 192, 132], roof: [176, 68, 42] },
-    { wall: [248, 230, 192], roof: [208, 92, 54] },
-    { wall: [224, 180, 126], roof: [164, 62, 38] },
+    { wall: [244, 214, 158], roof: [196, 80, 48], tint: 0xfff5e3 },
+    { wall: [232, 192, 132], roof: [176, 68, 42], tint: 0xf0dbbf },
+    { wall: [248, 230, 192], roof: [208, 92, 54], tint: 0xfffffa },
+    { wall: [224, 180, 126], roof: [164, 62, 38], tint: 0xe6ccad },
   ];
 
-  const subMats = subColormapImg
-    ? palettes.map((pal) => new THREE.MeshStandardMaterial({
-        map: createAdriaticColormap(subColormapImg, pal.wall, pal.roof),
+  const subMat = subColormapImg
+    ? new THREE.MeshStandardMaterial({
+        map: createAdriaticColormap(subColormapImg, baseWall, baseRoof),
         roughness: 0.84,
         metalness: 0.02,
-      }))
+      })
     : null;
 
-  const comMats = comColormapImg
-    ? palettes.map((pal) => new THREE.MeshStandardMaterial({
-        map: createAdriaticColormap(comColormapImg, pal.wall, pal.roof),
+  const comMat = comColormapImg
+    ? new THREE.MeshStandardMaterial({
+        map: createAdriaticColormap(comColormapImg, baseWall, baseRoof),
         roughness: 0.82,
         metalness: 0.04,
-      }))
+      })
     : null;
 
   const palmLeafMat = new THREE.MeshStandardMaterial({ color: 0x4b7d3b, roughness: 0.78 });
@@ -139,8 +141,8 @@ export async function buildHarborEnvironment(scene, models, maxAniso, initialLam
   });
 
   const layout = generateDistrictLayout(DEFAULT_ROAD_GRAPH, SAVE_SEED);
-  const { nightLights, updateFrustumCulling } = buildDistrictInstancedWorld(scene, layout, models, {
-    subMats, comMats, palmLeafMat, palmTrunkMat, cypressLeafMat, planterPotMat, lampBulbMat,
+  const { nightLights, updateFrustumCulling, getChunkStats } = buildDistrictInstancedWorld(scene, layout, models, {
+    subMat, comMat, palettes, palmLeafMat, palmTrunkMat, cypressLeafMat, planterPotMat, lampBulbMat,
   });
 
   const buildingBoxes = layout.buildingBoxes;
@@ -148,6 +150,6 @@ export async function buildHarborEnvironment(scene, models, maxAniso, initialLam
   buildingBoxes.staticCircles = layout.camCircles;
   const worldColliders = { boxes: buildingBoxes, circles: layout.propColliders };
 
-  return { buildingBoxes, obstacles, worldColliders, lampBulbMat, nightLights, updateFrustumCulling };
+  return { buildingBoxes, obstacles, worldColliders, lampBulbMat, nightLights, updateFrustumCulling, getChunkStats };
 }
 

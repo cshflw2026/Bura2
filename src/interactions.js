@@ -4,6 +4,7 @@
  */
 
 import { WORLD_BOUNDS } from './physics.js';
+import { DEFAULT_ROAD_GRAPH, clampPointToPolyList } from './road-graph.js';
 import { PLAYER_COLLISION_BOUNDS } from './player-collision.js';
 import { PED_CONFIG, triggerPedestrianFlinch } from './pedestrians.js';
 
@@ -112,6 +113,7 @@ export function resolvePlayerCarVsTraffic(playerCar, traffic, outEvents = null) 
         outEvents.ramX = c.x;
         outEvents.ramZ = c.z;
       }
+      clampPointToPolyList(playerCar, DEFAULT_ROAD_GRAPH.drivablePolys, 0.5);
       if (playerCar.x < WORLD_BOUNDS.roadMinX) playerCar.x = WORLD_BOUNDS.roadMinX;
       if (playerCar.x > WORLD_BOUNDS.roadMaxX) playerCar.x = WORLD_BOUNDS.roadMaxX;
       if (playerCar.z < WORLD_BOUNDS.minZ) playerCar.z = WORLD_BOUNDS.minZ;
@@ -263,6 +265,8 @@ export function resolvePlayerCarVsPolice(playerCar, police, outEvents = null) {
         outEvents.policeX = u.x;
         outEvents.policeZ = u.z;
       }
+      clampPointToPolyList(playerCar, DEFAULT_ROAD_GRAPH.drivablePolys, 0.5);
+      clampPointToPolyList(u, DEFAULT_ROAD_GRAPH.drivablePolys, 0.45);
       if (playerCar.x < WORLD_BOUNDS.roadMinX) playerCar.x = WORLD_BOUNDS.roadMinX;
       if (playerCar.x > WORLD_BOUNDS.roadMaxX) playerCar.x = WORLD_BOUNDS.roadMaxX;
       if (playerCar.z < WORLD_BOUNDS.minZ) playerCar.z = WORLD_BOUNDS.minZ;

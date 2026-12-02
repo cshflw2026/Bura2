@@ -111,8 +111,39 @@
   - Added 350 m fog-distance block culling (`BLOCK_CULL_DIST`) alongside camera frustum culling in `src/district-buildings.js`.
   - Verified 5-minute (18,000-step) full-district simulation across waterfront, inland avenues, cross streets, on-foot walks, traffic + FIFO mutex, pedestrians, police pursuits, and deliveries (`43/43` `node --test tests/*.test.mjs`, `node scripts/validate.mjs`, all `src/*.js` < 400 lines).
   - Verified `node scripts/build-static.mjs`, `node scripts/stamp-sw.mjs dist/sw.js`, and 844×390 SwiftShader Chromium capture (`node scripts/capture-screens.mjs dist screens`): `waterfront` (`173 draws / 312,246 tris`), `inland-buildings` (`189 draws / 385,128 tris`), `intersection-traffic` (`182 draws / 331,172 tris`), `delivery-minimap` (`178 draws / 272,101 tris`), `?debug` (`177 draws / 289,238 tris`), delivery payout, portrait blocker, offline SW reload, zero console/page/network errors, and inspected all 4 screenshots.
+- **128 m spatial chunking & 120 m LOD culling (`src/world-chunks.js`, `src/district-buildings.js`, `src/harbor.js`, `src/scene.js`, `tests/chunks.test.mjs`, `sw.js`)**:
+  - Split district buildings and props (`palms`, `planters`, `cypresses`, `lamps`, `bollards`, `rocks`) into `128 m` chunks (`assignDistrictToChunks`, `selectChunkVisibility`), hidden beyond `220 m` or outside camera frustum, with chunks `> 120 m` swapping to merged low-detail tree/lamp & building silhouettes.
+  - Verified `45/45` `node --test tests/*.test.mjs` (unique chunk membership, deterministic visibility, `<= 12` visible chunks over full district path) and `node scripts/validate.mjs`.
+  - Measured before vs. after SwiftShader render stats:
+    - `inland-buildings` (busiest view): `189 -> 107` draws, `385,128 -> 140,753` tris
+    - `waterfront`: `173 -> 96` draws, `312,246 -> 84,430` tris
+    - `intersection-traffic`: `182 -> 103` draws, `331,172 -> 122,645` tris
+    - `delivery-minimap`: `178 -> 128` draws, `272,101 -> 108,190` tris
+    - `?debug`: `177 -> 122` draws, `289,238 -> 85,177` tris
+- **Versioned save schema & migration (`src/save-schema.js`, `tests/save.test.mjs`, `sw.js`)**:
+  - Added pure schema v2 (`seed`, integer `walletCents`, clamped simulation `playTimeMs`, delivery `runsCompleted`/`runsFailed`/`recentAgesSec`, `settings`, reserved `ownedVehicles: []`), `v1 -> v2` migration, 13-case strict import rejection, and `0..50 ms` clamped simulation-time accumulator (zero device clock reads).
+  - Verified `49/49` `node --test tests/*.test.mjs` and `node scripts/validate.mjs`.
+- **Save persistence adapter, autosave & settings menu (`src/save-storage.js`, `src/hud-settings.js`, `src/i18n.js`, `src/main.js`, `index.html`, `styles/app.css`, `tests/save-storage.test.mjs`, `sw.js`)**:
+  - Added `localStorage` adapter with 5 s debounced autosave, `visibilitychange`/`pagehide` immediate flushes, in-memory fallback, and localized non-blocking `#save-warning` banner on storage errors; player spawns cleanly at safe start restoring wallet/counters without mid-chase or active delivery state.
+  - Added `#pause-settings-view` inside the pause modal with Croatian/English toggle, sound toggle (default OFF), JSON save export, validated JSON file-picker import (never overwriting on invalid payload), and inline two-step progress reset confirm (`>= 46 px` buttons).
+  - Verified `51/51` `node --test tests/*.test.mjs` and `node scripts/validate.mjs` with all `src/*.js` modules < 400 lines.
+- **Building base plinths, facade variety & bump clamping (`src/district-buildings.js`, `src/district-layout.js`, `src/interactions.js`, `tests/district.test.mjs`)**:
+  - Merged a ground-level stone plinth/step strip (`w + 0.044`, `d + 0.044`, `h = 0.036`) sampling existing stone foundation UVs directly into each base building geometry (0 extra draw calls).
+  - Enforced `edgeKey` neighbor tracking in `generateDistrictLayout` so consecutive buildings along every block edge never share `modelKey` or `pal`, verified across 5 distinct seeds.
+  - Added `clampPointToPolyList` on bumped vehicles in `resolvePlayerCarVsTraffic`/`resolvePlayerCarVsPolice` so high-speed collisions cannot push cars off `drivablePolys`.
+  - Verified `52/52` `node --test tests/*.test.mjs` and `node scripts/validate.mjs` with all 39 `src/*.js` modules < 400 lines (`9759` total lines).
+- **Final browser verification (`scripts/capture-screens.mjs`, `dist/`, `screens/`)**:
+  - Built static `dist/`, stamped `dist/sw.js`, and verified 844×390 SwiftShader Chromium (`0` page/console/network errors):
+    - `waterfront`: `101` draws / `102,664` tris
+    - `inland-buildings` (busiest avenue): `109` draws / `160,418` tris (down from `189` draws / `385,128` tris)
+    - `intersection-traffic`: `104` draws / `127,467` tris
+    - `delivery-minimap`: `126` draws / `102,506` tris
+    - `building-base`: `126` draws / `110,798` tris (`5/21` visible chunks <= 12)
+    - `?debug`: `125` draws / `90,061` tris
+  - Automated checks passed: settings buttons >=44 px & non-overlapping, language/sound toggles, JSON export, invalid JSON import rejection without overwrite, valid JSON import restore, 10 open/close cycles with 0 DOM growth, simulated storage warning & recovery, save persistence across browser reload spawning safely (`ON_FOOT`, `CLEAN`, `IDLE`), two-step reset confirm, portrait blocker, and offline SW reload; visually inspected all 6 screenshots (`screens/01`–`06`).
 
 ## Known Issues / Unverified
 - No git repository / GitHub Pages remote exists in this sandbox.
-- Real-phone hardware FPS and physical touchscreen ergonomics are unverified in sandbox (verified via SwiftShader 844×390 headless Chromium + pointer/touch events only).
+- Real-phone hardware FPS, physical touchscreen feel, and private-browsing `localStorage` quota quirks are unverified in sandbox (verified via SwiftShader 844×390 headless Chromium + simulated storage failure only).
+
 

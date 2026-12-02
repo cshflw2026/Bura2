@@ -56,6 +56,34 @@ test('district layout deterministically fills blocks with >=3 building variants 
   }
 });
 
+test('facade variety prevents identical adjacent model and color along every block edge across 5 seeds', () => {
+  const seeds = [19730517, 101, 4242, 99991, 20261202];
+  for (const seed of seeds) {
+    const graph = createRoadGraph(seed);
+    const layout = generateDistrictLayout(graph, seed);
+    const byEdge = new Map();
+    for (const b of layout.buildings) {
+      if (!b.edgeKey) continue;
+      if (!byEdge.has(b.edgeKey)) byEdge.set(b.edgeKey, []);
+      byEdge.get(b.edgeKey).push(b);
+    }
+    assert.ok(byEdge.size >= 16, `Expected >=16 block edges for seed ${seed}`);
+    for (const [edgeKey, list] of byEdge.entries()) {
+      for (let i = 0; i + 1 < list.length; i++) {
+        const cur = list[i];
+        const next = list[i + 1];
+        assert.equal(
+          cur.modelKey === next.modelKey && cur.pal === next.pal,
+          false,
+          `Seed ${seed} edge ${edgeKey} placed identical adjacent building+palette (${cur.modelKey}, ${cur.pal})`
+        );
+        assert.notEqual(cur.modelKey, next.modelKey, `Seed ${seed} edge ${edgeKey} repeated modelKey ${cur.modelKey}`);
+        assert.notEqual(cur.pal, next.pal, `Seed ${seed} edge ${edgeKey} repeated palette ${cur.pal}`);
+      }
+    }
+  }
+});
+
 test('5-minute (18,000-step) full-district simulation keeps pools constant, invariants clean, and flat step latency', () => {
   const layout = generateDistrictLayout(DEFAULT_ROAD_GRAPH, SAVE_SEED);
   const colliders = { boxes: layout.buildingBoxes, circles: layout.propColliders };

@@ -43,70 +43,39 @@ import { createPoliceState, resetPoliceState } from './police.js';
 import { createDeliveryState, resetDeliveryToIdle, stepDelivery } from './delivery.js';
 import { createDeliveryHudController } from './hud-delivery.js';
 import { createMinimapController } from './hud-minimap.js';
-import {
-  collectHudElements,
-  applyHudTranslations,
-  createLawHudController,
-  stepLawSystem,
-} from './hud-wanted.js';
+import { bindSaveLifecycle, createInstallHelper, createSettingsController } from './hud-settings.js';
+import { advancePlayTimeMs, applySaveToGameState, createDefaultSaveData, extractSaveSnapshot } from './save-schema.js';
+import { createSaveStorageAdapter } from './save-storage.js';
+import { collectHudElements, applyHudTranslations, createLawHudController, stepLawSystem } from './hud-wanted.js';
 
 const params = new URLSearchParams(window.location.search);
 const isDebug = params.has('debug');
 
 let currentLang = detectInitialLang();
 let paused = false;
-let deferredInstallPrompt = null;
 
 const el = collectHudElements();
-
 const _camTargetScratch = { posX: 0, posY: 0, posZ: 0, lookX: 0, lookY: 0, lookZ: 0 };
 const _zeroInput = { moveX: 0, moveY: 0, sprint: false, steer: 0, throttle: 0, brake: 0, lookDeltaYaw: 0, lookDeltaPitch: 0 };
 
-function isStandaloneMode() {
-  return (
-    window.matchMedia('(display-mode: standalone)').matches ||
-    window.matchMedia('(display-mode: fullscreen)').matches ||
-    window.navigator.standalone === true
-  );
-}
-
-function isIOS() {
-  return /iphone|ipad|ipod/i.test(window.navigator.userAgent);
-}
-
-function updateInstallUI() {
-  if (isStandaloneMode()) {
-    el.btnInstall.hidden = true;
-    el.iosHint.hidden = true;
-    return;
-  }
-  el.btnInstall.hidden = !(deferredInstallPrompt || isIOS());
-}
-
 const applyTranslations = (isNight) => applyHudTranslations(el, currentLang, isNight);
-
-window.addEventListener('beforeinstallprompt', (e) => {
-  e.preventDefault();
-  deferredInstallPrompt = e;
-  updateInstallUI();
-});
-
-window.addEventListener('appinstalled', () => {
-  deferredInstallPrompt = null;
-  updateInstallUI();
-});
+const installHelper = createInstallHelper(el);
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {
-      // Service worker registration failure should not block gameplay.
-    });
+    navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
   });
 }
 
 async function boot() {
+  const saveAdapter = createSaveStorageAdapter();
+  const loadedSave = saveAdapter.load();
+  const initialSave = loadedSave.saveData;
+  let saveSettings = initialSave ? { ...initialSave.settings } : createDefaultSaveData({ lang: currentLang }).settings;
+  let playTimeMs = initialSave ? initialSave.playTimeMs : 0;
+  currentLang = saveSettings.lang;
   applyTranslations(false);
-  updateInstallUI();
+  installHelper.updateUI();
 
   const world = await createHarborScene(el.canvas);
   const car = createCarState();
@@ -117,6 +86,7 @@ async function boot() {
   const crimes = createCrimeDetectorState();
   const police = createPoliceState(SAVE_SEED);
   const delivery = createDeliveryState(SAVE_SEED);
+  if (initialSave) applySaveToGameState(initialSave, { wanted, delivery });
   const lawHud = createLawHudController(el);
   const deliveryHud = createDeliveryHudController();
   const minimap = createMinimapController(document.getElementById('minimap'));
@@ -161,26 +131,15 @@ async function boot() {
     return started;
   }
 
-  function setPaused(nextPaused) {
-    paused = nextPaused;
-    el.pauseModal.hidden = !paused;
-    if (paused) {
-      inputs.clear();
-      updateInstallUI();
-    }
+  function buildSnapshot() {
+    saveSettings.lang = currentLang;
+    return extractSaveSnapshot({ seed: SAVE_SEED, playTimeMs, wanted, delivery, settings: saveSettings });
   }
+  const { syncWarning: syncSaveWarning, stepAutosave } = bindSaveLifecycle(el, saveAdapter, buildSnapshot, () => currentLang, wanted, delivery, playTimeMs);
 
-  inputs = createInputController(el, handleContextAction, () => setPaused(!paused));
-
-  el.btnPause.addEventListener('click', () => setPaused(true));
-  el.btnResume.addEventListener('click', () => setPaused(false));
-  function resetPoolInPlace(state, fresh) {
-    for (let i = 0; i < state.pool.length; i++) Object.assign(state.pool[i], fresh.pool[i]);
-    state.rng = fresh.rng;
-    state.activeCount = 0;
-  }
-
-  el.btnRestart.addEventListener('click', () => {
+  function resetWorldToSafeStart(keepProgress) {
+    const savedWallet = wanted.walletCents;
+    const savedDelivery = { simTime: delivery.simTime, runsCompleted: delivery.runsCompleted, runsFailed: delivery.runsFailed, completedSimTimes: delivery.completedSimTimes.slice() };
     resetCarState(car);
     resetPlayerState(player);
     resetPoolInPlace(traffic, createTrafficState(SAVE_SEED));
@@ -190,6 +149,10 @@ async function boot() {
     Object.assign(crimes, createCrimeDetectorState());
     resetPoliceState(police, SAVE_SEED);
     resetDeliveryToIdle(delivery, true, SAVE_SEED);
+    if (keepProgress) {
+      wanted.walletCents = savedWallet;
+      Object.assign(delivery, savedDelivery);
+    }
     lawHud.reset();
     deliveryHud.reset();
     seedInitialTraffic(traffic, { x: player.x, z: player.z }, car, player);
@@ -200,6 +163,77 @@ async function boot() {
     lawHud.sync(wanted, currentLang, true);
     deliveryHud.sync(delivery, player, car, camState, currentLang, true);
     minimap.sync(player, car, camState, delivery, police);
+  }
+
+  const settingsUI = createSettingsController({
+    getLang: () => currentLang,
+    getSettings: () => saveSettings,
+    getSnapshot: buildSnapshot,
+    onLanguageToggle: () => {
+      currentLang = currentLang === 'hr' ? 'en' : 'hr';
+      saveSettings.lang = currentLang;
+      try { localStorage.setItem('lukavala_lang', currentLang); } catch { /* ignore */ }
+      applyTranslations(world.getNightMode());
+      refreshHudMode(true);
+      lawHud.sync(wanted, currentLang, true);
+      deliveryHud.sync(delivery, player, car, camState, currentLang, true);
+      minimap.setLang(currentLang);
+      syncSaveWarning();
+      saveAdapter.flushNow(performance.now(), buildSnapshot);
+      syncSaveWarning();
+    },
+    onSoundToggle: () => {
+      saveSettings.sound = !saveSettings.sound;
+      saveAdapter.flushNow(performance.now(), buildSnapshot);
+      syncSaveWarning();
+    },
+    onImportSave: (data) => {
+      playTimeMs = data.playTimeMs;
+      saveSettings = { ...data.settings };
+      currentLang = saveSettings.lang;
+      try { localStorage.setItem('lukavala_lang', currentLang); } catch { /* ignore */ }
+      resetWorldToSafeStart(false);
+      applySaveToGameState(data, { wanted, delivery });
+      applyTranslations(world.getNightMode());
+      refreshHudMode(true);
+      lawHud.sync(wanted, currentLang, true);
+      deliveryHud.sync(delivery, player, car, camState, currentLang, true);
+      minimap.setLang(currentLang);
+      minimap.sync(player, car, camState, delivery, police);
+      saveAdapter.writeNow(buildSnapshot(), performance.now());
+      syncSaveWarning();
+    },
+    onResetProgress: () => {
+      saveAdapter.clearSave();
+      playTimeMs = 0;
+      saveSettings = createDefaultSaveData({ lang: currentLang }).settings;
+      resetWorldToSafeStart(false);
+      saveAdapter.writeNow(buildSnapshot(), performance.now());
+      syncSaveWarning();
+    },
+  });
+
+  function setPaused(nextPaused) {
+    paused = nextPaused;
+    el.pauseModal.hidden = !paused;
+    if (paused) {
+      settingsUI.showMain();
+      inputs.clear();
+      installHelper.updateUI();
+    }
+  }
+
+  inputs = createInputController(el, handleContextAction, () => setPaused(!paused));
+  el.btnPause.addEventListener('click', () => setPaused(true));
+  el.btnResume.addEventListener('click', () => setPaused(false));
+  function resetPoolInPlace(state, fresh) {
+    for (let i = 0; i < state.pool.length; i++) Object.assign(state.pool[i], fresh.pool[i]);
+    state.rng = fresh.rng;
+    state.activeCount = 0;
+  }
+
+  el.btnRestart.addEventListener('click', () => {
+    resetWorldToSafeStart(true);
     setPaused(false);
   });
 
@@ -207,30 +241,8 @@ async function boot() {
     const nextNight = !world.getNightMode();
     world.setNightMode(nextNight);
     applyTranslations(nextNight);
+    settingsUI.syncUI();
     refreshHudMode(true);
-  });
-
-  el.btnLang.addEventListener('click', () => {
-    currentLang = currentLang === 'hr' ? 'en' : 'hr';
-    try { localStorage.setItem('lukavala_lang', currentLang); } catch { /* ignore */ }
-    applyTranslations(world.getNightMode());
-    refreshHudMode(true);
-    lawHud.sync(wanted, currentLang, true);
-    deliveryHud.sync(delivery, player, car, camState, currentLang, true);
-    minimap.setLang(currentLang);
-  });
-
-  el.btnInstall.addEventListener('click', async () => {
-    if (deferredInstallPrompt) {
-      await deferredInstallPrompt.prompt();
-      const choice = await deferredInstallPrompt.userChoice;
-      if (choice && choice.outcome === 'accepted') {
-        deferredInstallPrompt = null;
-      }
-      updateInstallUI();
-    } else if (isIOS()) {
-      el.iosHint.hidden = !el.iosHint.hidden;
-    }
   });
 
   window.addEventListener('resize', () => world.resize());
@@ -243,22 +255,15 @@ async function boot() {
   let renderCount = 0;
 
   window.__LUKA_VALA__ = {
-    getCar: () => car,
-    getPlayer: () => player,
-    getTraffic: () => traffic,
-    getPedestrians: () => pedestrians,
-    getPolice: () => police,
-    getWanted: () => wanted,
-    getDelivery: () => delivery,
-    getMode: () => player.mode,
-    getCamera: () => camState,
-    getBuildingBoxes: () => world.buildingBoxes,
-    getNightMode: () => world.getNightMode(),
-    getRenderCount: () => renderCount,
-    getRenderStats: () => ({ ...world.renderer.info.render }),
-    enterOrExit: handleContextAction,
-    setNightMode: (night) => { world.setNightMode(night); applyTranslations(night); },
-    setPaused,
+    getCar: () => car, getPlayer: () => player, getTraffic: () => traffic, getPedestrians: () => pedestrians,
+    getPolice: () => police, getWanted: () => wanted, getDelivery: () => delivery, getMode: () => player.mode,
+    getCamera: () => camState, getBuildingBoxes: () => world.buildingBoxes, getNightMode: () => world.getNightMode(),
+    getRenderCount: () => renderCount, getRenderStats: () => ({ ...world.renderer.info.render }),
+    getChunkStats: () => (world.getChunkStats ? world.getChunkStats() : null),
+    getPlayTimeMs: () => playTimeMs, getSaveSnapshot: buildSnapshot,
+    flushSaveNow: () => { saveAdapter.flushNow(performance.now(), buildSnapshot); syncSaveWarning(); },
+    simulateStorageFailure: (fail) => { saveAdapter.setSimulatedFailure(fail); syncSaveWarning(); },
+    enterOrExit: handleContextAction, setNightMode: (night) => { world.setNightMode(night); applyTranslations(night); }, setPaused,
   };
 
   let lastTime = performance.now();
@@ -267,6 +272,8 @@ async function boot() {
   let lastSpeedDisplayed = -1;
   let debugAccum = 0;
 
+  settingsUI.syncUI();
+  syncSaveWarning();
   refreshHudMode(true);
   lawHud.sync(wanted, currentLang, true);
   deliveryHud.sync(delivery, player, car, camState, currentLang, true);
@@ -284,6 +291,7 @@ async function boot() {
     const elapsed = (now - startTime) * 0.001;
 
     if (!paused) {
+      playTimeMs = advancePlayTimeMs(playTimeMs, rawDtMs);
       const bustedLock = wanted.status === WANTED_STATES.BUSTED;
       const frameInput = bustedLock ? _zeroInput : inputs.sample();
       if (player.mode === PLAYER_MODES.ON_FOOT) {
@@ -335,6 +343,7 @@ async function boot() {
       lawHud.sync(wanted, currentLang, false);
       deliveryHud.sync(delivery, player, car, camState, currentLang, false);
       minimap.sync(player, car, camState, delivery, police);
+      stepAutosave(now, playTimeMs, wanted, delivery);
     }
 
     world.syncFrame(car, player, traffic, pedestrians, police, camState, elapsed, paused ? 0 : dt, delivery);

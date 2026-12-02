@@ -61,7 +61,7 @@ function computeBuildingAABB(x, z, rotY, spec, scaleX, scaleY, scaleZ) {
   };
 }
 
-function tryAddBuilding(buildings, boxes, blockBoxes, drivablePolys, blk, x, z, rotY, spec, pal, scaleX, scaleY, scaleZ) {
+function tryAddBuilding(buildings, boxes, blockBoxes, drivablePolys, blk, x, z, rotY, spec, pal, scaleX, scaleY, scaleZ, edgeKey = '') {
   const box = computeBuildingAABB(x, z, rotY, spec, scaleX, scaleY, scaleZ);
   if (
     box.minX < blk.buildMinX - 0.1 ||
@@ -79,6 +79,7 @@ function tryAddBuilding(buildings, boxes, blockBoxes, drivablePolys, blk, x, z, 
   blockBoxes.push(box);
   buildings.push({
     blockId: blk.id,
+    edgeKey,
     modelKey: spec.key,
     isCom: spec.isCom,
     pal,
@@ -107,6 +108,20 @@ export function generateDistrictLayout(graph, seed = SAVE_SEED) {
     blockBoxMap.set(blk.id, blkBoxes);
 
     const pickSpec = () => BUILDING_SPECS[rng.int(0, BUILDING_SPECS.length - 1)];
+    const pickDistinct = (prev) => {
+      let spec = pickSpec();
+      let pal = rng.int(0, 3);
+      if (prev) {
+        if (spec.key === prev.modelKey) {
+          const idx = BUILDING_SPECS.indexOf(spec);
+          spec = BUILDING_SPECS[(idx + 1 + rng.int(0, BUILDING_SPECS.length - 2)) % BUILDING_SPECS.length];
+        }
+        if (pal === prev.pal) {
+          pal = (prev.pal + 1 + rng.int(0, 2)) % 4;
+        }
+      }
+      return { spec, pal };
+    };
     const pickScale = (spec, allowTall = true) => {
       const xz = spec.isCom ? rng.range(10.5, 13.5) : rng.range(8.6, 10.6);
       const tierIdx = allowTall ? rng.int(0, 2) : rng.int(0, 1);
@@ -115,52 +130,68 @@ export function generateDistrictLayout(graph, seed = SAVE_SEED) {
     };
 
     if (blk.isEdgeStrip) {
-      // Far-east edge street buildings facing west (-X) toward x = 390
       let curZ = blk.buildMinZ + 8.5;
+      let prevEdge = null;
       while (curZ <= blk.buildMaxZ - 8.5) {
-        const spec = pickSpec();
-        const pal = rng.int(0, 3);
+        const { spec, pal } = pickDistinct(prevEdge);
         const { sx, sy, sz } = pickScale(spec, true);
         const cx = blk.buildMinX + spec.halfZ * sz + 0.5;
-        tryAddBuilding(buildings, buildingBoxes, blkBoxes, graph.drivablePolys, blk, cx, curZ, -Math.PI / 2, spec, pal, sx, sy, sz);
+        if (tryAddBuilding(buildings, buildingBoxes, blkBoxes, graph.drivablePolys, blk, cx, curZ, -Math.PI / 2, spec, pal, sx, sy, sz, `${blk.id}:edge`)) {
+          prevEdge = { modelKey: spec.key, pal };
+        }
         curZ += 17.5 + rng.range(0.5, 3.0);
       }
     } else {
       // 1. West perimeter row (facing -X street, including waterfront!)
       let zW = blk.buildMinZ + 9.0;
+      let prevW = null;
       while (zW <= blk.buildMaxZ - 9.0) {
-        const spec = pickSpec();
-        const pal = rng.int(0, 3);
+        const { spec, pal } = pickDistinct(prevW);
         const { sx, sy, sz } = pickScale(spec, true);
         const cx = blk.buildMinX + spec.halfZ * sz + rng.range(0.2, 1.2);
-        tryAddBuilding(buildings, buildingBoxes, blkBoxes, graph.drivablePolys, blk, cx, zW, -Math.PI / 2, spec, pal, sx, sy, sz);
+        if (tryAddBuilding(buildings, buildingBoxes, blkBoxes, graph.drivablePolys, blk, cx, zW, -Math.PI / 2, spec, pal, sx, sy, sz, `${blk.id}:west`)) {
+          prevW = { modelKey: spec.key, pal };
+        }
         zW += 17.0 + rng.range(0.5, 2.5);
       }
 
       // 2. East perimeter row (facing +X street)
       let zE = blk.buildMinZ + 9.0;
+      let prevE = null;
       while (zE <= blk.buildMaxZ - 9.0) {
-        const spec = pickSpec();
-        const pal = rng.int(0, 3);
+        const { spec, pal } = pickDistinct(prevE);
         const { sx, sy, sz } = pickScale(spec, true);
         const cx = blk.buildMaxX - spec.halfZ * sz - rng.range(0.2, 1.2);
-        tryAddBuilding(buildings, buildingBoxes, blkBoxes, graph.drivablePolys, blk, cx, zE, Math.PI / 2, spec, pal, sx, sy, sz);
+        if (tryAddBuilding(buildings, buildingBoxes, blkBoxes, graph.drivablePolys, blk, cx, zE, Math.PI / 2, spec, pal, sx, sy, sz, `${blk.id}:east`)) {
+          prevE = { modelKey: spec.key, pal };
+        }
         zE += 17.0 + rng.range(0.5, 2.5);
       }
 
-      // 3. South & North cross-street perimeter rows
+      // 3. South cross-street perimeter row
       let xS = blk.buildMinX + 24.0;
+      let prevS = null;
       while (xS <= blk.buildMaxX - 24.0) {
-        const specS = pickSpec();
+        const { spec: specS, pal: palS } = pickDistinct(prevS);
         const sS = pickScale(specS, true);
         const czS = blk.buildMinZ + specS.halfZ * sS.sz + rng.range(0.2, 1.0);
-        tryAddBuilding(buildings, buildingBoxes, blkBoxes, graph.drivablePolys, blk, xS, czS, Math.PI, specS, rng.int(0, 3), sS.sx, sS.sy, sS.sz);
+        if (tryAddBuilding(buildings, buildingBoxes, blkBoxes, graph.drivablePolys, blk, xS, czS, Math.PI, specS, palS, sS.sx, sS.sy, sS.sz, `${blk.id}:south`)) {
+          prevS = { modelKey: specS.key, pal: palS };
+        }
+        xS += 20.0 + rng.range(1.0, 4.0);
+      }
 
-        const specN = pickSpec();
+      // 4. North cross-street perimeter row
+      let xN = blk.buildMinX + 24.0;
+      let prevN = null;
+      while (xN <= blk.buildMaxX - 24.0) {
+        const { spec: specN, pal: palN } = pickDistinct(prevN);
         const sN = pickScale(specN, true);
         const czN = blk.buildMaxZ - specN.halfZ * sN.sz - rng.range(0.2, 1.0);
-        tryAddBuilding(buildings, buildingBoxes, blkBoxes, graph.drivablePolys, blk, xS + rng.range(-2, 2), czN, 0, specN, rng.int(0, 3), sN.sx, sN.sy, sN.sz);
-        xS += 20.0 + rng.range(1.0, 4.0);
+        if (tryAddBuilding(buildings, buildingBoxes, blkBoxes, graph.drivablePolys, blk, xN + rng.range(-2, 2), czN, 0, specN, palN, sN.sx, sN.sy, sN.sz, `${blk.id}:north`)) {
+          prevN = { modelKey: specN.key, pal: palN };
+        }
+        xN += 20.0 + rng.range(1.0, 4.0);
       }
 
       // 4. Inner courtyard townhouses & villas so blocks look solid from every angle

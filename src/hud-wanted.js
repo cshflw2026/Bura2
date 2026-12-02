@@ -39,6 +39,7 @@ export function collectHudElements() {
     debugOverlay: byId('debug-overlay'), wantedHud: byId('wanted-hud'),
     wantedBar: byId('wanted-bar'), wantedStars: byId('wanted-stars'),
     walletValue: byId('wallet-value'), lawToast: byId('law-toast'), bustedFade: byId('busted-fade'),
+    saveWarning: byId('save-warning'),
   };
 }
 
