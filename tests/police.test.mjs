@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { SAVE_SEED } from '../src/rng.js';
+import { DEFAULT_ROAD_GRAPH, isPointInPolyList } from '../src/road-graph.js';
+import { generateDistrictLayout } from '../src/district-layout.js';
 import { createCarState, stepCarPhysics, resetCarState, WORLD_BOUNDS } from '../src/physics.js';
 import { createPlayerState, PLAYER_MODES, stepPlayerOnFoot } from '../src/player.js';
 import { createTrafficState, seedInitialTraffic, stepTraffic, TRAFFIC_CONFIG } from '../src/traffic.js';
@@ -287,6 +289,60 @@ test('on-foot officers stay >=0.7m apart from all characters, stop at >=1.5m fro
         if (!b.active) continue;
         const dPair = Math.hypot(a.x - b.x, a.z - b.z);
         assert.ok(dPair >= 0.70, `Officers ${i}&${j} closer than 0.7m: ${dPair}`);
+      }
+    }
+  }
+});
+
+test('inland cruisers stay inside drivablePolys and officers steer around district buildings', () => {
+  const layout = generateDistrictLayout(DEFAULT_ROAD_GRAPH);
+  const colliders = { boxes: layout.buildingBoxes, circles: layout.propColliders };
+  const police = createPoliceState(SAVE_SEED);
+  const wanted = createWantedState();
+  const player = createPlayerState();
+  const car = createCarState();
+
+  player.mode = PLAYER_MODES.DRIVING;
+  car.x = 195;
+  car.z = 120;
+  car.heading = 0;
+  car.speed = 12;
+  registerWitnessedCrime(wanted, 2);
+
+  for (let s = 0; s < 300; s++) {
+    car.z = 120 + (s / 300) * 80;
+    if (s > 180) {
+      car.z = 200;
+      car.x = 195 + ((s - 180) / 120) * 60;
+      car.heading = Math.PI * 0.5;
+    }
+    stepPolice(police, 1 / 30, wanted, player, car, colliders, null);
+    for (let i = 0; i < police.cruisers.length; i++) {
+      const u = police.cruisers[i];
+      if (!u.active) continue;
+      assert.ok(
+        isPointInPolyList(u.x, u.z, DEFAULT_ROAD_GRAPH.drivablePolys, 0.2),
+        `Cruiser ${i} left drivablePolys at (${u.x.toFixed(2)}, ${u.z.toFixed(2)})`
+      );
+    }
+  }
+
+  // On-foot officer near building corner must clear boxes cleanly
+  player.mode = PLAYER_MODES.ON_FOOT;
+  player.visible = true;
+  player.x = 190;
+  player.z = 15;
+  police.cruisers[0].x = 195;
+  police.cruisers[0].z = 12;
+  police.cruisers[0].speed = 0;
+  for (let s = 0; s < 120; s++) {
+    stepPolice(police, 1 / 30, wanted, player, car, colliders, null);
+    for (let i = 0; i < police.officers.length; i++) {
+      const o = police.officers[i];
+      if (!o.active) continue;
+      for (const b of layout.buildingBoxes) {
+        const inside = o.x > b.minX + 0.05 && o.x < b.maxX - 0.05 && o.z > b.minZ + 0.05 && o.z < b.maxZ - 0.05;
+        assert.equal(inside, false, `Officer ${i} entered building box at (${o.x}, ${o.z})`);
       }
     }
   }

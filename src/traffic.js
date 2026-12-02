@@ -1,61 +1,70 @@
 /**
- * Pure ambient traffic planner: pooled lane-following vehicles, gap keeping,
- * obstacle braking, seeded streaming, and distance-based behavior LOD.
+ * Pure graph-based ambient traffic planner with intersection FIFO mutex,
+ * lane keeping, gap keeping, obstacle braking, seeded streaming, and LOD.
  * Zero DOM, zero WebGL, zero per-frame heap allocations.
  */
 
 import { SAVE_SEED, createSeededRng } from './rng.js';
+import { DEFAULT_ROAD_GRAPH } from './road-graph.js';
+import { findMatchingEdge } from './road-routing.js';
+import {
+  createIntersectionMutexState,
+  stepIntersectionMutex,
+  tryEnterIntersection,
+  releaseIntersection,
+  releaseVehicleFromAllIntersections,
+} from './traffic-mutex.js';
 
 export const TRAFFIC_CONFIG = {
   poolSize: 8,
   targetActive: 6,
   laneOffsetX: 2.15,
-  minSpeedMs: 25 / 3.6, // 25 km/h (~6.94 m/s)
-  maxSpeedMs: 45 / 3.6, // 45 km/h (12.5 m/s)
+  minSpeedMs: 25 / 3.6,
+  maxSpeedMs: 45 / 3.6,
   accel: 5.5,
   brakeDecel: 16.0,
   minGapMeters: 7.5,
   carLength: 4.0,
   carRadius: 1.05,
-  streetMinZ: -114.0,
-  streetMaxZ: 114.0,
+  streetMinZ: -313.0,
+  streetMaxZ: 313.0,
   spawnMinAhead: 46.0,
-  spawnMaxAhead: 96.0,
-  despawnDist: 108.0,
+  spawnMaxAhead: 120.0,
+  despawnDist: 155.0,
   lodDistance: 40.0,
   lodStepInterval: 0.1,
   variantCount: 6,
 };
 
+function wrapAngle(a) {
+  let r = a;
+  while (r > Math.PI) r -= Math.PI * 2;
+  while (r < -Math.PI) r += Math.PI * 2;
+  return r;
+}
+
 function createTrafficCar(slotIndex) {
   return {
-    id: slotIndex,
-    active: false,
-    lane: 0, // 0 = -Z (x = -2.15, heading = Math.PI), 1 = +Z (x = +2.15, heading = 0)
-    dir: -1,
-    x: 0,
-    y: 0,
-    z: 0,
-    heading: Math.PI,
-    speed: 0,
-    targetSpeed: 9.0,
-    wheelSpin: 0,
-    steerAngle: 0,
-    braking: false,
+    id: slotIndex, active: false, lane: 0, dir: -1, edgeId: null, nextEdgeId: null, s: 0,
+    phase: 'EDGE', holdingNodeId: null, crossT: 0, crossLen: 10,
+    crossStartX: 0, crossStartZ: 0, crossStartH: 0,
+    crossCtrlX: 0, crossCtrlZ: 0, crossEndX: 0, crossEndZ: 0, crossEndH: 0,
+    x: 0, y: 0, z: 0, heading: Math.PI, speed: 0, targetSpeed: 9.0,
+    wheelSpin: 0, steerAngle: 0, braking: false,
     variant: slotIndex % TRAFFIC_CONFIG.variantCount,
-    lodAccum: 0,
-    isLodFar: false,
-    bumpTimer: 0,
+    lodAccum: 0, isLodFar: false, bumpTimer: 0,
   };
 }
 
-export function createTrafficState(seed = SAVE_SEED) {
+export function createTrafficState(seed = SAVE_SEED, graph = DEFAULT_ROAD_GRAPH) {
   const pool = [];
   for (let i = 0; i < TRAFFIC_CONFIG.poolSize; i++) {
     pool.push(createTrafficCar(i));
   }
   return {
     pool,
+    graph,
+    mutex: createIntersectionMutexState(graph),
     rng: createSeededRng((seed ^ 0x9E3779B9) >>> 0),
     activeCount: 0,
     spawnCount: 0,
@@ -63,54 +72,67 @@ export function createTrafficState(seed = SAVE_SEED) {
   };
 }
 
-function isLaneClearAt(traffic, lane, z, minCenterGap, playerCar, player) {
+function extractFocus(focusOrPos, playerCar, player) {
+  if (focusOrPos && typeof focusOrPos === 'object') {
+    return { x: focusOrPos.x || 0, z: focusOrPos.z || 0 };
+  }
+  const z = typeof focusOrPos === 'number' ? focusOrPos : 0;
+  const x = player && player.visible ? player.x : (playerCar ? playerCar.x : 0);
+  return { x, z };
+}
+
+function isPointClearForCar(traffic, x, z, minGap, playerCar, player, ignoreId = -1) {
+  const minSq = minGap * minGap;
   for (let i = 0; i < traffic.pool.length; i++) {
     const c = traffic.pool[i];
-    if (!c.active || c.lane !== lane) continue;
-    if (Math.abs(c.z - z) < minCenterGap) return false;
+    if (!c.active || c.id === ignoreId) continue;
+    const dx = c.x - x;
+    const dz = c.z - z;
+    if (dx * dx + dz * dz < minSq) return false;
   }
-  const laneX = lane === 0 ? -TRAFFIC_CONFIG.laneOffsetX : TRAFFIC_CONFIG.laneOffsetX;
-  if (playerCar && Math.abs(playerCar.x - laneX) < 2.2 && Math.abs(playerCar.z - z) < minCenterGap) {
-    return false;
-  }
-  if (player && player.visible && Math.abs(player.x - laneX) < 1.8 && Math.abs(player.z - z) < 14.0) {
-    return false;
-  }
+  if (playerCar && (playerCar.x - x) ** 2 + (playerCar.z - z) ** 2 < minSq) return false;
+  if (player && player.visible && (player.x - x) ** 2 + (player.z - z) ** 2 < 196) return false;
   return true;
 }
 
-function spawnCar(traffic, carSlot, focusZ, playerCar, player, initialSpread) {
-  const lane = traffic.rng.int(0, 1);
-  const dir = lane === 0 ? -1 : 1;
-  let spawnZ;
+function spawnCar(traffic, carSlot, focusX, focusZ, playerCar, player, initialSpread) {
+  const edges = traffic.graph.edges;
+  let chosen = null;
+  let chosenS = 0;
 
-  if (initialSpread) {
-    const lo = Math.max(TRAFFIC_CONFIG.streetMinZ + 4, focusZ - 90);
-    const hi = Math.min(TRAFFIC_CONFIG.streetMaxZ - 4, focusZ + 90);
-    spawnZ = traffic.rng.range(lo, hi);
-  } else {
-    // Spawn ahead of traffic flow relative to player window (or behind in opposite direction outside view)
-    const dist = traffic.rng.range(TRAFFIC_CONFIG.spawnMinAhead, TRAFFIC_CONFIG.spawnMaxAhead);
-    const side = traffic.rng.next() < 0.72 ? -dir : dir;
-    spawnZ = focusZ + side * dist;
+  for (let tries = 0; tries < 14; tries++) {
+    const e = edges[traffic.rng.int(0, edges.length - 1)];
+    if (e.travelLength < 18) continue;
+    const s = traffic.rng.range(6, e.travelLength - 6);
+    const sx = e.startX + e.fx * s;
+    const sz = e.startZ + e.fz * s;
+    const d = Math.hypot(sx - focusX, sz - focusZ);
+    if (initialSpread) {
+      if (d <= 125) { chosen = e; chosenS = s; break; }
+    } else if (d >= TRAFFIC_CONFIG.spawnMinAhead && d <= TRAFFIC_CONFIG.spawnMaxAhead) {
+      chosen = e; chosenS = s; break;
+    }
   }
+  if (!chosen) return false;
 
-  if (spawnZ < TRAFFIC_CONFIG.streetMinZ + 2 || spawnZ > TRAFFIC_CONFIG.streetMaxZ - 2) {
-    return false;
-  }
-
-  const requiredGap = TRAFFIC_CONFIG.minGapMeters + TRAFFIC_CONFIG.carLength + 4.0;
-  if (!isLaneClearAt(traffic, lane, spawnZ, requiredGap, playerCar, player)) {
+  const sx = chosen.startX + chosen.fx * chosenS;
+  const sz = chosen.startZ + chosen.fz * chosenS;
+  if (!isPointClearForCar(traffic, sx, sz, TRAFFIC_CONFIG.minGapMeters + TRAFFIC_CONFIG.carLength + 4, playerCar, player)) {
     return false;
   }
 
   carSlot.active = true;
-  carSlot.lane = lane;
-  carSlot.dir = dir;
-  carSlot.x = lane === 0 ? -TRAFFIC_CONFIG.laneOffsetX : TRAFFIC_CONFIG.laneOffsetX;
+  carSlot.edgeId = chosen.id;
+  carSlot.nextEdgeId = null;
+  carSlot.s = chosenS;
+  carSlot.phase = 'EDGE';
+  carSlot.holdingNodeId = null;
+  carSlot.lane = chosen.dir < 0 ? 0 : 1;
+  carSlot.dir = chosen.dir;
+  carSlot.x = sx;
   carSlot.y = 0;
-  carSlot.z = spawnZ;
-  carSlot.heading = dir > 0 ? 0 : Math.PI;
+  carSlot.z = sz;
+  carSlot.heading = chosen.heading;
   carSlot.targetSpeed = traffic.rng.range(TRAFFIC_CONFIG.minSpeedMs, TRAFFIC_CONFIG.maxSpeedMs);
   carSlot.speed = carSlot.targetSpeed * 0.9;
   carSlot.wheelSpin = 0;
@@ -118,17 +140,18 @@ function spawnCar(traffic, carSlot, focusZ, playerCar, player, initialSpread) {
   carSlot.braking = false;
   carSlot.variant = traffic.rng.int(0, TRAFFIC_CONFIG.variantCount - 1);
   carSlot.lodAccum = 0;
-  carSlot.isLodFar = Math.abs(spawnZ - focusZ) > TRAFFIC_CONFIG.lodDistance;
+  carSlot.isLodFar = Math.hypot(sx - focusX, sz - focusZ) > TRAFFIC_CONFIG.lodDistance;
   carSlot.bumpTimer = 0;
   traffic.spawnCount += 1;
   return true;
 }
 
-export function seedInitialTraffic(traffic, focusZ, playerCar, player) {
-  for (let attempt = 0; attempt < 40 && countActive(traffic) < TRAFFIC_CONFIG.targetActive; attempt++) {
+export function seedInitialTraffic(traffic, focusOrPos, playerCar, player) {
+  const { x: fx, z: fz } = extractFocus(focusOrPos, playerCar, player);
+  for (let attempt = 0; attempt < 60 && countActive(traffic) < TRAFFIC_CONFIG.targetActive; attempt++) {
     const slot = findInactiveSlot(traffic);
     if (!slot) break;
-    spawnCar(traffic, slot, focusZ, playerCar, player, true);
+    spawnCar(traffic, slot, fx, fz, playerCar, player, true);
   }
   traffic.activeCount = countActive(traffic);
 }
@@ -150,61 +173,102 @@ function countActive(traffic) {
 
 function findNearestAheadGap(traffic, self, playerCar, player, pedestrians) {
   let minCenterDist = 999.0;
-  const selfDir = self.dir;
-  const laneHalfW = 1.65;
+  const sinH = Math.sin(self.heading);
+  const cosH = Math.cos(self.heading);
+  const checkTarget = (tx, tz, latHalf, padSubtract) => {
+    const dx = tx - self.x;
+    const dz = tz - self.z;
+    const ahead = dx * sinH + dz * cosH;
+    if (ahead <= 0.1 || ahead >= minCenterDist) return;
+    const lat = Math.abs(dx * cosH - dz * sinH);
+    if (lat < latHalf) {
+      minCenterDist = Math.max(0.4, ahead - padSubtract);
+    }
+  };
 
-  // 1. Other ambient traffic cars in same lane ahead
   for (let i = 0; i < traffic.pool.length; i++) {
-    const other = traffic.pool[i];
-    if (!other.active || other.id === self.id || other.lane !== self.lane) continue;
-    const ahead = (other.z - self.z) * selfDir;
-    if (ahead > 0 && ahead < minCenterDist) {
-      minCenterDist = ahead;
-    }
+    const o = traffic.pool[i];
+    if (!o.active || o.id === self.id) continue;
+    checkTarget(o.x, o.z, 1.85, 0);
   }
-
-  // 2. Player car ahead in lane (or parked overlapping lane)
-  if (playerCar && Math.abs(playerCar.x - self.x) < laneHalfW) {
-    const ahead = (playerCar.z - self.z) * selfDir;
-    if (ahead > 0 && ahead < minCenterDist) {
-      minCenterDist = ahead;
-    }
-  }
-
-  // 3. Player standing/walking on the road ahead
-  if (player && player.visible && Math.abs(player.x - self.x) < 1.35) {
-    const ahead = (player.z - self.z) * selfDir;
-    if (ahead > 0 && ahead - 1.4 < minCenterDist) {
-      minCenterDist = Math.max(0.5, ahead - 1.4);
-    }
-  }
-
-  // 4. Pedestrians crossing/on the road ahead
+  if (playerCar) checkTarget(playerCar.x, playerCar.z, 1.85, 0);
+  if (player && player.visible) checkTarget(player.x, player.z, 1.4, 1.4);
   if (pedestrians && pedestrians.pool) {
     for (let i = 0; i < pedestrians.pool.length; i++) {
       const p = pedestrians.pool[i];
-      if (!p.active) continue;
-      if (Math.abs(p.x - self.x) < 1.45) {
-        const ahead = (p.z - self.z) * selfDir;
-        if (ahead > 0 && ahead - 1.4 < minCenterDist) {
-          minCenterDist = Math.max(0.5, ahead - 1.4);
-        }
+      if (p.active) checkTarget(p.x, p.z, 1.45, 1.4);
+    }
+  }
+  return minCenterDist;
+}
+
+function chooseNextEdge(traffic, edge) {
+  const node = traffic.graph.nodeById.get(edge.to);
+  if (!node) return null;
+  let cand0 = null;
+  let cand1 = null;
+  let cand2 = null;
+  let count = 0;
+  for (let i = 0; i < node.outEdgeIds.length; i++) {
+    const out = traffic.graph.edgeById.get(node.outEdgeIds[i]);
+    if (out.to === edge.from && node.outEdgeIds.length > 1) continue;
+    if (count === 0) cand0 = out;
+    else if (count === 1) cand1 = out;
+    else cand2 = out;
+    count += 1;
+  }
+  if (count === 0) return traffic.graph.edgeById.get(node.outEdgeIds[0]) || null;
+  const pick = traffic.rng.int(0, count - 1);
+  return pick === 0 ? cand0 : pick === 1 ? cand1 : cand2;
+}
+
+function updateSingleTrafficCar(traffic, c, stepDt, focusX, focusZ, playerCar, player, pedestrians) {
+  if (c.bumpTimer > 0) c.bumpTimer = Math.max(0, c.bumpTimer - stepDt);
+
+  if (!c.edgeId) {
+    const matched = findMatchingEdge(traffic.graph, c.x, c.z, c.dir);
+    if (matched) {
+      c.edgeId = matched.edge.id;
+      c.s = matched.s;
+      c.phase = 'EDGE';
+    }
+  }
+  const edge = c.edgeId ? traffic.graph.edgeById.get(c.edgeId) : null;
+  if (!edge) return;
+
+  let centerGap = findNearestAheadGap(traffic, c, playerCar, player, pedestrians);
+  let waitingMutex = false;
+
+  if (c.phase === 'EDGE') {
+    const remToStop = Math.max(0, edge.travelLength - c.s);
+    if (remToStop <= 2.4) {
+      const nextEdge = chooseNextEdge(traffic, edge);
+      const exitClear = nextEdge && isPointClearForCar(traffic, nextEdge.startX, nextEdge.startZ, 6.2, playerCar, player, c.id);
+      if (exitClear && tryEnterIntersection(traffic.mutex, edge.to, c.id)) {
+        const node = traffic.graph.nodeById.get(edge.to);
+        c.phase = 'CROSSING';
+        c.holdingNodeId = edge.to;
+        c.nextEdgeId = nextEdge.id;
+        c.crossStartX = c.x;
+        c.crossStartZ = c.z;
+        c.crossStartH = c.heading;
+        c.crossEndX = nextEdge.startX;
+        c.crossEndZ = nextEdge.startZ;
+        c.crossEndH = nextEdge.heading;
+        c.crossCtrlX = node.x + (c.crossStartX - node.x + c.crossEndX - node.x) * 0.35;
+        c.crossCtrlZ = node.z + (c.crossStartZ - node.z + c.crossEndZ - node.z) * 0.35;
+        c.crossLen = Math.max(3.0, Math.hypot(c.crossEndX - c.crossStartX, c.crossEndZ - c.crossStartZ) * 1.12);
+        c.crossT = 0;
+      } else {
+        waitingMutex = true;
+        centerGap = Math.min(centerGap, remToStop + TRAFFIC_CONFIG.carLength * 0.72);
       }
     }
   }
 
-  return minCenterDist;
-}
-
-function updateSingleTrafficCar(traffic, c, stepDt, focusZ, playerCar, player, pedestrians) {
-  if (c.bumpTimer > 0) {
-    c.bumpTimer = Math.max(0, c.bumpTimer - stepDt);
-  }
-
-  const centerGap = findNearestAheadGap(traffic, c, playerCar, player, pedestrians);
   const bumperGap = centerGap - TRAFFIC_CONFIG.carLength;
-
-  let desiredSpeed = c.bumpTimer > 0 ? 0.0 : c.targetSpeed;
+  let desiredSpeed = c.bumpTimer > 0 || waitingMutex ? 0.0 : c.targetSpeed;
+  if (c.phase === 'CROSSING') desiredSpeed = Math.min(desiredSpeed, 8.8);
   c.braking = c.bumpTimer > 0;
 
   if (bumperGap < TRAFFIC_CONFIG.minGapMeters * 1.9) {
@@ -212,12 +276,9 @@ function updateSingleTrafficCar(traffic, c, stepDt, focusZ, playerCar, player, p
       desiredSpeed = 0.0;
       c.braking = true;
     } else {
-      const frac =
-        (bumperGap - TRAFFIC_CONFIG.minGapMeters) / (TRAFFIC_CONFIG.minGapMeters * 0.9);
+      const frac = (bumperGap - TRAFFIC_CONFIG.minGapMeters) / (TRAFFIC_CONFIG.minGapMeters * 0.9);
       desiredSpeed = Math.min(desiredSpeed, c.targetSpeed * frac);
-      if (desiredSpeed < c.speed - 0.35) {
-        c.braking = true;
-      }
+      if (desiredSpeed < c.speed - 0.35) c.braking = true;
     }
   }
 
@@ -228,7 +289,6 @@ function updateSingleTrafficCar(traffic, c, stepDt, focusZ, playerCar, player, p
     c.braking = true;
   }
 
-  // Hard anti-overlap clamp with same-lane leader
   let maxMove = c.speed * stepDt;
   const maxAllowedStep = Math.max(0, centerGap - (TRAFFIC_CONFIG.carLength + 0.65));
   if (maxMove > maxAllowedStep) {
@@ -237,52 +297,81 @@ function updateSingleTrafficCar(traffic, c, stepDt, focusZ, playerCar, player, p
     c.braking = true;
   }
 
-  c.z += c.dir * maxMove;
+  if (c.phase === 'EDGE') {
+    c.s = Math.min(edge.travelLength, c.s + maxMove);
+    c.x = edge.startX + edge.fx * c.s;
+    c.z = edge.startZ + edge.fz * c.s;
+    c.heading = edge.heading;
+    c.dir = edge.dir;
+    c.lane = edge.dir < 0 ? 0 : 1;
+  } else {
+    c.crossT = Math.min(1, c.crossT + maxMove / c.crossLen);
+    const t = c.crossT;
+    const inv = 1 - t;
+    c.x = inv * inv * c.crossStartX + 2 * inv * t * c.crossCtrlX + t * t * c.crossEndX;
+    c.z = inv * inv * c.crossStartZ + 2 * inv * t * c.crossCtrlZ + t * t * c.crossEndZ;
+    c.heading = c.crossStartH + wrapAngle(c.crossEndH - c.crossStartH) * t;
+    if (c.crossT >= 1.0) {
+      releaseIntersection(traffic.mutex, c.holdingNodeId, c.id);
+      c.holdingNodeId = null;
+      c.edgeId = c.nextEdgeId;
+      c.nextEdgeId = null;
+      c.phase = 'EDGE';
+      c.s = 0;
+      const next = traffic.graph.edgeById.get(c.edgeId);
+      if (next) {
+        c.x = next.startX;
+        c.z = next.startZ;
+        c.heading = next.heading;
+        c.dir = next.dir;
+        c.lane = next.dir < 0 ? 0 : 1;
+      }
+    }
+  }
+
   c.wheelSpin += maxMove / traffic.wheelRadius;
-  c.isLodFar = Math.abs(c.z - focusZ) > TRAFFIC_CONFIG.lodDistance;
+  c.isLodFar = Math.hypot(c.x - focusX, c.z - focusZ) > TRAFFIC_CONFIG.lodDistance;
 }
 
-export function stepTraffic(traffic, dt, focusZ, playerCar, player, pedestrians) {
+export function stepTraffic(traffic, dt, focusOrPos, playerCar, player, pedestrians) {
   const frameDt = dt > 0.05 ? 0.05 : dt < 0 ? 0 : dt;
   if (frameDt === 0) return;
 
-  // 1. Despawn out-of-range or street-end vehicles
+  const { x: focusX, z: focusZ } = extractFocus(focusOrPos, playerCar, player);
+  stepIntersectionMutex(traffic.mutex, frameDt);
+
   for (let i = 0; i < traffic.pool.length; i++) {
     const c = traffic.pool[i];
     if (!c.active) continue;
-    const distFromPlayer = Math.abs(c.z - focusZ);
-    const outOfStreet = c.z < TRAFFIC_CONFIG.streetMinZ || c.z > TRAFFIC_CONFIG.streetMaxZ;
-    if (distFromPlayer > TRAFFIC_CONFIG.despawnDist || outOfStreet) {
+    if (Math.hypot(c.x - focusX, c.z - focusZ) > TRAFFIC_CONFIG.despawnDist) {
+      releaseVehicleFromAllIntersections(traffic.mutex, c.id);
+      c.holdingNodeId = null;
       c.active = false;
     }
   }
 
-  // 2. Spawn up to targetActive from pool
   let active = countActive(traffic);
   if (active < TRAFFIC_CONFIG.targetActive) {
     for (let attempt = 0; attempt < 6 && active < TRAFFIC_CONFIG.targetActive; attempt++) {
       const slot = findInactiveSlot(traffic);
       if (!slot) break;
-      if (spawnCar(traffic, slot, focusZ, playerCar, player, false)) {
-        active += 1;
-      }
+      if (spawnCar(traffic, slot, focusX, focusZ, playerCar, player, false)) active += 1;
     }
   }
 
-  // 3. Update active vehicles with >40m distance LOD throttling
   for (let i = 0; i < traffic.pool.length; i++) {
     const c = traffic.pool[i];
     if (!c.active) continue;
-    c.isLodFar = Math.abs(c.z - focusZ) > TRAFFIC_CONFIG.lodDistance;
+    c.isLodFar = Math.hypot(c.x - focusX, c.z - focusZ) > TRAFFIC_CONFIG.lodDistance;
     if (c.isLodFar) {
       c.lodAccum += frameDt;
       if (c.lodAccum < TRAFFIC_CONFIG.lodStepInterval) continue;
       const stepDt = Math.min(0.15, c.lodAccum);
       c.lodAccum = 0;
-      updateSingleTrafficCar(traffic, c, stepDt, focusZ, playerCar, player, pedestrians);
+      updateSingleTrafficCar(traffic, c, stepDt, focusX, focusZ, playerCar, player, pedestrians);
     } else {
       c.lodAccum = 0;
-      updateSingleTrafficCar(traffic, c, frameDt, focusZ, playerCar, player, pedestrians);
+      updateSingleTrafficCar(traffic, c, frameDt, focusX, focusZ, playerCar, player, pedestrians);
     }
   }
 

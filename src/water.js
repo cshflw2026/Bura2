@@ -9,8 +9,8 @@ import * as THREE from 'three';
  * - Horizon fog integration
  */
 export function createAdriaticWater(seawallX = -10.2) {
-  const width = 440;
-  const length = 540;
+  const width = 760;
+  const length = 980;
   const geometry = new THREE.PlaneGeometry(width, length, 1, 1);
   geometry.rotateX(-Math.PI / 2);
 

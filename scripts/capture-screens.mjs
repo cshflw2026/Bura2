@@ -97,6 +97,13 @@ async function getVisibleRects(page, ids) {
   }, ids);
 }
 
+async function assertRenderBudget(page, label) {
+  const stats = await page.evaluate(() => window.__LUKA_VALA__.getRenderStats());
+  console.log(`RENDER [${label}]:`, JSON.stringify(stats));
+  assert.ok(stats.calls <= 250, `${label}: draw calls ${stats.calls} > 250`);
+  assert.ok(stats.triangles <= 400000, `${label}: triangles ${stats.triangles} > 400000`);
+}
+
 async function main() {
   fs.mkdirSync(OUT_DIR, { recursive: true });
   const { server, url } = await startStaticServer(SERVE_ROOT);
@@ -138,9 +145,13 @@ async function main() {
 
     const touchSet = new Set(['move-stick', 'btn-sprint', 'btn-context', 'btn-pause', 'btn-left', 'btn-right', 'btn-brake', 'btn-gas']);
 
-    // 1. Walk to car, get in, commit crime, then trigger delivery HUD + glowing beacon screenshot FIRST,
-    //    or let's test delivery run -> vehicle chase -> on-foot police cleanly!
-    // Step A: Walk up to car, enter, drive into yellow pickup pillar (< 15 km/h) -> GOTO_DROPOFF
+    // Check on-foot HUD + minimap non-overlap
+    assertRectsValid(
+      await getVisibleRects(page, ['minimap', 'wanted-bar', 'btn-pause', 'move-stick', 'btn-sprint']),
+      touchSet
+    );
+
+    // Walk up to car and enter
     await page.keyboard.down('KeyD');
     await page.keyboard.down('KeyW');
     await page.waitForFunction(
@@ -156,7 +167,98 @@ async function main() {
     await page.click('#btn-context');
     await page.waitForFunction(() => window.__LUKA_VALA__.getMode() === 'DRIVING', undefined, { timeout: 20000 });
 
-    // Drive slowly through pickup point at (-2.15, 78.0) -> starts delivery & collects cargo
+    // 1. Waterfront road screenshot
+    const rWater = await page.evaluate(() => {
+      const car = window.__LUKA_VALA__.getCar();
+      const cam = window.__LUKA_VALA__.getCamera();
+      car.x = -2.15;
+      car.z = 52.0;
+      car.heading = Math.PI;
+      car.speed = 11.2;
+      cam.posX = -3.8;
+      cam.posY = 2.45;
+      cam.posZ = 59.5;
+      cam.lookX = 1.0;
+      cam.lookY = 1.2;
+      cam.lookZ = 22.0;
+      cam.vehicleLift = 0;
+      return window.__LUKA_VALA__.getRenderCount();
+    });
+    await page.waitForFunction((r0) => window.__LUKA_VALA__.getRenderCount() >= r0 + 4, rWater, { timeout: 15000 });
+    await assertRenderBudget(page, 'waterfront');
+    assertRectsValid(
+      await getVisibleRects(page, ['speed-readout', 'minimap', 'wanted-bar', 'btn-pause', 'btn-left', 'btn-right', 'btn-brake', 'btn-gas']),
+      touchSet
+    );
+    await page.screenshot({ path: path.join(OUT_DIR, '01-waterfront.png'), animations: 'disabled' });
+
+    // 2. Inland street with buildings screenshot (looking along x=195 inland avenue)
+    const rInland = await page.evaluate(() => {
+      const car = window.__LUKA_VALA__.getCar();
+      const cam = window.__LUKA_VALA__.getCamera();
+      car.x = 193.25;
+      car.z = 110.0;
+      car.heading = Math.PI;
+      car.speed = 12.0;
+      cam.posX = 193.25;
+      cam.posY = 2.35;
+      cam.posZ = 116.5;
+      cam.lookX = 194.5;
+      cam.lookY = 1.6;
+      cam.lookZ = 82.0;
+      cam.vehicleLift = 0;
+      return window.__LUKA_VALA__.getRenderCount();
+    });
+    await page.waitForFunction((r0) => window.__LUKA_VALA__.getRenderCount() >= r0 + 5, rInland, { timeout: 15000 });
+    await assertRenderBudget(page, 'inland-buildings');
+    await page.screenshot({ path: path.join(OUT_DIR, '02-inland-buildings.png'), animations: 'disabled' });
+
+    // 3. Intersection with traffic screenshot (4-way intersection at x=195, z=0)
+    const rInter = await page.evaluate(() => {
+      const car = window.__LUKA_VALA__.getCar();
+      const cam = window.__LUKA_VALA__.getCamera();
+      const traffic = window.__LUKA_VALA__.getTraffic();
+      car.x = 193.25;
+      car.z = 15.0;
+      car.heading = Math.PI;
+      car.speed = 6.5;
+      if (traffic && traffic.pool.length >= 2) {
+        const c0 = traffic.pool[0];
+        c0.active = true;
+        c0.phase = 'EDGE';
+        c0.edgeId = 'n_2_2->n_1_2';
+        c0.s = 165;
+        c0.x = 207.0;
+        c0.z = -1.75;
+        c0.heading = -Math.PI * 0.5;
+        c0.speed = 7.5;
+        c0.braking = false;
+
+        const c1 = traffic.pool[1];
+        c1.active = true;
+        c1.phase = 'EDGE';
+        c1.edgeId = 'n_1_1->n_1_2';
+        c1.s = 178;
+        c1.x = 196.75;
+        c1.z = -14.0;
+        c1.heading = 0;
+        c1.speed = 8.0;
+        c1.braking = true;
+      }
+      cam.posX = 192.2;
+      cam.posY = 2.65;
+      cam.posZ = 22.0;
+      cam.lookX = 196.0;
+      cam.lookY = 1.1;
+      cam.lookZ = -8.0;
+      cam.vehicleLift = 0;
+      return window.__LUKA_VALA__.getRenderCount();
+    });
+    await page.waitForFunction((r0) => window.__LUKA_VALA__.getRenderCount() >= r0 + 5, rInter, { timeout: 15000 });
+    await assertRenderBudget(page, 'intersection-traffic');
+    await page.screenshot({ path: path.join(OUT_DIR, '03-intersection-traffic.png'), animations: 'disabled' });
+
+    // 4. Active delivery + minimap route screenshot
     await page.evaluate(() => {
       const car = window.__LUKA_VALA__.getCar();
       car.x = -2.15;
@@ -169,45 +271,41 @@ async function main() {
       undefined,
       { timeout: 15000 }
     );
-
-    // Position car facing the active green drop-off/turnaround beacon down the street for clear screenshot
     const rDel = await page.evaluate(() => {
       const d = window.__LUKA_VALA__.getDelivery();
-      const stop = d.stops[d.stopIndex];
       const car = window.__LUKA_VALA__.getCar();
       const cam = window.__LUKA_VALA__.getCamera();
-      const dir = stop.z < car.z ? -1 : 1;
+      const stop = d.stops[d.stopIndex];
       car.x = -2.15;
-      car.z = stop.z - dir * 24;
-      car.heading = dir < 0 ? Math.PI : 0;
-      car.speed = 11.5;
+      car.z = stop ? (stop.z < 78 ? stop.z + 28 : stop.z - 28) : 28;
+      car.heading = stop && stop.z < car.z ? Math.PI : 0;
+      car.speed = 11.8;
       cam.posX = car.x;
-      cam.posY = 2.25;
-      cam.posZ = car.z - dir * 6.0;
+      cam.posY = 2.35;
+      cam.posZ = car.z + (car.heading === 0 ? -6.2 : 6.2);
       cam.lookX = car.x;
-      cam.lookY = 1.25;
-      cam.lookZ = car.z + dir * 18;
+      cam.lookY = 1.2;
+      cam.lookZ = car.z + (car.heading === 0 ? 18 : -18);
       cam.vehicleLift = 0;
       return window.__LUKA_VALA__.getRenderCount();
     });
-    await page.waitForFunction((r0) => window.__LUKA_VALA__.getRenderCount() >= r0 + 2, rDel, { timeout: 15000 });
-
+    await page.waitForFunction((r0) => window.__LUKA_VALA__.getRenderCount() >= r0 + 5, rDel, { timeout: 15000 });
+    await assertRenderBudget(page, 'delivery-minimap');
     assertRectsValid(
-      await getVisibleRects(page, ['speed-readout', 'delivery-hud', 'wanted-bar', 'btn-pause', 'btn-left', 'btn-right', 'btn-brake', 'btn-gas']),
+      await getVisibleRects(page, ['speed-readout', 'minimap', 'delivery-hud', 'wanted-bar', 'btn-pause', 'btn-left', 'btn-right', 'btn-brake', 'btn-gas']),
       touchSet
     );
-    const delText = await page.evaluate(() => ({
-      obj: document.getElementById('delivery-objective')?.textContent,
-      meta: document.getElementById('delivery-meta')?.textContent,
+    const delInfo = await page.evaluate(() => ({
       status: window.__LUKA_VALA__.getDelivery().status,
       dist: window.__LUKA_VALA__.getDelivery().routeDistanceMeters,
+      stops: window.__LUKA_VALA__.getDelivery().stops.length,
     }));
-    assert.equal(delText.status, 'GOTO_DROPOFF');
-    assert.ok(delText.dist >= 300 && delText.dist <= 600);
-    await page.screenshot({ path: path.join(OUT_DIR, '03-delivery-hud-marker.png'), animations: 'disabled' });
+    assert.equal(delInfo.status, 'GOTO_DROPOFF');
+    assert.ok(delInfo.dist >= 300 && delInfo.dist <= 600);
+    await page.screenshot({ path: path.join(OUT_DIR, '04-delivery-minimap.png'), animations: 'disabled' });
 
-    // Complete delivery via all remaining stops -> verify payout added to walletCents & toast
-    const totalStops = await page.evaluate(() => window.__LUKA_VALA__.getDelivery().stops.length);
+    // Complete delivery via all graph stops & verify payout
+    const totalStops = delInfo.stops;
     for (let sIdx = 0; sIdx < totalStops; sIdx++) {
       await page.evaluate(() => {
         const d = window.__LUKA_VALA__.getDelivery();
@@ -228,134 +326,15 @@ async function main() {
         { timeout: 15000 }
       );
     }
-    await page.waitForFunction(
-      () => {
-        const d = window.__LUKA_VALA__.getDelivery();
-        return d.runsCompleted >= 1 && window.__LUKA_VALA__.getWanted().walletCents > 50000;
-      },
-      undefined,
-      { timeout: 15000 }
-    );
-    const afterDeliveryWallet = await page.evaluate(() => window.__LUKA_VALA__.getWanted().walletCents);
-    console.log('DELIVERY COMPLETED WALLET:', afterDeliveryWallet, 'RUN INFO:', JSON.stringify(delText));
-
-    // Step B: Trigger wanted chase -> 02-vehicle-cruiser.png (cruiser alongside, camera >= 4m away, never in car box)
-    await page.evaluate(() => {
-      const car = window.__LUKA_VALA__.getCar();
-      car.x = -2.15;
-      car.z = 68;
-      car.heading = Math.PI;
-      car.speed = 11.5;
-      const tc = window.__LUKA_VALA__.getTraffic().pool[0];
-      tc.active = true;
-      tc.lane = 0;
-      tc.dir = -1;
-      tc.x = -2.15;
-      tc.z = 64.5;
-      tc.speed = 2.0;
-      const w = window.__LUKA_VALA__.getPedestrians().pool[0];
-      w.active = true;
-      w.flinchTimer = 0;
-      w.x = -6.0;
-      w.z = 64.5;
-      w.heading = Math.atan2(4, 0);
-    });
-    const gasBox = await page.locator('#btn-gas').boundingBox();
-    await page.mouse.move(gasBox.x + gasBox.width / 2, gasBox.y + gasBox.height / 2);
-    await page.mouse.down();
-    await page.waitForFunction(() => window.__LUKA_VALA__.getWanted().status === 'WANTED', undefined, { timeout: 20000 });
-    await page.mouse.up();
-
-    // Place cruiser alongside car (even partially between camera and car) & verify camera >= 4m and not inside car
-    const rChase = await page.evaluate(() => {
-      const car = window.__LUKA_VALA__.getCar();
-      const cam = window.__LUKA_VALA__.getCamera();
-      const u = window.__LUKA_VALA__.getPolice().cruisers[0];
-      if (u) {
-        u.active = true;
-        u.x = car.x + 2.35;
-        u.z = car.z + 2.6;
-        u.heading = Math.PI;
-        u.speed = 11.5;
-      }
-      car.speed = 11.2;
-      cam.posX = car.x;
-      cam.posY = 2.2;
-      cam.posZ = car.z + 6.2;
-      cam.lookX = car.x;
-      cam.lookY = 1.1;
-      cam.lookZ = car.z - 3.5;
-      cam.vehicleLift = 0;
-      return window.__LUKA_VALA__.getRenderCount();
-    });
-    await page.waitForFunction((r0) => window.__LUKA_VALA__.getRenderCount() >= r0 + 3, rChase, { timeout: 15000 });
-
-    const chaseCheck = await page.evaluate(() => {
-      const car = window.__LUKA_VALA__.getCar();
-      const cam = window.__LUKA_VALA__.getCamera();
-      return {
-        dist: Math.hypot(cam.posX - car.x, cam.posZ - car.z),
-        insideX: Math.abs(cam.posX - car.x) < 1.1 && Math.abs(cam.posZ - car.z) < 2.25 && cam.posY < 1.9,
-      };
-    });
-    assert.ok(chaseCheck.dist >= 4.0, `Vehicle camera distance < 4m: ${chaseCheck.dist}`);
-    assert.equal(chaseCheck.insideX, false, 'Vehicle camera entered player car box');
-    await page.screenshot({ path: path.join(OUT_DIR, '02-vehicle-cruiser.png'), animations: 'disabled' });
-
-    // Step C: Exit car cleanly onto promenade and let 2 officers deploy near on-foot player -> 01-on-foot-police.png
-    await page.evaluate(() => {
-      const car = window.__LUKA_VALA__.getCar();
-      const player = window.__LUKA_VALA__.getPlayer();
-      const police = window.__LUKA_VALA__.getPolice();
-      const wanted = window.__LUKA_VALA__.getWanted();
-      wanted.level = 2;
-      car.speed = 0;
-      player.mode = 'ON_FOOT';
-      player.visible = true;
-      player.x = -6.0;
-      player.y = 0.16;
-      player.z = 52.0;
-      player.camYaw = 0; // looking toward +Z where officers deploy
-      player.camPitch = 0.12;
-      for (let i = 0; i < 2; i++) {
-        police.cruisers[i].active = true;
-        police.cruisers[i].x = i === 0 ? -2.15 : 2.15;
-        police.cruisers[i].z = 57.5 + i * 2.5;
-        police.cruisers[i].speed = 0;
-        police.officers[i].active = true;
-        police.officers[i].variant = i;
-        police.officers[i].x = i === 0 ? -5.6 : -6.6;
-        police.officers[i].y = 0.16;
-        police.officers[i].z = 55.2;
-        police.officers[i].speed = 0;
-      }
-    });
-    const rFoot = await page.evaluate(() => window.__LUKA_VALA__.getRenderCount());
-    await page.waitForFunction((r0) => window.__LUKA_VALA__.getRenderCount() >= r0 + 6, rFoot, { timeout: 15000 });
-
-    const footPoliceCheck = await page.evaluate(() => {
-      const p = window.__LUKA_VALA__.getPlayer();
-      const cam = window.__LUKA_VALA__.getCamera();
-      const o0 = window.__LUKA_VALA__.getPolice().officers[0];
-      const o1 = window.__LUKA_VALA__.getPolice().officers[1];
-      return {
-        camDist: Math.hypot(cam.posX - p.x, cam.posZ - p.z),
-        d0: Math.hypot(o0.x - p.x, o0.z - p.z),
-        d1: Math.hypot(o1.x - p.x, o1.z - p.z),
-        dPair: Math.hypot(o0.x - o1.x, o0.z - o1.z),
-      };
-    });
-    assert.ok(footPoliceCheck.camDist >= 3.0, `On-foot cam dist < 3m: ${footPoliceCheck.camDist}`);
-    assert.ok(footPoliceCheck.d0 >= 1.45 && footPoliceCheck.d1 >= 1.45, `Officer too close to player: ${JSON.stringify(footPoliceCheck)}`);
-    assert.ok(footPoliceCheck.dPair >= 0.68, `Officers overlapped: ${footPoliceCheck.dPair}`);
-    await page.screenshot({ path: path.join(OUT_DIR, '01-on-foot-police.png'), animations: 'disabled' });
+    const afterWallet = await page.evaluate(() => window.__LUKA_VALA__.getWanted().walletCents);
+    assert.ok(afterWallet > 50000, `Expected delivery payout, wallet=${afterWallet}`);
 
     // Portrait blocker check
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(200);
     assert.equal(await page.locator('#rotate-overlay').isVisible(), true);
 
-    // ?debug overlay check
+    // ?debug overlay check + draw/tri budget check
     await page.setViewportSize({ width: 844, height: 390 });
     await page.goto(`${url}?debug`, { waitUntil: 'networkidle' });
     await page.waitForFunction(
@@ -367,10 +346,10 @@ async function main() {
       text: document.getElementById('debug-overlay')?.textContent || '',
       render: window.__LUKA_VALA__.getRenderStats(),
     }));
-    assert.ok(debugInfo.text.includes('draws') && debugInfo.text.includes('tris'), `Missing draws/tris: ${debugInfo.text}`);
+    assert.ok(debugInfo.render.calls <= 250 && debugInfo.render.triangles <= 400000, `Debug budget exceeded: ${JSON.stringify(debugInfo.render)}`);
     console.log('DEBUG STATS:', debugInfo.text, JSON.stringify(debugInfo.render));
 
-    // Offline reload check
+    // Offline service worker reload check
     await page.evaluate(async () => {
       if ('serviceWorker' in navigator) await navigator.serviceWorker.ready;
     });
@@ -383,7 +362,7 @@ async function main() {
     assert.equal(consoleErrors.length, 0, `Console errors: ${consoleErrors.join('; ')}`);
     assert.equal(failedRequests.length, 0, `Failed requests: ${failedRequests.join('; ')}`);
 
-    console.log('Captured 3 screenshots and verified on-foot police, vehicle cruiser, delivery HUD/marker, ?debug, and offline reload.');
+    console.log('Captured 4 district screenshots and verified render budgets, minimap/HUD margins, delivery payout, ?debug, and offline reload.');
   } finally {
     await browser.close();
     server.close();

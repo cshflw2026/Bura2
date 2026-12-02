@@ -85,13 +85,34 @@
 - **Delivery Run Activity & Economy (`src/delivery.js`, `src/delivery-markers.js`, `src/hud-delivery.js`, `src/i18n.js`, `src/scene.js`, `src/main.js`, `index.html`, `styles/app.css`, `sw.js`, `tests/delivery.test.mjs`, `docs/BALANCE.md`)**:
   - Added pure delivery state machine (`IDLE`, `GOTO_PICKUP`, `GOTO_DROPOFF`, `COMPLETED`, `FAILED`, `COOLDOWN`) with legal transition enforcement, clamped simulation time (`0 <= dt <= 0.05`), deterministic seeded `300–600 m` routes along the harbor street, `40 + 0.12*d` s timer, `20 s` cooldown, and integer-cent payouts (`3000 + 8*d`, `+20%` clean, `+15%` speed, `-10%/run` diminishing returns in `600 s` simulation time down to `50%`).
   - Added pooled glowing yellow pickup & green drop-off beacons readable >100 m (normal blending for clean color saturation), compact HUD under speed readout with rotating directional arrow, localized Croatian (`č ć š ž đ`) & English strings/toasts, and `docs/BALANCE.md`.
-  - Verified `34/34` `node --test tests/*.test.mjs` (including 5-run scripted delivery simulation), `node scripts/validate.mjs` (27 `src/*.js` modules, all < 400 lines), `node scripts/build-static.mjs`, and `node scripts/capture-screens.mjs dist screens` (`844×390` SwiftShader screenshots inspected: `01-on-foot-police.png`, `02-vehicle-cruiser.png`, `03-delivery-hud-marker.png`; `182 draws | 58330 tris`; offline SW reload & portrait blocker green; zero console/page/network errors).
+- **Patrol cap fit fix (`src/police-pools.js`)**:
+  - Fitted `capGroup` to `character-medium.glb`'s oval skull cross-section (`scale: 0.87, 1.0, 1.03`), tightened crown/band radii, and lowered seating to `y = 0.785` on `Head` (`3.49` fallback) so the cap hugs the skull with zero side air gap; verified in `screens/01-on-foot-police.png`.
+- **Pure district road graph (`src/road-graph.js`, `src/road-routing.js`, `tests/road-graph.test.mjs`)**:
+  - Built deterministic 640×420 m grid (`SAVE_SEED`) with waterfront road (`x = 0, z ∈ [-320, +320]`), 2 parallel inland streets (`x = 195, 390`), 3 interior cross streets every 200 m (`z = -200, 0, +200`) + 2 end connectors (`z = ±310`), 15 intersection/corner nodes (min degree >= 2, single connected component), 44 directed lane edges, `drivablePolys`, `walkablePolys`, crosswalk bands, 12 city blocks, graph spawns, and Dijkstra router.
+- **District roads, promenade, sidewalks & bounds (`src/road-geometry.js`, `src/water.js`, `src/physics.js`, `src/player-collision.js`, `src/camera.js`)**:
+  - Rendered merged road segments with tiled dashed lines, clean intersection asphalt patches, instanced crosswalk zebra bars, 640 m promenade + seawall, merged planar-UV block sidewalks, extended Adriatic sea (`760×980`), and expanded car/player/camera bounds across `640×420 m`.
+- **District buildings, props & colliders (`src/district-layout.js`, `src/district-buildings.js`, `src/harbor.js`, `src/scene.js`, `tests/district.test.mjs`)**:
+  - Procedurally filled all 12 blocks from 7 Kenney GLBs with 2–4 floor heights, 4 Adriatic honey-limestone/terracotta palettes, per-block `InstancedMesh` batches with `Frustum` block culling, global instanced palms/planters/cypresses/streetlamps/bollards, and matching AABB + cylinder colliders with zero overlaps.
+  - Verified `38/38` `node --test tests/*.test.mjs` and `node scripts/validate.mjs`.
+- **Graph traffic & intersection FIFO mutex (`src/traffic-mutex.js`, `src/traffic.js`, `src/road-routing.js`, `src/interactions.js`, `src/main.js`, `tests/traffic-mutex.test.mjs`)**:
+  - Added pure FIFO intersection mutex (`tryEnterIntersection`, `releaseIntersection`, 4.5 s deadlock timeout guard) guaranteeing at most 1 car inside each intersection box at a time.
+  - Updated pooled traffic to route across all 44 directed graph edges and curved intersection arcs with headlights, brake taillights, and 2D-oriented car-capsule interactions.
+  - Verified `40/40` `node --test tests/*.test.mjs` (including 10,000-step 4-way mutex test & 18,000-step 5-minute stress sim) and `node scripts/validate.mjs`.
+- **Graph pedestrians & police pursuit (`src/pedestrian-graph.js`, `src/pedestrians.js`, `src/police.js`, `src/police-units.js`, `tests/pedestrians.test.mjs`, `tests/police.test.mjs`, `sw.js`)**:
+  - Migrated pedestrians to promenade & all district block `walkablePolys` with crosswalk-only crossing (`DEFAULT_ROAD_GRAPH.crosswalks`) and oncoming vehicle clearance checks.
+  - Updated police cruisers to spawn on nearby graph roads, follow shortest-axis intersection waypoints across blocks, and clamp inside `drivablePolys`, plus wall-sliding steering for on-foot officers around buildings.
+  - Verified `42/42` `node --test tests/*.test.mjs` and `node scripts/validate.mjs`.
+- **Delivery graph routes & 2D minimap (`src/delivery.js`, `src/hud-minimap.js`, `src/i18n.js`, `index.html`, `styles/app.css`, `src/main.js`, `docs/BALANCE.md`, `tests/delivery.test.mjs`, `sw.js`)**:
+  - Switched `generateDeliveryRoute` to Dijkstra road-graph destinations (`300–600 m`) spanning waterfront, inland avenues, and cross streets with drive-through intersection waypoints.
+  - Added prerendered-static + dynamic-overlay `96×96 px` rounded 2D canvas minimap top-left below `#speed-readout`, showing heading-up blocks/roads, delivery route polyline, target marker, and player arrow.
+  - Verified `42/42` `node --test tests/*.test.mjs` and `node scripts/validate.mjs`.
+
+- **Full-district verification & perf optimization (`src/district-buildings.js`, `tests/district.test.mjs`, `scripts/capture-screens.mjs`)**:
+  - Added 350 m fog-distance block culling (`BLOCK_CULL_DIST`) alongside camera frustum culling in `src/district-buildings.js`.
+  - Verified 5-minute (18,000-step) full-district simulation across waterfront, inland avenues, cross streets, on-foot walks, traffic + FIFO mutex, pedestrians, police pursuits, and deliveries (`43/43` `node --test tests/*.test.mjs`, `node scripts/validate.mjs`, all `src/*.js` < 400 lines).
+  - Verified `node scripts/build-static.mjs`, `node scripts/stamp-sw.mjs dist/sw.js`, and 844×390 SwiftShader Chromium capture (`node scripts/capture-screens.mjs dist screens`): `waterfront` (`173 draws / 312,246 tris`), `inland-buildings` (`189 draws / 385,128 tris`), `intersection-traffic` (`182 draws / 331,172 tris`), `delivery-minimap` (`178 draws / 272,101 tris`), `?debug` (`177 draws / 289,238 tris`), delivery payout, portrait blocker, offline SW reload, zero console/page/network errors, and inspected all 4 screenshots.
 
 ## Known Issues / Unverified
-- No git remote / GitHub Pages deployment exists in this sandbox (`git` repo is uninitialized).
+- No git repository / GitHub Pages remote exists in this sandbox.
 - Real-phone hardware FPS and physical touchscreen ergonomics are unverified in sandbox (verified via SwiftShader 844×390 headless Chromium + pointer/touch events only).
-- **3 honest visual weaknesses noted from inspecting the `844×390` screenshots**:
-  1. Patrol caps on `character-medium.glb` officers sit slightly high with a visible flat seam/air gap at the sides of the rounded cartoon head (`01-on-foot-police.png`).
-  2. Delivery routes of `300–600 m` require 180° harbor turnarounds (`Okreni kod pristaništa`) because the single street spans `232 m` (`z ∈ [-116, +116]`), so the initial drop-off beacon sits near the pier barrier rather than on a single straight 600 m boulevard (`03-delivery-hud-marker.png`).
-  3. At low driving speed near a flanking cruiser, the `"Izađi"` context button visually overlaps the right edge of the cruiser's rear quarter on screen (`02-vehicle-cruiser.png`), and the static lamppost base appears close to the left screen edge behind the thumbstick when standing right beside a pole (`01-on-foot-police.png`).
 

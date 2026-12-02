@@ -28,6 +28,7 @@ import { createHarborScene } from './scene.js';
 import { createInputController } from './touch-controls.js';
 import { SAVE_SEED } from './rng.js';
 import { createTrafficState, seedInitialTraffic, stepTraffic } from './traffic.js';
+import { resetIntersectionMutexState } from './traffic-mutex.js';
 import { createPedestrianState, seedInitialPedestrians, stepPedestrians } from './pedestrians.js';
 import {
   resetCrimeImpactEvents,
@@ -41,6 +42,7 @@ import { createCrimeDetectorState } from './crimes.js';
 import { createPoliceState, resetPoliceState } from './police.js';
 import { createDeliveryState, resetDeliveryToIdle, stepDelivery } from './delivery.js';
 import { createDeliveryHudController } from './hud-delivery.js';
+import { createMinimapController } from './hud-minimap.js';
 import {
   collectHudElements,
   applyHudTranslations,
@@ -117,8 +119,10 @@ async function boot() {
   const delivery = createDeliveryState(SAVE_SEED);
   const lawHud = createLawHudController(el);
   const deliveryHud = createDeliveryHudController();
-  seedInitialTraffic(traffic, player.z, car, player);
-  seedInitialPedestrians(pedestrians, player.z, world.worldColliders, car, player);
+  const minimap = createMinimapController(document.getElementById('minimap'));
+  minimap.setLang(currentLang);
+  seedInitialTraffic(traffic, { x: player.x, z: player.z }, car, player);
+  seedInitialPedestrians(pedestrians, { x: player.x, z: player.z }, world.worldColliders, car, player);
   const camState = createOnFootCameraState(player, world.buildingBoxes, car, traffic);
   if (params.get('mode') === 'night') {
     world.setNightMode(true);
@@ -180,6 +184,7 @@ async function boot() {
     resetCarState(car);
     resetPlayerState(player);
     resetPoolInPlace(traffic, createTrafficState(SAVE_SEED));
+    resetIntersectionMutexState(traffic.mutex);
     resetPoolInPlace(pedestrians, createPedestrianState(SAVE_SEED));
     Object.assign(wanted, createWantedState());
     Object.assign(crimes, createCrimeDetectorState());
@@ -187,13 +192,14 @@ async function boot() {
     resetDeliveryToIdle(delivery, true, SAVE_SEED);
     lawHud.reset();
     deliveryHud.reset();
-    seedInitialTraffic(traffic, player.z, car, player);
-    seedInitialPedestrians(pedestrians, player.z, world.worldColliders, car, player);
+    seedInitialTraffic(traffic, { x: player.x, z: player.z }, car, player);
+    seedInitialPedestrians(pedestrians, { x: player.x, z: player.z }, world.worldColliders, car, player);
     Object.assign(camState, createOnFootCameraState(player, world.buildingBoxes, car, traffic));
     inputs.clear();
     refreshHudMode(true);
     lawHud.sync(wanted, currentLang, true);
     deliveryHud.sync(delivery, player, car, camState, currentLang, true);
+    minimap.sync(player, car, camState, delivery, police);
     setPaused(false);
   });
 
@@ -211,6 +217,7 @@ async function boot() {
     refreshHudMode(true);
     lawHud.sync(wanted, currentLang, true);
     deliveryHud.sync(delivery, player, car, camState, currentLang, true);
+    minimap.setLang(currentLang);
   });
 
   el.btnInstall.addEventListener('click', async () => {
@@ -263,6 +270,7 @@ async function boot() {
   refreshHudMode(true);
   lawHud.sync(wanted, currentLang, true);
   deliveryHud.sync(delivery, player, car, camState, currentLang, true);
+  minimap.sync(player, car, camState, delivery, police);
   world.syncFrame(car, player, traffic, pedestrians, police, camState, 0, 0, delivery);
   world.render();
   el.loadingOverlay.hidden = true;
@@ -280,10 +288,10 @@ async function boot() {
       const frameInput = bustedLock ? _zeroInput : inputs.sample();
       if (player.mode === PLAYER_MODES.ON_FOOT) {
         stepPlayerOnFoot(player, frameInput, dt, car, world.worldColliders);
-        updateOnFootCamera(camState, player, dt, world.buildingBoxes, 8.5, car, traffic, police);
+        updateOnFootCamera(camState, player, dt, world.buildingBoxes, 420, car, traffic, police);
       } else if (player.mode === PLAYER_MODES.DRIVING) {
         stepCarPhysics(car, frameInput, dt, world.obstacles);
-        updateChaseCamera(camState, car, dt, world.buildingBoxes, 8.1, traffic, police);
+        updateChaseCamera(camState, car, dt, world.buildingBoxes, 420, traffic, police);
         const kmh = speedToKmh(car.speed);
         if (kmh !== lastSpeedDisplayed) {
           lastSpeedDisplayed = kmh;
@@ -311,10 +319,11 @@ async function boot() {
         );
       }
 
+      const focusX = player.mode === PLAYER_MODES.DRIVING ? car.x : player.x;
       const focusZ = player.mode === PLAYER_MODES.DRIVING ? car.z : player.z;
       resetCrimeImpactEvents(crimes.impactEvents);
-      stepTraffic(traffic, dt, focusZ, car, player, pedestrians);
-      stepPedestrians(pedestrians, dt, focusZ, world.worldColliders, car, player, traffic);
+      stepTraffic(traffic, dt, { x: focusX, z: focusZ }, car, player, pedestrians);
+      stepPedestrians(pedestrians, dt, { x: focusX, z: focusZ }, world.worldColliders, car, player, traffic);
       resolvePlayerCarVsTraffic(car, traffic, crimes.impactEvents);
       resolveCarsVsPedestrians(car, traffic, pedestrians, crimes.impactEvents);
       resolvePlayerCarVsPolice(car, police, crimes.impactEvents);
@@ -325,6 +334,7 @@ async function boot() {
       refreshHudMode(false);
       lawHud.sync(wanted, currentLang, false);
       deliveryHud.sync(delivery, player, car, camState, currentLang, false);
+      minimap.sync(player, car, camState, delivery, police);
     }
 
     world.syncFrame(car, player, traffic, pedestrians, police, camState, elapsed, paused ? 0 : dt, delivery);

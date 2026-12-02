@@ -7,7 +7,7 @@
 export const CAMERA_CONFIG = {
   fov: 60,
   near: 0.25,
-  far: 420,
+  far: 560,
   followDist: 6.0,
   minDist: 4.0,
   followHeight: 2.2,
@@ -261,7 +261,7 @@ function clampRayAgainstScene(
   return _camScratch;
 }
 
-export function updateChaseCamera(camState, car, dt, buildingBoxes, buildingWallMaxX = 8.1, traffic = null, police = null) {
+export function updateChaseCamera(camState, car, dt, buildingBoxes, buildingWallMaxX = 420, traffic = null, police = null) {
   const stepDt = dt > 0.05 ? 0.05 : dt < 0 ? 0 : dt;
   const sinH = Math.sin(car.heading);
   const cosH = Math.cos(car.heading);
@@ -320,7 +320,7 @@ export function createOnFootCameraState(player, buildingBoxes, playerCar = null,
   const sightZ = player.z + Math.sin(player.camYaw) * sOff;
   const clamped = clampRayAgainstScene(
     desired, player.x, player.y + 1.35, player.z, desired.posX, desired.posY, desired.posZ,
-    buildingBoxes, ON_FOOT_CAM_CONFIG.wallClearance, 8.1, playerCar, traffic, 0, sightX, sightZ, ON_FOOT_CAM_CONFIG.minDist
+    buildingBoxes, ON_FOOT_CAM_CONFIG.wallClearance, 420, playerCar, traffic, 0, sightX, sightZ, ON_FOOT_CAM_CONFIG.minDist
   );
   desired.posX = clamped.posX;
   desired.posY = clamped.posY;
@@ -328,7 +328,7 @@ export function createOnFootCameraState(player, buildingBoxes, playerCar = null,
   return desired;
 }
 
-export function updateOnFootCamera(camState, player, dt, buildingBoxes, buildingWallMaxX = 8.1, playerCar = null, traffic = null, police = null) {
+export function updateOnFootCamera(camState, player, dt, buildingBoxes, buildingWallMaxX = 420, playerCar = null, traffic = null, police = null) {
   const stepDt = dt > 0.05 ? 0.05 : dt < 0 ? 0 : dt;
   const desired = computeOnFootDesiredCamera(player, _camScratch);
   const desiredPosX = desired.posX;
@@ -385,7 +385,7 @@ export function blendCameraToTarget(
 
   const clamped = clampRayAgainstScene(
     camState, pivotX, pivotY, pivotZ, nextX, nextY, nextZ,
-    buildingBoxes, ON_FOOT_CAM_CONFIG.wallClearance, 8.1, blockingCar, traffic, 1 / 60,
+    buildingBoxes, ON_FOOT_CAM_CONFIG.wallClearance, 420, blockingCar, traffic, 1 / 60,
     undefined, undefined, blockingCar ? ON_FOOT_CAM_CONFIG.minDist : CAMERA_CONFIG.minDist, null, ownCar || blockingCar
   );
 
@@ -396,4 +396,3 @@ export function blendCameraToTarget(
   camState.lookY = player.camFromLookY + (lookY - player.camFromLookY) * alpha;
   camState.lookZ = player.camFromLookZ + (lookZ - player.camFromLookZ) * alpha;
 }
-

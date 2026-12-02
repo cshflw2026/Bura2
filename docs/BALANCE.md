@@ -14,14 +14,14 @@ All monetary values in code and HUD formatting are stored as **integer cents** (
 ## 2. Delivery Run Parameters (`src/delivery.js`)
 
 - **Pickup Trigger**: `(-2.15, 78.0)`, radius `3.4 m`, max entry speed `< 15 km/h` (`4.17 m/s`). Walking into it on foot starts `GOTO_PICKUP` (`"Sjedi u auto"` / `"Get in the car"`).
-- **Route Distance**: Seeded deterministic integer distance in **`300–600 m`** (`minRouteMeters = 300`, `maxRouteMeters = 600`), direction chosen by seeded PRNG (`forward -Z` or `backward +Z`).
-  - *Coastal turnaround note*: Because Luka Vala's drivable harbor road spans `[-116, +116]` (`232 m` total without altering the existing street), routes bounce cleanly off road turnaround points (`z = ±108`, radius `4.5 m`) so exact multi-leg road distance sums to `300–600 m` while preserving the single-street layout.
+- **Route Distance**: Seeded deterministic Dijkstra shortest road path across the 640×420 m district grid (`300–600 m`), dispatching north (`-Z`) or south (`+Z`) from pickup (`n_0_2` / `n_0_3`) across waterfront, inland avenues, and cross streets.
+  - *District waypoint flow*: Intermediate intersection waypoints (`radius = 7.5 m`) advance smoothly at normal driving speed so the HUD arrow and 2D minimap guide turn-by-turn without forced braking at intersections; only pickup and the final curbside drop-off (`radius = 4.2 m`) require slowing below `15 km/h`.
 - **Time Limit Formula**:
   $$\text{timeLimitSec} = 40 + 0.12 \times \text{distanceMeters}$$
   - At `300 m`: `76.0 s`
   - At `450 m`: `94.0 s`
   - At `600 m`: `112.0 s`
-  - *Reasoning*: Walking from spawn/pickup into the parked car takes ~5–7 s; driving at moderate coastal speed (`50–65 km/h`, `14–18 m/s`) plus 1–2 U-turns (`~4–6 s` each) takes ~28–48 s. This gives casual players comfortable completion (`~50–60%` clock left) while keeping the `> 30%` speed bonus meaningfully earned if they avoid heavy crashes or police pins.
+  - *Reasoning*: Walking from spawn/pickup into the parked car takes ~5–7 s; driving at moderate coastal speed (`50–65 km/h`, `14–18 m/s`) through 1–3 district turns takes ~26–44 s. This gives casual players comfortable completion (`~50–60%` clock left) while keeping the `> 30%` speed bonus meaningfully earned if they avoid heavy crashes or police pins.
 - **Timers**: Stepped strictly with clamped simulation delta (`0 <= dt <= 0.05 s`), completely immune to system clock jumps.
 - **Failure Conditions**: Timer reaches `0 s` OR wanted state becomes `BUSTED`. Getting `WANTED` / `SEARCHING` never cancels an active run; it only forfeits the clean bonus. Failure pays `0` cents and charges nothing.
 - **Cooldown**: `20.0 s` (`COOLDOWN`) after `COMPLETED` or `FAILED` before the yellow pickup pillar reactivates.

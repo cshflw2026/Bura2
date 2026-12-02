@@ -1,16 +1,30 @@
 /**
- * Pure ambient pedestrian planner: pooled sidewalk/promenade walkers, crossing points,
+ * Pure ambient pedestrian planner across the 640m x 420m coastal district:
+ * pooled promenade & block sidewalk walkers, intersection crosswalks only,
  * flee & stumble-recover reactions, seeded streaming, and >40m LOD scheduling.
  * Zero DOM, zero WebGL, zero per-frame heap allocations.
  */
 
 import { SAVE_SEED, createSeededRng } from './rng.js';
 import {
+  DEFAULT_ROAD_GRAPH,
+  clampPointToPolyList,
+  isPointInPolyList,
+} from './road-graph.js';
+import {
   getGroundHeightAt,
-  isSpotFree,
   pushFromBoxList,
   pushFromCircleList,
 } from './player-collision.js';
+import {
+  extractPedFocus,
+  getWalkPolyAxis,
+  clampCoordToPoly,
+  findContainingWalkPoly,
+  pickWalkableSpawn,
+  tryStartCrosswalk,
+  steerTowardWalkable,
+} from './pedestrian-graph.js';
 
 export const PED_STATES = {
   WALK: 'WALK',
@@ -21,8 +35,6 @@ export const PED_STATES = {
   FLINCH: 'FLINCH',
 };
 
-export const CROSSING_Z = [-60, -16, 30, 74];
-
 export const PED_CONFIG = {
   poolSize: 12,
   targetActive: 10,
@@ -30,18 +42,16 @@ export const PED_CONFIG = {
   walkMinSpeed: 1.25,
   walkMaxSpeed: 1.75,
   runSpeed: 4.5,
-  seaSideMinX: -9.35,
-  seaSideMaxX: -5.25,
-  townSideMinX: 5.15,
-  townSideMaxX: 8.2,
-  streetMinZ: -112.0,
-  streetMaxZ: 112.0,
-  spawnMinDist: 36.0,
+  seaSideMinX: -9.65,
+  townSideMaxX: DEFAULT_ROAD_GRAPH.bounds.maxX - 0.5,
+  streetMinZ: DEFAULT_ROAD_GRAPH.bounds.minZ + 0.5,
+  streetMaxZ: DEFAULT_ROAD_GRAPH.bounds.maxZ - 0.5,
+  spawnMinDist: 34.0,
   spawnMaxDist: 92.0,
-  despawnDist: 105.0,
+  despawnDist: 108.0,
   lodDistance: 40.0,
   lodStepInterval: 0.1,
-  carFleeSpeedMs: 20 / 3.6, // 20 km/h (~5.56 m/s)
+  carFleeSpeedMs: 20 / 3.6,
   carFleeRadius: 8.0,
   sprintFleeRadius: 4.6,
   variantCount: 6,
@@ -56,36 +66,23 @@ function wrapAngle(a) {
 
 function createPedestrian(slotIndex) {
   return {
-    id: slotIndex,
-    active: false,
-    state: PED_STATES.WALK,
-    side: slotIndex % 2, // 0 = promenade (-X), 1 = town sidewalk (+X)
-    x: 0,
-    y: 0.12,
-    z: 0,
-    heading: 0,
-    speed: 0,
-    walkSpeed: 1.45,
-    laneX: -6.8,
-    dirZ: -1,
-    stateTimer: 0,
-    crossZ: 30,
-    crossTargetX: 6.2,
-    flinchLean: 0,
-    hitCooldown: 0,
+    id: slotIndex, active: false, state: PED_STATES.WALK, side: slotIndex % 2,
+    polyIdx: 0, walkAxis: 'z', laneCoord: -6.8, dirZ: -1, dirSign: -1,
+    x: 0, y: 0.12, z: 0, heading: 0, speed: 0, walkSpeed: 1.45,
+    stateTimer: 0, flinchLean: 0, hitCooldown: 0,
+    crossAxis: 'x', crossZ: 0, crossTargetX: 0, crossTargetZ: 0,
+    crossMinX: 0, crossMaxX: 0, crossMinZ: 0, crossMaxZ: 0,
     variant: slotIndex % PED_CONFIG.variantCount,
-    lodAccum: 0,
-    isLodFar: false,
+    lodAccum: 0, isLodFar: false,
   };
 }
 
-export function createPedestrianState(seed = SAVE_SEED) {
+export function createPedestrianState(seed = SAVE_SEED, graph = DEFAULT_ROAD_GRAPH) {
   const pool = [];
-  for (let i = 0; i < PED_CONFIG.poolSize; i++) {
-    pool.push(createPedestrian(i));
-  }
+  for (let i = 0; i < PED_CONFIG.poolSize; i++) pool.push(createPedestrian(i));
   return {
     pool,
+    graph,
     rng: createSeededRng((seed ^ 0xA5A51337) >>> 0),
     activeCount: 0,
     spawnCount: 0,
@@ -94,23 +91,13 @@ export function createPedestrianState(seed = SAVE_SEED) {
 
 function countActive(peds) {
   let n = 0;
-  for (let i = 0; i < peds.pool.length; i++) {
-    if (peds.pool[i].active) n += 1;
-  }
+  for (let i = 0; i < peds.pool.length; i++) if (peds.pool[i].active) n += 1;
   return n;
 }
 
 function findInactiveSlot(peds) {
-  for (let i = 0; i < peds.pool.length; i++) {
-    if (!peds.pool[i].active) return peds.pool[i];
-  }
+  for (let i = 0; i < peds.pool.length; i++) if (!peds.pool[i].active) return peds.pool[i];
   return null;
-}
-
-function pickLaneX(rng, side) {
-  return side === 0
-    ? rng.range(-7.6, -5.6)
-    : rng.range(5.6, 7.8);
 }
 
 function isPedClearOfPeers(peds, x, z, selfId, minDist) {
@@ -124,118 +111,99 @@ function isPedClearOfPeers(peds, x, z, selfId, minDist) {
   return true;
 }
 
-function spawnPedestrian(peds, slot, focusZ, worldColliders, playerCar, player, initialSpread) {
-  const side = peds.rng.int(0, 1);
-  const laneX = pickLaneX(peds.rng, side);
-  let spawnZ;
+function assignWalkPoly(p, rng, graph, preferSideIdx = -1) {
+  const idx = findContainingWalkPoly(graph, p.x, p.z, preferSideIdx);
+  if (idx >= 0) {
+    p.polyIdx = idx;
+    const poly = graph.walkablePolys[idx];
+    p.walkAxis = getWalkPolyAxis(poly);
+    p.laneCoord = p.walkAxis === 'z' ? p.x : p.z;
+    clampCoordToPoly(p, poly, 0.55);
+  }
+}
 
-  if (initialSpread) {
-    const lo = Math.max(PED_CONFIG.streetMinZ + 4, focusZ - 85);
-    const hi = Math.min(PED_CONFIG.streetMaxZ - 4, focusZ + 85);
-    spawnZ = peds.rng.range(lo, hi);
-  } else {
-    const dist = peds.rng.range(PED_CONFIG.spawnMinDist, PED_CONFIG.spawnMaxDist);
-    const sign = peds.rng.next() < 0.65 ? -1 : 1;
-    spawnZ = focusZ + sign * dist;
-  }
+function spawnPedestrian(peds, slot, focusX, focusZ, worldColliders, playerCar, player, initialSpread) {
+  const pick = pickWalkableSpawn(
+    peds.rng, peds.graph, focusX, focusZ, worldColliders, playerCar, PED_CONFIG.radius, initialSpread
+  );
+  if (!pick) return false;
+  if (player && player.visible && Math.hypot(player.x - pick.x, player.z - pick.z) < 3.5) return false;
+  if (!isPedClearOfPeers(peds, pick.x, pick.z, slot.id, 3.0)) return false;
 
-  if (spawnZ < PED_CONFIG.streetMinZ + 2 || spawnZ > PED_CONFIG.streetMaxZ - 2) {
-    return false;
-  }
-  if (!isSpotFree(laneX, spawnZ, PED_CONFIG.radius + 0.15, worldColliders, playerCar, false)) {
-    return false;
-  }
-  if (player && player.visible && Math.hypot(player.x - laneX, player.z - spawnZ) < 3.5) {
-    return false;
-  }
-  if (!isPedClearOfPeers(peds, laneX, spawnZ, slot.id, 3.0)) {
-    return false;
-  }
-
-  const dirZ = peds.rng.next() < 0.5 ? -1 : 1;
+  const dirSign = peds.rng.next() < 0.5 ? -1 : 1;
   slot.active = true;
   slot.state = peds.rng.next() < 0.22 ? PED_STATES.IDLE : PED_STATES.WALK;
-  slot.side = side;
-  slot.x = laneX;
-  slot.z = spawnZ;
-  slot.y = getGroundHeightAt(laneX, spawnZ) ?? 0.12;
-  slot.dirZ = dirZ;
-  slot.laneX = laneX;
-  slot.heading = dirZ > 0 ? 0 : Math.PI;
+  slot.polyIdx = pick.polyIdx;
+  slot.walkAxis = pick.axis;
+  slot.laneCoord = pick.laneCoord;
+  slot.dirSign = dirSign;
+  slot.dirZ = dirSign;
+  slot.side = pick.x < 0 ? 0 : 1;
+  slot.x = pick.x;
+  slot.z = pick.z;
+  slot.y = getGroundHeightAt(pick.x, pick.z) ?? 0.12;
+  slot.heading = pick.axis === 'z' ? (dirSign > 0 ? 0 : Math.PI) : (dirSign > 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
   slot.walkSpeed = peds.rng.range(PED_CONFIG.walkMinSpeed, PED_CONFIG.walkMaxSpeed);
   slot.speed = slot.state === PED_STATES.WALK ? slot.walkSpeed : 0;
-  slot.stateTimer = peds.rng.range(2.0, 6.5);
-  slot.crossZ = CROSSING_Z[0];
+  slot.stateTimer = peds.rng.range(2.2, 6.5);
   slot.flinchLean = 0;
   slot.hitCooldown = 0;
   slot.variant = peds.rng.int(0, PED_CONFIG.variantCount - 1);
   slot.lodAccum = 0;
-  slot.isLodFar = Math.abs(spawnZ - focusZ) > PED_CONFIG.lodDistance;
+  slot.isLodFar = Math.hypot(pick.x - focusX, pick.z - focusZ) > PED_CONFIG.lodDistance;
   peds.spawnCount += 1;
   return true;
 }
 
-export function seedInitialPedestrians(peds, focusZ, worldColliders, playerCar, player) {
-  for (let attempt = 0; attempt < 80 && countActive(peds) < PED_CONFIG.targetActive; attempt++) {
+export function seedInitialPedestrians(peds, focusOrPos, worldColliders, playerCar, player) {
+  const { x: fx, z: fz } = extractPedFocus(focusOrPos, playerCar, player);
+  for (let attempt = 0; attempt < 110 && countActive(peds) < PED_CONFIG.targetActive; attempt++) {
     const slot = findInactiveSlot(peds);
     if (!slot) break;
-    spawnPedestrian(peds, slot, focusZ, worldColliders, playerCar, player, true);
+    spawnPedestrian(peds, slot, fx, fz, worldColliders, playerCar, player, true);
   }
   peds.activeCount = countActive(peds);
 }
 
-function isRoadClearForCrossing(zCross, traffic, playerCar) {
-  if (playerCar && Math.abs(playerCar.x) < 4.8 && Math.abs(playerCar.z - zCross) < 16.0) {
-    return false;
-  }
-  if (traffic && traffic.pool) {
-    for (let i = 0; i < traffic.pool.length; i++) {
-      const c = traffic.pool[i];
-      if (c.active && Math.abs(c.z - zCross) < 15.0) return false;
-    }
-  }
-  return true;
-}
-
 const _threatScratch = { x: 0, z: 0 };
+const _escapeDirScratch = { x: 0, z: 0 };
 
-function pushOutOfWorldAndSidewalk(p, worldColliders, allowRoad) {
+function pushOutOfWorldAndSidewalk(p, graph, worldColliders) {
   const r = PED_CONFIG.radius;
+  if (p.state === PED_STATES.CROSSING) {
+    if (p.x < p.crossMinX) p.x = p.crossMinX;
+    if (p.x > p.crossMaxX) p.x = p.crossMaxX;
+    if (p.z < p.crossMinZ) p.z = p.crossMinZ;
+    if (p.z > p.crossMaxZ) p.z = p.crossMaxZ;
+  } else if (p.state !== PED_STATES.FLINCH) {
+    clampPointToPolyList(p, graph.walkablePolys, r);
+  }
+
   pushFromBoxList(p, worldColliders?.boxes, r);
   pushFromCircleList(p, worldColliders?.circles, r);
 
-  if (allowRoad) {
-    if (p.x < PED_CONFIG.seaSideMinX) p.x = PED_CONFIG.seaSideMinX;
-    if (p.x > PED_CONFIG.townSideMaxX) p.x = PED_CONFIG.townSideMaxX;
-  } else if (p.side === 0) {
-    if (p.x < PED_CONFIG.seaSideMinX) p.x = PED_CONFIG.seaSideMinX;
-    if (p.x > PED_CONFIG.seaSideMaxX) p.x = PED_CONFIG.seaSideMaxX;
-  } else {
-    if (p.x < PED_CONFIG.townSideMinX) p.x = PED_CONFIG.townSideMinX;
-    if (p.x > PED_CONFIG.townSideMaxX) p.x = PED_CONFIG.townSideMaxX;
-  }
+  if (p.x < PED_CONFIG.seaSideMinX) p.x = PED_CONFIG.seaSideMinX;
+  if (p.x > PED_CONFIG.townSideMaxX) p.x = PED_CONFIG.townSideMaxX;
+  if (p.z < PED_CONFIG.streetMinZ) p.z = PED_CONFIG.streetMinZ;
+  if (p.z > PED_CONFIG.streetMaxZ) p.z = PED_CONFIG.streetMaxZ;
 
-  if (p.z < PED_CONFIG.streetMinZ) {
-    p.z = PED_CONFIG.streetMinZ;
-    p.dirZ = 1;
-  } else if (p.z > PED_CONFIG.streetMaxZ) {
-    p.z = PED_CONFIG.streetMaxZ;
-    p.dirZ = -1;
+  // After collider pushout, ensure walkable constraint holds if not crossing/flinching
+  if (p.state !== PED_STATES.CROSSING && p.state !== PED_STATES.FLINCH) {
+    clampPointToPolyList(p, graph.walkablePolys, r);
+    if (p.x < PED_CONFIG.seaSideMinX) p.x = PED_CONFIG.seaSideMinX;
   }
 }
 
 function checkThreat(p, playerCar, player) {
   if (playerCar && Math.abs(playerCar.speed) > PED_CONFIG.carFleeSpeedMs) {
-    const d = Math.hypot(p.x - playerCar.x, p.z - playerCar.z);
-    if (d < PED_CONFIG.carFleeRadius) {
+    if (Math.hypot(p.x - playerCar.x, p.z - playerCar.z) < PED_CONFIG.carFleeRadius) {
       _threatScratch.x = playerCar.x;
       _threatScratch.z = playerCar.z;
       return _threatScratch;
     }
   }
   if (player && player.visible && player.speed > 4.6) {
-    const d = Math.hypot(p.x - player.x, p.z - player.z);
-    if (d < PED_CONFIG.sprintFleeRadius) {
+    if (Math.hypot(p.x - player.x, p.z - player.z) < PED_CONFIG.sprintFleeRadius) {
       _threatScratch.x = player.x;
       _threatScratch.z = player.z;
       return _threatScratch;
@@ -253,18 +221,17 @@ export function triggerPedestrianFlinch(p, awayFromX, awayFromZ) {
   p.flinchLean = 0.42;
   const dx = p.x - awayFromX;
   const dz = p.z - awayFromZ;
-  if (dx * dx + dz * dz > 1e-4) {
+  const len = Math.hypot(dx, dz);
+  if (len > 1e-2) {
     p.heading = Math.atan2(dx, dz);
-    p.x += (dx / Math.hypot(dx, dz)) * 0.42;
-    p.z += (dz / Math.hypot(dx, dz)) * 0.42;
+    p.x += (dx / len) * 0.42;
+    p.z += (dz / len) * 0.42;
   }
   return true;
 }
 
-function updateSinglePedestrian(peds, p, stepDt, focusZ, worldColliders, playerCar, player, traffic) {
-  if (p.hitCooldown > 0) {
-    p.hitCooldown = Math.max(0, p.hitCooldown - stepDt);
-  }
+function updateSinglePedestrian(peds, p, stepDt, focusX, focusZ, worldColliders, playerCar, player, traffic) {
+  if (p.hitCooldown > 0) p.hitCooldown = Math.max(0, p.hitCooldown - stepDt);
   p.stateTimer -= stepDt;
 
   if (p.state !== PED_STATES.FLINCH) {
@@ -272,11 +239,10 @@ function updateSinglePedestrian(peds, p, stepDt, focusZ, worldColliders, playerC
     if (threat) {
       p.state = PED_STATES.FLEE;
       p.stateTimer = 2.0;
-      const awayX = p.x - threat.x;
-      const safeSideX = p.side === 0 ? -7.6 : 7.0;
-      const dirX = awayX * 0.65 + (safeSideX - p.x) * 0.35;
-      const dirZ = (p.z - threat.z) * 0.5;
-      p.heading = Math.atan2(dirX, Math.abs(dirZ) > 0.1 ? dirZ : p.dirZ);
+      steerTowardWalkable(p, peds.graph, _escapeDirScratch);
+      const ax = p.x - threat.x;
+      const az = p.z - threat.z;
+      p.heading = Math.atan2(ax * 0.65 + _escapeDirScratch.x * 0.35, az * 0.65 + _escapeDirScratch.z * 0.35);
     }
   }
 
@@ -290,27 +256,26 @@ function updateSinglePedestrian(peds, p, stepDt, focusZ, worldColliders, playerC
       p.flinchLean = 0;
       p.state = PED_STATES.FLEE;
       p.stateTimer = 1.6;
-      p.side = p.x < 0 ? 0 : 1;
-      p.heading = Math.atan2((p.side === 0 ? -7.2 : 6.6) - p.x, p.dirZ);
+      steerTowardWalkable(p, peds.graph, _escapeDirScratch);
+      p.heading = Math.atan2(_escapeDirScratch.x, _escapeDirScratch.z);
     }
   } else if (p.state === PED_STATES.FLEE) {
     targetSpeed = PED_CONFIG.runSpeed;
-    if (Math.abs(p.x) < 5.0) {
-      const targetSafeX = p.x < 0 ? -7.2 : 6.8;
-      desiredHeading = Math.atan2(targetSafeX - p.x, p.dirZ * 0.4);
+    if (!isPointInPolyList(p.x, p.z, peds.graph.walkablePolys, 0.2)) {
+      steerTowardWalkable(p, peds.graph, _escapeDirScratch);
+      desiredHeading = Math.atan2(_escapeDirScratch.x, _escapeDirScratch.z);
     }
-    if (p.stateTimer <= 0 && Math.abs(p.x) >= 5.0) {
+    if (p.stateTimer <= 0 && isPointInPolyList(p.x, p.z, peds.graph.walkablePolys, 0.1)) {
       p.state = PED_STATES.WALK;
       p.stateTimer = peds.rng.range(2.5, 5.5);
-      p.side = p.x < 0 ? 0 : 1;
-      p.laneX = pickLaneX(peds.rng, p.side);
+      assignWalkPoly(p, peds.rng, peds.graph, p.polyIdx);
     }
   } else if (p.state === PED_STATES.CROSSING) {
     targetSpeed = p.walkSpeed * 1.15;
-    desiredHeading = Math.atan2(p.crossTargetX - p.x, p.crossZ - p.z);
-    if (Math.abs(p.crossTargetX - p.x) < 0.25) {
-      p.side = p.side === 0 ? 1 : 0;
-      p.laneX = pickLaneX(peds.rng, p.side);
+    desiredHeading = Math.atan2(p.crossTargetX - p.x, p.crossTargetZ - p.z);
+    if (Math.hypot(p.crossTargetX - p.x, p.crossTargetZ - p.z) < 0.35 || p.stateTimer <= 0) {
+      clampPointToPolyList(p, peds.graph.walkablePolys, PED_CONFIG.radius + 0.1);
+      assignWalkPoly(p, peds.rng, peds.graph, -1);
       p.state = PED_STATES.WALK;
       p.stateTimer = peds.rng.range(3.0, 6.0);
     }
@@ -322,22 +287,33 @@ function updateSinglePedestrian(peds, p, stepDt, focusZ, worldColliders, playerC
     if (p.stateTimer <= 0) {
       p.state = PED_STATES.WALK;
       p.stateTimer = peds.rng.range(3.0, 7.5);
-      if (peds.rng.next() < 0.25) p.dirZ = -p.dirZ;
+      if (peds.rng.next() < 0.25) p.dirSign = -p.dirSign;
     }
   } else {
     targetSpeed = p.walkSpeed;
-    desiredHeading = Math.atan2((p.laneX - p.x) * 0.45, p.dirZ * 2.2);
-    for (let i = 0; i < CROSSING_Z.length; i++) {
-      const cz = CROSSING_Z[i];
-      if (Math.abs(p.z - cz) < 0.9 && peds.rng.next() < 0.045 && isRoadClearForCrossing(cz, traffic, playerCar)) {
-        p.state = PED_STATES.CROSSING;
-        p.crossZ = cz;
-        p.crossTargetX = p.side === 0 ? 5.65 : -5.75;
-        p.stateTimer = 10.0;
-        break;
+    let poly = peds.graph.walkablePolys[p.polyIdx];
+    if (!poly) {
+      assignWalkPoly(p, peds.rng, peds.graph, -1);
+      poly = peds.graph.walkablePolys[p.polyIdx];
+    }
+    if (poly) {
+      const m = 0.65;
+      if (p.walkAxis === 'z') {
+        if ((p.dirSign > 0 && p.z >= poly.maxZ - m) || (p.dirSign < 0 && p.z <= poly.minZ + m)) {
+          p.dirSign = -p.dirSign;
+        }
+        desiredHeading = Math.atan2((p.laneCoord - p.x) * 0.45, p.dirSign * 2.2);
+      } else {
+        if ((p.dirSign > 0 && p.x >= poly.maxX - m) || (p.dirSign < 0 && p.x <= poly.minX + m)) {
+          p.dirSign = -p.dirSign;
+        }
+        desiredHeading = Math.atan2(p.dirSign * 2.2, (p.laneCoord - p.z) * 0.45);
       }
     }
-    if (p.state === PED_STATES.WALK && p.stateTimer <= 0) {
+    if (tryStartCrosswalk(p, peds.rng, peds.graph, traffic, playerCar)) {
+      p.state = PED_STATES.CROSSING;
+      p.stateTimer = 12.0;
+    } else if (p.stateTimer <= 0) {
       const nearPlayer = player && player.visible && Math.hypot(player.x - p.x, player.z - p.z) < 9.5;
       p.state = nearPlayer && peds.rng.next() < 0.65 ? PED_STATES.LOOK : PED_STATES.IDLE;
       p.stateTimer = peds.rng.range(1.6, 3.8);
@@ -350,49 +326,50 @@ function updateSinglePedestrian(peds, p, stepDt, focusZ, worldColliders, playerC
   p.x += Math.sin(p.heading) * p.speed * stepDt;
   p.z += Math.cos(p.heading) * p.speed * stepDt;
 
-  const allowRoad = p.state === PED_STATES.CROSSING || (Math.abs(p.x) < 5.0 && (p.state === PED_STATES.FLEE || p.state === PED_STATES.FLINCH));
-  pushOutOfWorldAndSidewalk(p, worldColliders, allowRoad);
+  pushOutOfWorldAndSidewalk(p, peds.graph, worldColliders);
   p.y = getGroundHeightAt(p.x, p.z) ?? 0.12;
-  p.isLodFar = Math.abs(p.z - focusZ) > PED_CONFIG.lodDistance;
+  p.side = p.x < 0 ? 0 : 1;
+  p.isLodFar = Math.hypot(p.x - focusX, p.z - focusZ) > PED_CONFIG.lodDistance;
 }
 
-export function stepPedestrians(peds, dt, focusZ, worldColliders, playerCar, player, traffic) {
+export function stepPedestrians(peds, dt, focusOrPos, worldColliders, playerCar, player, traffic) {
   const frameDt = dt > 0.05 ? 0.05 : dt < 0 ? 0 : dt;
   if (frameDt === 0) return;
+
+  const { x: focusX, z: focusZ } = extractPedFocus(focusOrPos, playerCar, player);
 
   for (let i = 0; i < peds.pool.length; i++) {
     const p = peds.pool[i];
     if (!p.active) continue;
-    if (Math.abs(p.z - focusZ) > PED_CONFIG.despawnDist || p.z < PED_CONFIG.streetMinZ - 1 || p.z > PED_CONFIG.streetMaxZ + 1) {
+    if (Math.hypot(p.x - focusX, p.z - focusZ) > PED_CONFIG.despawnDist) {
       p.active = false;
     }
   }
 
   let active = countActive(peds);
   if (active < PED_CONFIG.targetActive) {
-    for (let attempt = 0; attempt < 8 && active < PED_CONFIG.targetActive; attempt++) {
+    for (let attempt = 0; attempt < 10 && active < PED_CONFIG.targetActive; attempt++) {
       const slot = findInactiveSlot(peds);
       if (!slot) break;
-      if (spawnPedestrian(peds, slot, focusZ, worldColliders, playerCar, player, false)) active += 1;
+      if (spawnPedestrian(peds, slot, focusX, focusZ, worldColliders, playerCar, player, false)) active += 1;
     }
   }
 
   for (let i = 0; i < peds.pool.length; i++) {
     const p = peds.pool[i];
     if (!p.active) continue;
-    p.isLodFar = Math.abs(p.z - focusZ) > PED_CONFIG.lodDistance;
+    p.isLodFar = Math.hypot(p.x - focusX, p.z - focusZ) > PED_CONFIG.lodDistance;
     if (p.isLodFar) {
       p.lodAccum += frameDt;
       if (p.lodAccum < PED_CONFIG.lodStepInterval) continue;
       const stepDt = Math.min(0.15, p.lodAccum);
       p.lodAccum = 0;
-      updateSinglePedestrian(peds, p, stepDt, focusZ, worldColliders, playerCar, player, traffic);
+      updateSinglePedestrian(peds, p, stepDt, focusX, focusZ, worldColliders, playerCar, player, traffic);
     } else {
       p.lodAccum = 0;
-      updateSinglePedestrian(peds, p, frameDt, focusZ, worldColliders, playerCar, player, traffic);
+      updateSinglePedestrian(peds, p, frameDt, focusX, focusZ, worldColliders, playerCar, player, traffic);
     }
   }
 
   peds.activeCount = active;
 }
-

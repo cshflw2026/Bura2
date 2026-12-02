@@ -186,6 +186,17 @@ body {
   justify-self: start;
 }
 
+.minimap-canvas {
+  width: 96px;
+  height: 96px;
+  border-radius: 14px;
+  background: rgba(18, 28, 39, 0.84);
+  border: 1.5px solid var(--border-subtle);
+  box-shadow: 0 4px 12px rgba(8, 14, 22, 0.42);
+  pointer-events: none;
+  display: block;
+}
+
 .hud-pause-btn {
   grid-column: 3;
   justify-self: end;

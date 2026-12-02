@@ -168,8 +168,12 @@ test('scripted 5-minute (18,000-step) simulation keeps pools constant, invariant
         assert.ok(Number.isFinite(a.x) && Number.isFinite(a.z) && Number.isFinite(a.speed));
         for (let j = i + 1; j < traffic.pool.length; j++) {
           const b = traffic.pool[j];
-          if (!b.active || a.lane !== b.lane) continue;
-          assert.ok(Math.abs(a.z - b.z) >= TRAFFIC_CONFIG.carLength - 0.1, 'Ambient cars overlapped');
+          if (!b.active) continue;
+          const dist2d = Math.hypot(a.x - b.x, a.z - b.z);
+          assert.ok(dist2d >= 2.1, `Ambient cars overlapped in 2D: dist=${dist2d}`);
+          if (a.edgeId === b.edgeId && a.phase === 'EDGE' && b.phase === 'EDGE') {
+            assert.ok(dist2d >= TRAFFIC_CONFIG.carLength - 0.1, 'Same-edge ambient cars overlapped');
+          }
         }
       }
       for (let i = 0; i < pedestrians.pool.length; i++) {

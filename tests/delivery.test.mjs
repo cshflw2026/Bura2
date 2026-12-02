@@ -34,16 +34,19 @@ test('seeded route planner picks deterministic 300-600m routes in both direction
   const r1 = createSeededRng(SAVE_SEED);
   const r2 = createSeededRng(SAVE_SEED);
   const dirs = new Set();
+  let hasInland = false;
 
   for (let i = 0; i < 16; i++) {
     const a = generateDeliveryRoute(r1, DELIVERY_CONFIG.pickupZ);
     const b = generateDeliveryRoute(r2, DELIVERY_CONFIG.pickupZ);
     assert.deepEqual(a, b);
     assert.ok(a.distanceMeters >= 300 && a.distanceMeters <= 600, `Bad dist: ${a.distanceMeters}`);
-    assert.ok(a.stops.length >= 1);
+    assert.ok(a.stops.length >= 2);
+    if (a.stops.some((s) => s.x > 100)) hasInland = true;
     dirs.add(a.direction);
   }
   assert.equal(dirs.has(-1) && dirs.has(1), true, 'Expected both forward and backward seeded routes');
+  assert.equal(hasInland, true, 'Expected district delivery routes reaching inland avenues');
 });
 
 test('payout math uses integer cents, +20% clean, +15% speed, and -10%/run diminishing down to 50% floor', () => {

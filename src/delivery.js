@@ -5,6 +5,7 @@
 
 import { createSeededRng, SAVE_SEED } from './rng.js';
 import { WORLD_BOUNDS } from './physics.js';
+import { DEFAULT_ROAD_GRAPH, findShortestPath } from './road-graph.js';
 import { WANTED_STATES, clampDt } from './wanted.js';
 
 export const DELIVERY_STATES = Object.freeze({
@@ -34,11 +35,11 @@ export const ALLOWED_DELIVERY_TRANSITIONS = Object.freeze({
 });
 
 export const DELIVERY_CONFIG = Object.freeze({
-  pickupX: -2.15, pickupZ: 78.0, pickupRadius: 3.4, dropoffRadius: 4.0, turnaroundRadius: 4.5,
+  pickupX: -2.15, pickupZ: 78.0, pickupRadius: 3.4, dropoffRadius: 4.2, turnaroundRadius: 7.5,
   maxZoneSpeedMs: 15 / 3.6, // < 15 km/h for pickup & final drop-off
-  maxTurnSpeedMs: 28 / 3.6, // < 28 km/h at intermediate harbor turnaround
+  maxTurnSpeedMs: 100 / 3.6, // intermediate intersection waypoints trigger at driving speed
   minRouteMeters: 300, maxRouteMeters: 600,
-  turnMinZ: Math.max(WORLD_BOUNDS.minZ + 8, -108), turnMaxZ: Math.min(WORLD_BOUNDS.maxZ - 8, 108),
+  turnMinZ: Math.max(WORLD_BOUNDS.minZ + 8, -305), turnMaxZ: Math.min(WORLD_BOUNDS.maxZ - 8, 305),
   baseCents: 3000, centsPerMeter: 8, cleanBonusPct: 20, speedBonusPct: 15, speedBonusMinFraction: 0.30,
   diminishingWindowSec: 600, diminishingStepPct: 10, diminishingFloorPct: 50,
   timeBaseSec: 40, timePerMeterSec: 0.12, cooldownSec: 20.0, outcomeHoldSec: 0.5, toastSec: 2.8,
@@ -56,48 +57,61 @@ export function transitionDelivery(state, toState) {
   state.status = toState;
 }
 
-export function generateDeliveryRoute(rng, startZ = DELIVERY_CONFIG.pickupZ, bounds = null) {
-  const minTurnZ = bounds && Number.isFinite(bounds.minZ) ? bounds.minZ : DELIVERY_CONFIG.turnMinZ;
-  const maxTurnZ = bounds && Number.isFinite(bounds.maxZ) ? bounds.maxZ : DELIVERY_CONFIG.turnMaxZ;
-  const dir = rng.next() < 0.5 ? -1 : 1; // -1 forward (-Z), +1 backward (+Z)
-  const targetMeters = rng.int(DELIVERY_CONFIG.minRouteMeters, DELIVERY_CONFIG.maxRouteMeters);
+const NORTH_DEST_IDS = ['n_0_0', 'n_1_0', 'n_1_1', 'n_2_2', 'n_1_3'];
+const SOUTH_DEST_IDS = ['n_1_3', 'n_2_3', 'n_1_4', 'n_1_2', 'n_2_4'];
+
+export function generateDeliveryRoute(rng, startZ = DELIVERY_CONFIG.pickupZ, graphArg = null) {
+  const graph = graphArg && graphArg.nodes ? graphArg : DEFAULT_ROAD_GRAPH;
+  const dir = rng.next() < 0.5 ? -1 : 1; // -1 north (-Z), +1 south (+Z)
+  const startX = DELIVERY_CONFIG.pickupX;
+  const firstNodeId = dir < 0 ? 'n_0_2' : 'n_0_3';
+  const firstNode = graph.nodeById.get(firstNodeId);
+  const candidates = dir < 0 ? NORTH_DEST_IDS : SOUTH_DEST_IDS;
+
+  const valid = [];
+  for (let i = 0; i < candidates.length; i++) {
+    const destId = candidates[i];
+    const path = firstNode ? findShortestPath(graph, firstNode.id, destId) : null;
+    if (!path || path.waypoints.length < 2) continue;
+    const firstLeg = Math.hypot(firstNode.x - startX, firstNode.z - startZ);
+    const setback = destId === 'n_1_3' && dir > 0 ? 0 : 18;
+    const dist = Math.round(firstLeg + path.distance - setback);
+    if (dist >= DELIVERY_CONFIG.minRouteMeters && dist <= DELIVERY_CONFIG.maxRouteMeters) {
+      valid.push({ path, setback, dist });
+    }
+  }
+
+  const chosen = valid.length > 0 ? valid[rng.int(0, valid.length - 1)] : null;
+  if (!chosen || !firstNode) {
+    const laneX = dir < 0 ? -2.15 : 2.15;
+    const destZ = startZ + dir * 320;
+    const clampedZ = Math.max(DELIVERY_CONFIG.turnMinZ, Math.min(DELIVERY_CONFIG.turnMaxZ, destZ));
+    return {
+      direction: dir,
+      distanceMeters: Math.round(Math.abs(clampedZ - startZ)),
+      stops: [{ x: laneX, z: clampedZ, isTurnaround: false }],
+    };
+  }
 
   const stops = [];
-  let curZ = startZ;
-  let curDir = dir;
-  let rem = targetMeters;
-  let totalMeters = 0;
-
-  for (let guard = 0; guard < 12 && rem > 0; guard++) {
-    const endZ = curZ + curDir * rem;
-    const laneX = curDir < 0 ? -2.15 : 2.15;
-    if (endZ >= minTurnZ && endZ <= maxTurnZ) {
-      stops.push({ x: laneX, z: endZ, isTurnaround: false });
-      totalMeters += Math.abs(endZ - curZ);
-      rem = 0;
-      break;
-    }
-    const edgeZ = curDir < 0 ? minTurnZ : maxTurnZ;
-    const legDist = Math.abs(edgeZ - curZ);
-    if (legDist > 1) {
-      stops.push({ x: laneX, z: edgeZ, isTurnaround: true });
-      totalMeters += legDist;
-      rem -= legDist;
-    }
-    curZ = edgeZ;
-    curDir = -curDir;
+  const wps = chosen.path.waypoints;
+  for (let i = 0; i < wps.length - 1; i++) {
+    stops.push({ x: wps[i].x, z: wps[i].z, isTurnaround: true });
   }
-
-  if (stops.length === 0) {
-    stops.push({ x: dir < 0 ? -2.15 : 2.15, z: minTurnZ, isTurnaround: false });
-    totalMeters = Math.abs(minTurnZ - startZ);
-  } else {
-    stops[stops.length - 1].isTurnaround = false;
-  }
+  const prevWp = wps[wps.length - 2];
+  const lastWp = wps[wps.length - 1];
+  const dx = lastWp.x - prevWp.x;
+  const dz = lastWp.z - prevWp.z;
+  const segLen = Math.hypot(dx, dz) || 1;
+  const fx = dx / segLen;
+  const fz = dz / segLen;
+  const finalX = lastWp.x - fx * chosen.setback + fz * 1.75;
+  const finalZ = lastWp.z - fz * chosen.setback - fx * 1.75;
+  stops.push({ x: Number(finalX.toFixed(2)), z: Number(finalZ.toFixed(2)), isTurnaround: false });
 
   return {
     direction: dir,
-    distanceMeters: Math.round(totalMeters),
+    distanceMeters: chosen.dist,
     stops,
   };
 }

@@ -3,14 +3,20 @@
  * Zero DOM, zero WebGL, zero per-frame heap allocations.
  */
 
+import {
+  DISTRICT_BOUNDS,
+  DEFAULT_ROAD_GRAPH,
+  getGraphGroundHeightAt,
+} from './road-graph.js';
+
 export const PLAYER_COLLISION_BOUNDS = {
   radius: 0.36,
   doorLocalX: 1.28,
   doorLocalZ: 0.15,
   seaWallMinX: -9.75,
-  townMaxX: 13.8,
-  streetMinZ: -118.0,
-  streetMaxZ: 118.0,
+  townMaxX: DISTRICT_BOUNDS.maxX - 0.5,
+  streetMinZ: DISTRICT_BOUNDS.minZ + 0.5,
+  streetMaxZ: DISTRICT_BOUNDS.maxZ - 0.5,
 };
 
 const EXIT_CANDIDATES = [
@@ -35,10 +41,7 @@ const _carCircles = [
 ];
 
 export function getGroundHeightAt(x, z) {
-  if (x < -10.2 || z < -120.5 || z > 120.5 || x > 18.0) {
-    return null;
-  }
-  return Math.abs(x) < 4.6 ? 0.0 : 0.12;
+  return getGraphGroundHeightAt(DEFAULT_ROAD_GRAPH, x, z);
 }
 
 function updateCarCapsules(car) {

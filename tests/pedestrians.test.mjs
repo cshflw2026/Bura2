@@ -4,8 +4,10 @@ import assert from 'node:assert/strict';
 import { createCarState } from '../src/physics.js';
 import { createPlayerState } from '../src/player.js';
 import { getGroundHeightAt } from '../src/player-collision.js';
+import { DEFAULT_ROAD_GRAPH, isPointInPolyList } from '../src/road-graph.js';
+import { generateDistrictLayout } from '../src/district-layout.js';
+import { isPointInCrosswalkList } from '../src/pedestrian-graph.js';
 import {
-  CROSSING_Z,
   PED_CONFIG,
   PED_STATES,
   createPedestrianState,
@@ -24,8 +26,8 @@ const TEST_WORLD = {
   ],
 };
 
-function isNearCrossing(z) {
-  return CROSSING_Z.some((cz) => Math.abs(z - cz) <= 1.6);
+function isInDistrictCrosswalk(x, z) {
+  return isPointInCrosswalkList(x, z, DEFAULT_ROAD_GRAPH.crosswalks, 0.55);
 }
 
 test('seeded pedestrians produce identical spawns and maintain 8-12 active pool slots', () => {
@@ -72,9 +74,9 @@ test('pedestrians never enter sea, colliders, or road outside crossing points ov
       assert.notEqual(getGroundHeightAt(p.x, p.z), null, `Pedestrian fell into sea/void: (${p.x}, ${p.z})`);
       assert.ok(p.x >= PED_CONFIG.seaSideMinX - 0.01, `Pedestrian too close to sea: x=${p.x}`);
 
-      // Road forbidden except within crossing bands
-      if (Math.abs(p.x) < 4.9 && p.state !== PED_STATES.FLINCH) {
-        assert.ok(isNearCrossing(p.z), `Pedestrian on road outside crossing at z=${p.z}, x=${p.x}`);
+      // Road forbidden except within intersection crosswalk bands
+      if (isPointInPolyList(p.x, p.z, DEFAULT_ROAD_GRAPH.drivablePolys, 0.05) && p.state !== PED_STATES.FLINCH) {
+        assert.ok(isInDistrictCrosswalk(p.x, p.z), `Pedestrian on road outside crosswalk at (${p.x}, ${p.z})`);
       }
 
       // Building and prop collider clearance
@@ -119,4 +121,32 @@ test('pedestrians flee fast car (>20 km/h) or sprinting player, and flinch + rec
     stepPedestrians(peds, 1 / 60, 50, TEST_WORLD, car, player, null);
   }
   assert.notEqual(p.state, PED_STATES.FLINCH, 'Pedestrian should recover cleanly after stumble/flinch');
+});
+
+test('inland district pedestrians populate block sidewalks and respect buildings & crosswalks', () => {
+  const layout = generateDistrictLayout(DEFAULT_ROAD_GRAPH);
+  const colliders = { boxes: layout.buildingBoxes, circles: layout.propColliders };
+  const car = createCarState();
+  car.x = 195;
+  car.z = 0;
+  const player = createPlayerState();
+  player.visible = false;
+
+  const peds = createPedestrianState(2026);
+  seedInitialPedestrians(peds, { x: 195, z: 0 }, colliders, car, player);
+  assert.ok(peds.activeCount >= 8, `Expected >=8 inland pedestrians, got ${peds.activeCount}`);
+
+  let sawInland = false;
+  for (let s = 0; s < 1200; s++) {
+    stepPedestrians(peds, 1 / 30, { x: 195, z: Math.sin(s * 0.01) * 40 }, colliders, car, player, null);
+    for (let i = 0; i < peds.pool.length; i++) {
+      const p = peds.pool[i];
+      if (!p.active) continue;
+      if (p.x > 10) sawInland = true;
+      if (isPointInPolyList(p.x, p.z, DEFAULT_ROAD_GRAPH.drivablePolys, 0.05) && p.state !== PED_STATES.FLINCH) {
+        assert.ok(isInDistrictCrosswalk(p.x, p.z), `Inland pedestrian crossed outside crosswalk at (${p.x}, ${p.z})`);
+      }
+    }
+  }
+  assert.equal(sawInland, true, 'Expected pedestrians walking on inland block sidewalks');
 });

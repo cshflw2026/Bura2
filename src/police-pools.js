@@ -223,9 +223,9 @@ export function buildPolicePools({
     polygonOffsetFactor: -1,
   });
 
-  const capCrownGeo = new THREE.CylinderGeometry(0.49, 0.45, 0.30, 14);
-  const capBandGeo = new THREE.CylinderGeometry(0.46, 0.46, 0.08, 14);
-  const capVisorGeo = new THREE.BoxGeometry(0.70, 0.06, 0.34);
+  const capCrownGeo = new THREE.CylinderGeometry(0.425, 0.388, 0.28, 18);
+  const capBandGeo = new THREE.CylinderGeometry(0.394, 0.384, 0.085, 18);
+  const capVisorGeo = new THREE.BoxGeometry(0.58, 0.055, 0.28);
   const capNavyMat = new THREE.MeshStandardMaterial({ color: 0x132642, roughness: 0.55, metalness: 0.12 });
   const capBandMat = new THREE.MeshStandardMaterial({ color: 0xd9c282, roughness: 0.35, metalness: 0.35 });
   const capVisorMat = new THREE.MeshStandardMaterial({ color: 0x0b121c, roughness: 0.35, metalness: 0.2 });
@@ -248,22 +248,25 @@ export function buildPolicePools({
     });
 
     const capGroup = new THREE.Group();
+    // Match character-medium's oval skull cross-section (narrower X, deeper Z)
+    capGroup.scale.set(0.87, 1.0, 1.03);
+    capGroup.rotation.x = -0.06;
     const capCrown = new THREE.Mesh(capCrownGeo, capNavyMat);
-    capCrown.position.set(0, 0.16, 0);
+    capCrown.position.set(0, 0.145, 0);
     capCrown.castShadow = true;
     const capBand = new THREE.Mesh(capBandGeo, capBandMat);
-    capBand.position.set(0, 0.02, 0);
+    capBand.position.set(0, 0.015, 0);
     const capVisor = new THREE.Mesh(capVisorGeo, capVisorMat);
-    capVisor.position.set(0, -0.01, 0.48);
-    capVisor.rotation.x = 0.18;
+    capVisor.position.set(0, -0.012, 0.40);
+    capVisor.rotation.x = 0.22;
     capGroup.add(capCrown, capBand, capVisor);
 
     const headBone = model.getObjectByName('Head');
     if (headBone) {
-      capGroup.position.set(0, 0.96, -0.03);
+      capGroup.position.set(0, 0.785, -0.035);
       headBone.add(capGroup);
     } else {
-      capGroup.position.set(0, 3.66, -0.03);
+      capGroup.position.set(0, 3.49, -0.035);
       model.add(capGroup);
     }
 

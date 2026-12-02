@@ -58,9 +58,12 @@ test('10,000 simulated steps keep constant pool size, zero NaNs, and zero car ov
 
       for (let j = i + 1; j < traffic.pool.length; j++) {
         const b = traffic.pool[j];
-        if (!b.active || a.lane !== b.lane) continue;
-        const centerDist = Math.abs(a.z - b.z);
-        assert.ok(centerDist >= TRAFFIC_CONFIG.carLength + 0.4, `Car overlap at step ${step}: dist=${centerDist}`);
+        if (!b.active) continue;
+        const centerDist = Math.hypot(a.x - b.x, a.z - b.z);
+        assert.ok(centerDist >= 2.2, `Car 2D collision at step ${step}: dist=${centerDist}`);
+        if (a.edgeId === b.edgeId && a.phase === 'EDGE' && b.phase === 'EDGE') {
+          assert.ok(centerDist >= TRAFFIC_CONFIG.carLength + 0.4, `Same-edge car overlap at step ${step}: dist=${centerDist}`);
+        }
       }
     }
   }

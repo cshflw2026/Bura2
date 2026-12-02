@@ -149,7 +149,7 @@ export async function createHarborScene(canvas) {
     60,
     window.innerWidth / Math.max(1, window.innerHeight),
     0.25,
-    420
+    560
   );
 
   const sky = createSkyDome();
@@ -367,12 +367,14 @@ export async function createHarborScene(canvas) {
       sky.mesh.position.copy(camera.position);
       const activeSunDir = isNight ? NIGHT_PRESET.sunDir : GOLDEN_PRESET.sunDir;
       _sunOffset.copy(activeSunDir).multiplyScalar(95);
+      const focusX = player && player.visible ? player.x : car.x;
       const focusZ = player && player.visible ? player.z : car.z;
-      sunLight.target.position.set(0, 0, focusZ - 12);
+      sunLight.target.position.set(focusX, 0, focusZ - 12);
       sunLight.position.copy(sunLight.target.position).add(_sunOffset);
       water.uniforms.uTime.value = elapsed;
     },
     render() {
+      harbor.updateFrustumCulling(camera);
       renderer.render(scene, camera);
     },
   };

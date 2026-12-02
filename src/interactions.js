@@ -12,11 +12,14 @@ const CAR_OFFSETS = [-1.15, 0, 1.15];
 function pushActorFromTrafficCar(actor, c, actorRadius, clampWorld) {
   const rSum = actorRadius + 0.96;
   const rSumSq = rSum * rSum;
+  const cSin = Math.sin(c.heading);
+  const cCos = Math.cos(c.heading);
   let hit = false;
 
   for (let k = 0; k < 3; k++) {
-    const cz = c.z + CAR_OFFSETS[k];
-    const dx = actor.x - c.x;
+    const cx = c.x + cSin * CAR_OFFSETS[k];
+    const cz = c.z + cCos * CAR_OFFSETS[k];
+    const dx = actor.x - cx;
     const dz = actor.z - cz;
     const dSq = dx * dx + dz * dz;
     if (dSq < rSumSq) {
@@ -71,15 +74,18 @@ export function resolvePlayerCarVsTraffic(playerCar, traffic, outEvents = null) 
   for (let i = 0; i < traffic.pool.length; i++) {
     const c = traffic.pool[i];
     if (!c.active) continue;
-    if (Math.abs(playerCar.x - c.x) > 3.6 || Math.abs(playerCar.z - c.z) > 4.6) continue;
+    if (Math.abs(playerCar.x - c.x) > 4.6 || Math.abs(playerCar.z - c.z) > 4.6) continue;
 
+    const cSin = Math.sin(c.heading);
+    const cCos = Math.cos(c.heading);
     let hit = false;
     for (let a = 0; a < 3; a++) {
       const px = playerCar.x + sinH * CAR_OFFSETS[a];
       const pz = playerCar.z + cosH * CAR_OFFSETS[a];
       for (let b = 0; b < 3; b++) {
-        const cz = c.z + CAR_OFFSETS[b];
-        const dx = px - c.x;
+        const cx = c.x + cSin * CAR_OFFSETS[b];
+        const cz = c.z + cCos * CAR_OFFSETS[b];
+        const dx = px - cx;
         const dz = pz - cz;
         const dSq = dx * dx + dz * dz;
         if (dSq < minDSq) {
@@ -90,6 +96,7 @@ export function resolvePlayerCarVsTraffic(playerCar, traffic, outEvents = null) 
           const nz = dSq > 1e-6 ? dz / d : 0;
           playerCar.x += nx * push * 0.78;
           playerCar.z += nz * push * 0.78;
+          c.x -= nx * push * 0.22;
           c.z -= nz * push * 0.22;
         }
       }
@@ -97,9 +104,9 @@ export function resolvePlayerCarVsTraffic(playerCar, traffic, outEvents = null) 
 
     if (hit) {
       anyBump = true;
-      const preTrafficVel = c.speed * c.dir;
-      const prePlayerVel = prePlayerSpeed * Math.cos(playerCar.heading);
-      const relSpeed = Math.abs(prePlayerVel - preTrafficVel);
+      const relVx = sinH * prePlayerSpeed - cSin * c.speed;
+      const relVz = cosH * prePlayerSpeed - cCos * c.speed;
+      const relSpeed = Math.hypot(relVx, relVz);
       if (outEvents && (relSpeed >= 5.5 || Math.abs(prePlayerSpeed) >= 6.0)) {
         outEvents.rammedTraffic = true;
         outEvents.ramX = c.x;
@@ -169,12 +176,15 @@ export function resolveCarsVsPedestrians(playerCar, traffic, pedestrians, outEve
       for (let t = 0; t < traffic.pool.length; t++) {
         const c = traffic.pool[t];
         if (!c.active) continue;
-        if (Math.abs(c.x - p.x) > 2.0 || Math.abs(c.z - p.z) > 3.2) continue;
+        if (Math.abs(c.x - p.x) > 3.4 || Math.abs(c.z - p.z) > 3.4) continue;
 
+        const cSin = Math.sin(c.heading);
+        const cCos = Math.cos(c.heading);
         let touched = false;
         for (let b = 0; b < 3; b++) {
-          const cz = c.z + CAR_OFFSETS[b];
-          const dx = p.x - c.x;
+          const cx = c.x + cSin * CAR_OFFSETS[b];
+          const cz = c.z + cCos * CAR_OFFSETS[b];
+          const dx = p.x - cx;
           const dz = p.z - cz;
           const dSq = dx * dx + dz * dz;
           if (dSq < minDSq) {
@@ -193,6 +203,8 @@ export function resolveCarsVsPedestrians(playerCar, traffic, pedestrians, outEve
         }
       }
     }
+    if (p.x < PED_CONFIG.seaSideMinX) p.x = PED_CONFIG.seaSideMinX;
+    if (p.x > PED_CONFIG.townSideMaxX) p.x = PED_CONFIG.townSideMaxX;
   }
   return flinches;
 }
@@ -277,7 +289,7 @@ export function resolvePlayerVsAgents(player, traffic, pedestrians) {
     for (let i = 0; i < traffic.pool.length; i++) {
       const c = traffic.pool[i];
       if (!c.active) continue;
-      if (Math.abs(player.x - c.x) > 2.2 || Math.abs(player.z - c.z) > 3.4) continue;
+      if (Math.abs(player.x - c.x) > 3.4 || Math.abs(player.z - c.z) > 3.4) continue;
       if (pushActorFromTrafficCar(player, c, r, true)) {
         c.speed = Math.min(c.speed, 1.0);
         c.braking = true;
@@ -316,8 +328,12 @@ export function resolvePlayerVsAgents(player, traffic, pedestrians) {
           p.z += (qdz / qd) * qPush;
           q.x -= (qdx / qd) * qPush;
           q.z -= (qdz / qd) * qPush;
+          if (q.x < PED_CONFIG.seaSideMinX) q.x = PED_CONFIG.seaSideMinX;
+          if (q.x > PED_CONFIG.townSideMaxX) q.x = PED_CONFIG.townSideMaxX;
         }
       }
+      if (p.x < PED_CONFIG.seaSideMinX) p.x = PED_CONFIG.seaSideMinX;
+      if (p.x > PED_CONFIG.townSideMaxX) p.x = PED_CONFIG.townSideMaxX;
     }
   }
 }

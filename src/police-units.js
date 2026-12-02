@@ -3,6 +3,9 @@
  * Pure logic, zero per-frame allocations.
  */
 
+import { DEFAULT_ROAD_GRAPH, clampPointToPolyList, findClosestNode } from './road-graph.js';
+import { getGroundHeightAt } from './player-collision.js';
+
 const CAR_OFFSETS = [-1.15, 0, 1.15];
 
 export function wrapPoliceAngle(a) {
@@ -11,8 +14,25 @@ export function wrapPoliceAngle(a) {
   return a;
 }
 
+export function pickCruiserGraphWaypoint(graph, ux, uz, tx, tz) {
+  const uNode = findClosestNode(graph, ux, uz);
+  const tNode = findClosestNode(graph, tx, tz);
+  if (!uNode || !tNode || uNode.id === tNode.id) return null;
+  let bestNb = null;
+  let bestMan = Infinity;
+  for (let i = 0; i < uNode.neighbors.length; i++) {
+    const nb = graph.nodeById.get(uNode.neighbors[i]);
+    const man = Math.abs(nb.x - tNode.x) + Math.abs(nb.z - tNode.z);
+    if (man < bestMan) { bestMan = man; bestNb = nb; }
+  }
+  if (!bestNb) return null;
+  if (Math.abs(bestNb.z - uNode.z) < 1 && Math.abs(uz - uNode.z) > 4.0) return uNode;
+  if (Math.abs(bestNb.x - uNode.x) < 1 && Math.abs(ux - uNode.x) > 4.0) return uNode;
+  return bestNb;
+}
+
 export function isPoliceSpawnClear(x, z, cruisers, playerCar, traffic) {
-  if (playerCar && Math.abs(playerCar.z - z) < 12 && Math.abs(playerCar.x - x) < 4) return false;
+  if (playerCar && Math.hypot(playerCar.x - x, playerCar.z - z) < 12) return false;
   for (let i = 0; i < cruisers.length; i++) {
     const u = cruisers[i];
     if (u.active && Math.hypot(u.x - x, u.z - z) < 8.5) return false;
@@ -20,7 +40,7 @@ export function isPoliceSpawnClear(x, z, cruisers, playerCar, traffic) {
   if (traffic && traffic.pool) {
     for (let i = 0; i < traffic.pool.length; i++) {
       const c = traffic.pool[i];
-      if (c.active && Math.abs(c.z - z) < 6.5 && Math.abs(c.x - x) < 2.4) return false;
+      if (c.active && Math.hypot(c.x - x, c.z - z) < 7.0) return false;
     }
   }
   return true;
@@ -64,6 +84,8 @@ export function separateCruiserPairs(cruisers, roadMinX, roadMaxX) {
         }
       }
       if (hit) {
+        clampPointToPolyList(a, DEFAULT_ROAD_GRAPH.drivablePolys, 0.85);
+        clampPointToPolyList(b, DEFAULT_ROAD_GRAPH.drivablePolys, 0.85);
         a.x = Math.max(roadMinX, Math.min(roadMaxX, a.x));
         b.x = Math.max(roadMinX, Math.min(roadMaxX, b.x));
         a.speed *= 0.85;
@@ -176,8 +198,17 @@ export function separateOfficerPairs(officers, pedestrians, player, camState, bo
     if (o.x > bounds.townSideMaxX) o.x = bounds.townSideMaxX;
     if (o.z < bounds.minZ) o.z = bounds.minZ;
     if (o.z > bounds.maxZ) o.z = bounds.maxZ;
-    o.y = Math.abs(o.x) >= 4.4 ? 0.16 : 0;
+    o.y = getGroundHeightAt(o.x, o.z) ?? 0.12;
   }
+}
+
+function pointNearBoxes(x, z, boxes, r) {
+  if (!boxes) return false;
+  for (let i = 0; i < boxes.length; i++) {
+    const b = boxes[i];
+    if (x >= b.minX - r && x <= b.maxX + r && z >= b.minZ - r && z <= b.maxZ + r) return true;
+  }
+  return false;
 }
 
 export function stepSingleOfficer(o, dt, targetX, targetZ, colliders, playerCar, cruisers, bounds, camState = null) {
@@ -219,7 +250,24 @@ export function stepSingleOfficer(o, dt, targetX, targetZ, colliders, playerCar,
   const desiredSpeed = rawDist > 1.55 && distToAim > 0.35 ? bounds.officerJogSpeed : 0;
   o.speed += (desiredSpeed - o.speed) * Math.min(1, dt * 7.0);
   if (o.speed > 0.02 && distToAim > 0.1) {
-    const moveAngle = Math.atan2(dx, dz);
+    let moveAngle = Math.atan2(dx, dz);
+    const boxes = colliders ? colliders.boxes : null;
+    if (boxes && boxes.length > 0) {
+      const px = o.x + Math.sin(moveAngle) * 1.15;
+      const pz = o.z + Math.cos(moveAngle) * 1.15;
+      if (pointNearBoxes(px, pz, boxes, 0.45)) {
+        const leftA = moveAngle - Math.PI * 0.42;
+        const rightA = moveAngle + Math.PI * 0.42;
+        const lBlocked = pointNearBoxes(o.x + Math.sin(leftA) * 1.15, o.z + Math.cos(leftA) * 1.15, boxes, 0.45);
+        const rBlocked = pointNearBoxes(o.x + Math.sin(rightA) * 1.15, o.z + Math.cos(rightA) * 1.15, boxes, 0.45);
+        if (!lBlocked && !rBlocked) {
+          const ld = Math.hypot(targetX - (o.x + Math.sin(leftA)), targetZ - (o.z + Math.cos(leftA)));
+          const rd = Math.hypot(targetX - (o.x + Math.sin(rightA)), targetZ - (o.z + Math.cos(rightA)));
+          moveAngle = ld <= rd ? leftA : rightA;
+        } else if (!lBlocked) moveAngle = leftA;
+        else if (!rBlocked) moveAngle = rightA;
+      }
+    }
     o.x += Math.sin(moveAngle) * o.speed * dt;
     o.z += Math.cos(moveAngle) * o.speed * dt;
   }
@@ -285,5 +333,5 @@ export function stepSingleOfficer(o, dt, targetX, targetZ, colliders, playerCar,
       }
     }
   }
-  o.y = Math.abs(o.x) >= 4.4 ? 0.16 : 0;
+  o.y = getGroundHeightAt(o.x, o.z) ?? 0.12;
 }

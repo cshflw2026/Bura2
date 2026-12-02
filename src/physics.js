@@ -3,11 +3,13 @@
  * Zero dependencies, zero per-frame heap allocations.
  */
 
+import { DEFAULT_ROAD_GRAPH, clampPointToPolyList } from './road-graph.js';
+
 export const WORLD_BOUNDS = {
-  roadMinX: -4.1, // Promenade curb & streetlamp line (promenade edge at -4.6)
-  roadMaxX: 4.1,  // Town curb (sidewalk edge at +4.6, buildings at +8.6)
-  minZ: -116,
-  maxZ: 116,
+  roadMinX: -4.1,
+  roadMaxX: 393.0,
+  minZ: -313.0,
+  maxZ: 313.0,
 };
 
 export const CAR_START = {
@@ -149,15 +151,10 @@ export function stepCarPhysics(car, input, dt, obstacles) {
   car.bodyRoll += (targetRoll - car.bodyRoll) * suspBlend;
   car.bodyPitch += (targetPitch - car.bodyPitch) * suspBlend;
 
-  // World & obstacle AABB collision clamping (zero allocations)
+  // World drivable corridor & obstacle AABB collision clamping (zero allocations)
   car.colliding = false;
 
-  if (car.x < WORLD_BOUNDS.roadMinX) {
-    car.x = WORLD_BOUNDS.roadMinX;
-    car.speed *= 0.85;
-    car.colliding = true;
-  } else if (car.x > WORLD_BOUNDS.roadMaxX) {
-    car.x = WORLD_BOUNDS.roadMaxX;
+  if (clampPointToPolyList(car, DEFAULT_ROAD_GRAPH.drivablePolys, 0.5)) {
     car.speed *= 0.85;
     car.colliding = true;
   }
