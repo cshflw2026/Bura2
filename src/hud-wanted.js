@@ -1,5 +1,5 @@
 /**
- * Wanted HUD, toast notifications, busted fade & respawn coordinator.
+ * Wanted HUD, toast notifications, busted & wasted fade + respawn coordinator.
  * Keeps main.js concise and avoids redundant DOM writes.
  */
 
@@ -7,14 +7,19 @@ import { t, formatWalletCents } from './i18n.js';
 import { resetCarState } from './physics.js';
 import { resetPlayerState } from './player.js';
 import { createOnFootCameraState } from './camera.js';
+import { spawnCarAtGarage } from './garage.js';
 import {
   WANTED_STATES,
   WANTED_CONFIG,
   completeBustedRespawn,
+  forceWantedCleanAfterWasted,
   stepWanted,
 } from './wanted.js';
 import { stepCrimeDetection } from './crimes.js';
 import { stepPolice, resetPoliceState } from './police.js';
+import { stepPoliceShootback } from './police-combat.js';
+import { completeWastedRespawn, PLAYER_COMBAT_CONFIG } from './combat.js';
+import { DELIVERY_STATES, resetDeliveryToIdle } from './delivery.js';
 
 export function collectHudElements() {
   const byId = (id) => document.getElementById(id);
@@ -28,6 +33,16 @@ export function collectHudElements() {
     footRightControls: byId('foot-right-controls'), driveLeftControls: byId('drive-left-controls'),
     driveRightControls: byId('drive-right-controls'), moveStick: byId('move-stick'), moveKnob: byId('move-knob'),
     btnSprint: byId('btn-sprint'), labelSprint: byId('label-sprint'),
+    btnFire: byId('btn-fire'), labelFire: byId('label-fire'),
+    btnAim: byId('btn-aim'), labelAim: byId('label-aim'),
+    btnReload: byId('btn-reload'), labelReload: byId('label-reload'),
+    btnWeapon: byId('btn-weapon'), labelWeapon: byId('label-weapon'),
+    weaponName: byId('weapon-name'), weaponAmmo: byId('weapon-ammo'),
+    crosshair: byId('crosshair'),
+    hitFlash: byId('hit-flash'),
+    hitArcs: document.querySelectorAll('#hit-arcs .hit-arc'),
+    combatVitals: byId('combat-vitals'), healthFill: byId('health-fill'),
+    healthValue: byId('health-value'), armorFill: byId('armor-fill'),
     btnContext: byId('btn-context'), labelContext: byId('label-context'),
     btnUnstuck: byId('btn-unstuck'), labelUnstuck: byId('label-unstuck'),
     btnLeft: byId('btn-left'), btnRight: byId('btn-right'),
@@ -56,6 +71,14 @@ export function applyHudTranslations(el, lang, isNight) {
   el.moveStick.setAttribute('aria-label', t(lang, 'moveStick'));
   el.btnSprint.setAttribute('aria-label', t(lang, 'sprint'));
   el.labelSprint.textContent = t(lang, 'sprint');
+  if (el.btnFire) el.btnFire.setAttribute('aria-label', t(lang, 'fireBtn'));
+  if (el.labelFire) el.labelFire.textContent = t(lang, 'fireBtn');
+  if (el.btnAim) el.btnAim.setAttribute('aria-label', t(lang, 'aimBtn'));
+  if (el.labelAim) el.labelAim.textContent = t(lang, 'aimBtn');
+  if (el.btnReload) el.btnReload.setAttribute('aria-label', t(lang, 'reloadBtn'));
+  if (el.labelReload) el.labelReload.textContent = t(lang, 'reloadBtn');
+  if (el.btnWeapon) el.btnWeapon.setAttribute('aria-label', t(lang, 'weaponSwitchBtn'));
+  if (el.labelWeapon) el.labelWeapon.textContent = t(lang, 'weaponSwitchBtn');
   if (el.btnUnstuck) el.btnUnstuck.setAttribute('aria-label', t(lang, 'unstuck'));
   if (el.labelUnstuck) el.labelUnstuck.textContent = t(lang, 'unstuck');
   el.btnLeft.setAttribute('aria-label', t(lang, 'steerLeft'));
@@ -78,11 +101,15 @@ export function createLawHudController(el) {
   let lastKey = '';
   let postBustToastTimer = 0;
   let postBustFineCents = 0;
+  let postWastedToastTimer = 0;
+  let postWastedFineCents = 0;
 
   return {
     reset() {
       postBustToastTimer = 0;
       postBustFineCents = 0;
+      postWastedToastTimer = 0;
+      postWastedFineCents = 0;
       lastKey = '';
       if (el.bustedFade) el.bustedFade.style.opacity = '0';
       if (el.lawToast) el.lawToast.hidden = true;
@@ -94,22 +121,36 @@ export function createLawHudController(el) {
       lastKey = '';
     },
 
-    tickToast(dt) {
-      if (postBustToastTimer > 0) {
-        postBustToastTimer = Math.max(0, postBustToastTimer - dt);
-      }
+    showPostWastedToast(fineCents) {
+      postWastedFineCents = fineCents;
+      postWastedToastTimer = 2.6;
+      lastKey = '';
     },
 
-    sync(wanted, lang, force = false) {
+    tickToast(dt) {
+      if (postBustToastTimer > 0) postBustToastTimer = Math.max(0, postBustToastTimer - dt);
+      if (postWastedToastTimer > 0) postWastedToastTimer = Math.max(0, postWastedToastTimer - dt);
+    },
+
+    sync(wanted, lang, force = false, combat = null) {
       const searching = wanted.status === WANTED_STATES.SEARCHING;
       const blinkDim = searching && wanted.blinkPhase >= 0.5;
       const isWanted = wanted.status === WANTED_STATES.WANTED || searching;
 
       let toastMode = '';
       let toastText = '';
-      if (wanted.status === WANTED_STATES.BUSTED) {
+      let fadeOp = 0;
+      if (combat && combat.wasted) {
+        toastMode = 'busted';
+        toastText = t(lang, 'wastedTitle');
+        fadeOp = Math.min(0.86, 0.25 + (1 - combat.wastedTimer / PLAYER_COMBAT_CONFIG.wastedFadeSec) * 0.65);
+      } else if (wanted.status === WANTED_STATES.BUSTED) {
         toastMode = 'busted';
         toastText = `${t(lang, 'bustedTitle')} · ${t(lang, 'finePrefix')} ${formatWalletCents(wanted.lastFineCents, lang)}`;
+        fadeOp = Math.min(0.86, 0.25 + (1 - wanted.outcomeTimer / WANTED_CONFIG.bustedFadeSec) * 0.65);
+      } else if (postWastedToastTimer > 0) {
+        toastMode = 'busted';
+        toastText = `${t(lang, 'wastedTitle')} · ${t(lang, 'finePrefix')} ${formatWalletCents(postWastedFineCents, lang)}`;
       } else if (postBustToastTimer > 0) {
         toastMode = 'busted';
         toastText = `${t(lang, 'bustedTitle')} · ${t(lang, 'finePrefix')} ${formatWalletCents(postBustFineCents, lang)}`;
@@ -119,9 +160,6 @@ export function createLawHudController(el) {
       }
 
       if (el.bustedFade) {
-        const fadeOp = wanted.status === WANTED_STATES.BUSTED
-          ? Math.min(0.86, 0.25 + (1 - wanted.outcomeTimer / WANTED_CONFIG.bustedFadeSec) * 0.65)
-          : 0;
         el.bustedFade.style.opacity = String(fadeOp);
       }
 
@@ -136,11 +174,9 @@ export function createLawHudController(el) {
       for (let i = 0; i < starNodes.length; i++) {
         starNodes[i].classList.toggle('is-filled', i < wanted.level);
       }
-
       if (el.walletValue) {
         el.walletValue.textContent = formatWalletCents(wanted.walletCents, lang);
       }
-
       if (el.lawToast) {
         if (toastMode) {
           el.lawToast.hidden = false;
@@ -156,24 +192,43 @@ export function createLawHudController(el) {
 }
 
 export function stepLawSystem({
-  dt,
-  wanted,
-  crimes,
-  police,
-  player,
-  car,
-  pedestrians,
-  traffic,
-  world,
-  camState,
-  inputs,
-  lawHud,
-  refreshHudMode,
+  dt, wanted, crimes, police, player, car, pedestrians, traffic,
+  world, camState, inputs, lawHud, refreshHudMode,
+  combat = null, combatHud = null, delivery = null, garage = null,
+  onPlayerHit = null, onPersistWallet = null,
 }) {
   lawHud.tickToast(dt);
   stepCrimeDetection(crimes, dt, wanted, player, car, pedestrians, police, world.buildingBoxes);
   const policeObs = stepPolice(police, dt, wanted, player, car, world.worldColliders, traffic, camState, pedestrians);
+  if (combat && combat.wasted) policeObs.bustTriggered = false;
   stepWanted(wanted, dt, policeObs);
+  stepPoliceShootback({
+    dt, police, wanted, player, combat,
+    buildingBoxes: world.buildingBoxes, combatFx: world.combatFx, onPlayerHit,
+  });
+
+  if (combat && combat.wasted && combat.wastedTimer <= 0) {
+    const fine = completeWastedRespawn(combat, wanted);
+    forceWantedCleanAfterWasted(wanted);
+    resetPoliceState(police);
+    if (delivery && (delivery.status === DELIVERY_STATES.GOTO_PICKUP || delivery.status === DELIVERY_STATES.GOTO_DROPOFF)) {
+      resetDeliveryToIdle(delivery, false);
+    }
+    resetPlayerState(player);
+    if (Math.hypot(car.x - player.x, car.z - player.z) < 3.2) {
+      const sel = garage?.selectedVehicle;
+      if (sel) spawnCarAtGarage(car, sel.vehicleId, sel.colorId);
+      else resetCarState(car);
+    }
+    Object.assign(camState, createOnFootCameraState(player, world.buildingBoxes, car, traffic));
+    inputs.clear();
+    world.combatFx?.reset();
+    combatHud?.reset();
+    lawHud.showPostWastedToast(fine);
+    refreshHudMode(true);
+    onPersistWallet?.();
+    return;
+  }
 
   if (wanted.status === WANTED_STATES.BUSTED && wanted.outcomeTimer <= 0) {
     const fine = wanted.lastFineCents;
@@ -185,5 +240,6 @@ export function stepLawSystem({
     inputs.clear();
     lawHud.showPostBustToast(fine);
     refreshHudMode(true);
+    onPersistWallet?.();
   }
 }

@@ -239,15 +239,21 @@ export function buildAgentPools({
     walkAction.setEffectiveWeight(0);
     runAction.setEffectiveWeight(0);
 
+    const fadeMat = new THREE.MeshStandardMaterial({
+      map: pedMats[0].map, roughness: 0.74, metalness: 0.04, transparent: true, opacity: 1,
+    });
     pedSlots.push({
       root,
       model,
+      shadow,
       meshes,
+      fadeMat,
       mixer,
       idleAction,
       walkAction,
       runAction,
       appliedVariant: -1,
+      appliedFade: false,
       appliedLodFar: false,
     });
   }
@@ -317,28 +323,36 @@ export function buildAgentPools({
           s.root.visible = p.active;
           if (!p.active) continue;
 
-          s.root.position.set(p.x, p.y, p.z);
+          const downed = p.state === 'DOWNED';
+          const fading = downed && p.opacity < 0.995;
+          s.root.position.set(p.x, downed ? p.y + 0.16 : p.y, p.z);
           s.root.rotation.y = p.heading;
-          s.model.rotation.x = -p.flinchLean;
+          s.model.rotation.x = downed ? Math.PI * 0.5 : -p.flinchLean;
+          s.shadow.visible = !downed || p.opacity > 0.25;
 
-          if (s.appliedVariant !== p.variant) {
+          if (s.appliedVariant !== p.variant || s.appliedFade !== fading) {
             s.appliedVariant = p.variant;
-            const mat = pedMats[p.variant % pedMats.length];
+            s.appliedFade = fading;
+            const baseMat = pedMats[p.variant % pedMats.length];
+            if (fading) s.fadeMat.map = baseMat.map;
+            const mat = fading ? s.fadeMat : baseMat;
             for (let m = 0; m < s.meshes.length; m++) {
               s.meshes[m].material = mat;
             }
           }
+          if (fading) s.fadeMat.opacity = Math.max(0, p.opacity);
 
-          if (s.appliedLodFar !== p.isLodFar) {
-            s.appliedLodFar = p.isLodFar;
+          const wantShadow = !p.isLodFar && !downed;
+          if (s.appliedLodFar !== !wantShadow) {
+            s.appliedLodFar = !wantShadow;
             for (let m = 0; m < s.meshes.length; m++) {
-              s.meshes[m].castShadow = !p.isLodFar;
+              s.meshes[m].castShadow = wantShadow;
             }
           }
 
           if (p.isLodFar) continue;
 
-          const speed = p.speed;
+          const speed = downed ? 0 : p.speed;
           if (speed <= 0.12) {
             s.idleAction.setEffectiveWeight(1);
             s.walkAction.setEffectiveWeight(0);

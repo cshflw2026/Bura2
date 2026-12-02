@@ -1,16 +1,19 @@
 /**
- * Touch + keyboard controls for ON_FOOT (virtual stick, right-half look drag, sprint, context)
- * and DRIVING (steer left/right, gas, brake, exit context). Zero per-frame allocations.
+ * Touch + keyboard controls for ON_FOOT (virtual stick, look drag, sprint, aim, fire, reload,
+ * weapon switch, context) and DRIVING (steer left/right, gas, brake, exit context).
+ * Zero per-frame allocations.
  */
 import { PLAYER_MODES } from './player.js';
 
 export function createInputController(elements, onContextAction, onPauseToggle) {
-  const drivePointers = {
+  const holdPointers = {
     left: new Set(),
     right: new Set(),
     gas: new Set(),
     brake: new Set(),
     sprint: new Set(),
+    fire: new Set(),
+    aim: new Set(),
   };
 
   const keys = {
@@ -19,7 +22,14 @@ export function createInputController(elements, onContextAction, onPauseToggle) 
     up: false,
     down: false,
     sprint: false,
+    fire: false,
+    aim: false,
   };
+
+  let aimToggleMode = false;
+  let aimToggled = false;
+  let pendingReload = false;
+  let pendingSwitch = false;
 
   const stick = {
     pointerId: null,
@@ -45,12 +55,17 @@ export function createInputController(elements, onContextAction, onPauseToggle) 
     moveX: 0,
     moveY: 0,
     sprint: false,
+    aim: false,
+    fire: false,
+    reloadPressed: false,
+    switchPressed: false,
     lookDeltaYaw: 0,
     lookDeltaPitch: 0,
   };
 
   function bindHoldButton(button, bucketName) {
-    const bucket = drivePointers[bucketName];
+    if (!button) return;
+    const bucket = holdPointers[bucketName];
     const activate = (e) => {
       e.preventDefault();
       bucket.add(e.pointerId);
@@ -78,6 +93,43 @@ export function createInputController(elements, onContextAction, onPauseToggle) 
   bindHoldButton(elements.btnGas, 'gas');
   bindHoldButton(elements.btnBrake, 'brake');
   bindHoldButton(elements.btnSprint, 'sprint');
+  bindHoldButton(elements.btnFire, 'fire');
+
+  // Aim button supports both Hold and Toggle modes
+  if (elements.btnAim) {
+    elements.btnAim.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (aimToggleMode) {
+        aimToggled = !aimToggled;
+        elements.btnAim.classList.toggle('is-active', aimToggled);
+        return;
+      }
+      holdPointers.aim.add(e.pointerId);
+      elements.btnAim.classList.add('is-active');
+      if (elements.btnAim.setPointerCapture) {
+        try { elements.btnAim.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      }
+    });
+    const endAimHold = (e) => {
+      holdPointers.aim.delete(e.pointerId);
+      if (!aimToggleMode && holdPointers.aim.size === 0) {
+        elements.btnAim.classList.remove('is-active');
+      }
+    };
+    elements.btnAim.addEventListener('pointerup', endAimHold);
+    elements.btnAim.addEventListener('pointercancel', endAimHold);
+    elements.btnAim.addEventListener('lostpointercapture', endAimHold);
+  }
+
+  elements.btnReload?.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    pendingReload = true;
+  });
+
+  elements.btnWeapon?.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    pendingSwitch = true;
+  });
 
   // Left virtual stick
   const stickEl = elements.moveStick;
@@ -116,11 +168,7 @@ export function createInputController(elements, onContextAction, onPauseToggle) 
     stickEl.classList.add('is-active');
     updateStickFromEvent(e.clientX, e.clientY);
     if (stickEl.setPointerCapture) {
-      try {
-        stickEl.setPointerCapture(e.pointerId);
-      } catch {
-        // Ignore
-      }
+      try { stickEl.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     }
   });
 
@@ -137,7 +185,7 @@ export function createInputController(elements, onContextAction, onPauseToggle) 
   stickEl.addEventListener('pointercancel', endStick);
   stickEl.addEventListener('lostpointercapture', endStick);
 
-  // Right-half screen drag to rotate on-foot camera
+  // Look drag to rotate on-foot camera
   const lookEl = elements.lookZone;
   lookEl.addEventListener('pointerdown', (e) => {
     if (look.pointerId !== null) return;
@@ -146,11 +194,7 @@ export function createInputController(elements, onContextAction, onPauseToggle) 
     look.lastX = e.clientX;
     look.lastY = e.clientY;
     if (lookEl.setPointerCapture) {
-      try {
-        lookEl.setPointerCapture(e.pointerId);
-      } catch {
-        // Ignore
-      }
+      try { lookEl.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     }
   });
 
@@ -172,7 +216,7 @@ export function createInputController(elements, onContextAction, onPauseToggle) 
   lookEl.addEventListener('pointercancel', endLook);
   lookEl.addEventListener('lostpointercapture', endLook);
 
-  // Context button ("Uđi" / "Izađi")
+  // Context button ("Uđi" / "Izađi" / "Otvori")
   elements.btnContext.addEventListener('click', (e) => {
     e.preventDefault();
     onContextAction();
@@ -185,6 +229,19 @@ export function createInputController(elements, onContextAction, onPauseToggle) 
     if (e.code === 'ArrowUp' || e.code === 'KeyW') keys.up = true;
     if (e.code === 'ArrowDown' || e.code === 'KeyS') keys.down = true;
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keys.sprint = true;
+    if (e.code === 'Space' || e.code === 'KeyJ') keys.fire = true;
+    if (e.code === 'KeyC' || e.code === 'KeyV') {
+      if (aimToggleMode) {
+        if (!e.repeat) {
+          aimToggled = !aimToggled;
+          elements.btnAim?.classList.toggle('is-active', aimToggled);
+        }
+      } else {
+        keys.aim = true;
+      }
+    }
+    if (e.code === 'KeyR' && !e.repeat) pendingReload = true;
+    if (e.code === 'KeyQ' && !e.repeat) pendingSwitch = true;
     if ((e.code === 'KeyE' || e.code === 'KeyF') && !e.repeat) onContextAction();
     if ((e.code === 'Escape' || e.code === 'KeyP') && !e.repeat) onPauseToggle();
   });
@@ -195,28 +252,47 @@ export function createInputController(elements, onContextAction, onPauseToggle) 
     if (e.code === 'ArrowUp' || e.code === 'KeyW') keys.up = false;
     if (e.code === 'ArrowDown' || e.code === 'KeyS') keys.down = false;
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keys.sprint = false;
+    if (e.code === 'Space' || e.code === 'KeyJ') keys.fire = false;
+    if (e.code === 'KeyC' || e.code === 'KeyV') keys.aim = false;
   });
 
   function clear() {
-    drivePointers.left.clear();
-    drivePointers.right.clear();
-    drivePointers.gas.clear();
-    drivePointers.brake.clear();
-    drivePointers.sprint.clear();
+    holdPointers.left.clear();
+    holdPointers.right.clear();
+    holdPointers.gas.clear();
+    holdPointers.brake.clear();
+    holdPointers.sprint.clear();
+    holdPointers.fire.clear();
+    holdPointers.aim.clear();
     keys.left = false;
     keys.right = false;
     keys.up = false;
     keys.down = false;
     keys.sprint = false;
+    keys.fire = false;
+    keys.aim = false;
+    aimToggled = false;
+    pendingReload = false;
+    pendingSwitch = false;
     elements.btnLeft.classList.remove('is-active');
     elements.btnRight.classList.remove('is-active');
     elements.btnGas.classList.remove('is-active');
     elements.btnBrake.classList.remove('is-active');
     elements.btnSprint.classList.remove('is-active');
+    elements.btnFire?.classList.remove('is-active');
+    elements.btnAim?.classList.remove('is-active');
     resetStick();
     look.pointerId = null;
     look.deltaYaw = 0;
     look.deltaPitch = 0;
+  }
+
+  function setAimToggleMode(enabled) {
+    aimToggleMode = Boolean(enabled);
+    if (!aimToggleMode) {
+      aimToggled = false;
+      elements.btnAim?.classList.remove('is-active');
+    }
   }
 
   function sample() {
@@ -224,17 +300,24 @@ export function createInputController(elements, onContextAction, onPauseToggle) 
     const kMoveY = (keys.up ? 1 : 0) - (keys.down ? 1 : 0);
     frameInput.moveX = Math.abs(stick.x) > 0.01 ? stick.x : kMoveX;
     frameInput.moveY = Math.abs(stick.y) > 0.01 ? stick.y : kMoveY;
-    frameInput.sprint = drivePointers.sprint.size > 0 || keys.sprint;
+    frameInput.sprint = holdPointers.sprint.size > 0 || keys.sprint;
+    frameInput.aim = aimToggleMode ? aimToggled : (holdPointers.aim.size > 0 || keys.aim);
+    frameInput.fire = holdPointers.fire.size > 0 || keys.fire;
+    frameInput.reloadPressed = pendingReload;
+    frameInput.switchPressed = pendingSwitch;
+    pendingReload = false;
+    pendingSwitch = false;
+
     frameInput.lookDeltaYaw = look.deltaYaw;
     frameInput.lookDeltaPitch = look.deltaPitch;
     look.deltaYaw = 0;
     look.deltaPitch = 0;
 
-    const steerLeft = drivePointers.left.size > 0 || keys.left;
-    const steerRight = drivePointers.right.size > 0 || keys.right;
+    const steerLeft = holdPointers.left.size > 0 || keys.left;
+    const steerRight = holdPointers.right.size > 0 || keys.right;
     frameInput.steer = (steerLeft ? 1 : 0) - (steerRight ? 1 : 0);
-    frameInput.throttle = drivePointers.gas.size > 0 || keys.up ? 1 : 0;
-    frameInput.brake = drivePointers.brake.size > 0 || keys.down ? 1 : 0;
+    frameInput.throttle = holdPointers.gas.size > 0 || keys.up ? 1 : 0;
+    frameInput.brake = holdPointers.brake.size > 0 || keys.down ? 1 : 0;
     return frameInput;
   }
 
@@ -248,6 +331,11 @@ export function createInputController(elements, onContextAction, onPauseToggle) 
     elements.driveLeftControls.hidden = !isDriving;
     elements.driveRightControls.hidden = !isDriving;
     elements.speedReadout.hidden = !isDriving;
+    if (!isOnFoot) {
+      aimToggled = false;
+      elements.btnAim?.classList.remove('is-active');
+      if (elements.crosshair) elements.crosshair.hidden = true;
+    }
 
     if (contextActionLabel) {
       elements.btnContext.hidden = false;
@@ -262,5 +350,5 @@ export function createInputController(elements, onContextAction, onPauseToggle) 
     }
   }
 
-  return { clear, sample, syncModeUI };
+  return { clear, sample, syncModeUI, setAimToggleMode };
 }

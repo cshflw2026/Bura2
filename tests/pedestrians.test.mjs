@@ -150,3 +150,58 @@ test('inland district pedestrians populate block sidewalks and respect buildings
   }
   assert.equal(sawInland, true, 'Expected pedestrians walking on inland block sidewalks');
 });
+
+test('pedestrians shot non-fatally flinch then flee, and fatal shots down for 6s with fade-out before pool return', async () => {
+  const { applyPedestrianShotDamage } = await import('../src/police-combat.js');
+  const car = createCarState();
+  const player = createPlayerState();
+  player.visible = false;
+  const peds = createPedestrianState(999);
+  peds.activeCount = PED_CONFIG.targetActive;
+  const p = peds.pool[0];
+  p.active = true;
+  p.hp = 36;
+  p.x = -6.0;
+  p.z = 30.0;
+  p.state = PED_STATES.WALK;
+
+  // Non-fatal shot (18 dmg): flinch then flee away from shooter
+  const res1 = applyPedestrianShotDamage(p, 18, -6.0, 20.0);
+  assert.equal(res1, 'flinch');
+  assert.equal(p.hp, 18);
+  assert.equal(p.state, PED_STATES.FLINCH);
+  for (let i = 0; i < 48; i++) {
+    stepPedestrians(peds, 1 / 60, { x: -6, z: 30 }, TEST_WORLD, car, player, null);
+  }
+  assert.equal(p.state, PED_STATES.FLEE);
+
+  // Fatal shot (18+ dmg): downed, stays 6s, fades out in last 1s, returns to pool
+  const res2 = applyPedestrianShotDamage(p, 18, -6.0, 20.0);
+  assert.equal(res2, 'downed');
+  assert.equal(p.state, PED_STATES.DOWNED);
+  assert.equal(p.hp, 0);
+  assert.equal(p.opacity, 1);
+
+  for (let i = 0; i < 290; i++) {
+    stepPedestrians(peds, 1 / 60, { x: -6, z: 30 }, TEST_WORLD, car, player, null);
+  }
+  assert.equal(p.active, true);
+  assert.equal(p.state, PED_STATES.DOWNED);
+  assert.equal(p.opacity, 1);
+
+  for (let i = 0; i < 45; i++) {
+    stepPedestrians(peds, 1 / 60, { x: -6, z: 30 }, TEST_WORLD, car, player, null);
+  }
+  assert.equal(p.active, true);
+  assert.ok(p.opacity > 0 && p.opacity < 1, `Expected fade opacity (0..1), got ${p.opacity}`);
+
+  let returnedToPool = false;
+  for (let i = 0; i < 40; i++) {
+    stepPedestrians(peds, 1 / 60, { x: -6, z: 30 }, TEST_WORLD, car, player, null);
+    if (!p.active) {
+      returnedToPool = true;
+      break;
+    }
+  }
+  assert.equal(returnedToPool, true, 'Downed pedestrian should return to pool after 6s');
+});

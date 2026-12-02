@@ -21,7 +21,7 @@ All 5 drivable vehicles share the same custom arcade physics model (`stepCarPhys
 | `hatchback` | `hatchback-sports.glb` | `90000` | `900,00 €` | `130 km/h` (`36.11`) | `17.2 / 28.5` | `0.50 / 1.12` | `0.90 × 1.92` | `0.82` | Nimble narrow compact; sharpest turn-in, lighter in bumps |
 | `sedan` | `sedan.glb` | `180000` | `1800,00 €` | `150 km/h` (`41.67`) | `18.8 / 27.5` | `0.45 / 1.04` | `1.11 × 1.92` | `1.08` | Composed highway cruiser; strong straight-line pull |
 | `van` | `van.glb` | `260000` | `2600,00 €` | `110 km/h` (`30.56`) | `12.8 / 21.5` | `0.39 / 0.84` | `1.20 × 2.20` | `1.55` | Heavy hauler; slower cornering, high momentum retention in bumps |
-| `sports` | `race.glb` | `450000` | `4500,00 €` | `190 km/h` (`52.78`) | `24.5 / 35.0` | `0.48 / 1.26` | `0.92 × 1.95` | `0.94` | Endgame apex roadster; fastest launch, braking, and grip |
+| `sports` | `sports-coupe` *(closed GT)* | `450000` | `4500,00 €` | `190 km/h` (`52.78`) | `24.5 / 35.0` | `0.48 / 1.26` | `0.92 × 1.95` | `0.94` | Endgame apex GT coupe (closed roof, windows, covered wheels, `<= 5,000` tris); fastest launch, braking, and grip |
 
 ## 3. Delivery Run Parameters (`src/delivery.js`)
 
@@ -63,3 +63,28 @@ Typical clean deliveries pay ~`5000–8000` cents per run (`6600–8910` c full 
 - **Police Fine Sink Check (`5000` / `10000` / `20000` c)**:
   - Level 1 (`5000` c = 1 run) nudges careless drivers (~12.5% of the Hatchback deficit) without stalling unlocks.
   - Level 2 (`10000` c = ~1.5–2 runs) and Level 3 (`20000` c = ~3–4 runs) wipe out roughly 2–4 clean deliveries of savings—punishing reckless high-speed crashes near cruisers as a genuine economic sink while never locking progression (`walletCents` clamps at `0` and the starter car always remains free and owned in the garage).
+
+## 6. First Combat Balance (`src/combat.js`, `src/police-combat.js`, `src/hit-detection.js`)
+
+### Player Vitals & Recovery
+- **Health**: `100` max HP (`1 HP/s` regeneration starting after `8.0 s` without taking damage; resets to `100` on respawn).
+- **Armor**: `0–50` cap (absorbs `50%` of incoming damage first; no armor pickup source yet, system active and verified).
+- **Damage Feedback**: Red screen flash capped at `<= 3/s` (`0.333 s` min interval); directional edge hit arc pool (`6` slots, `0.6 s` fade).
+- **Wasted Respawn**: Reaching `0 HP` fades screen (`2.2 s`), shows `"Poražen!"` / `"Wasted!"`, charges `10000` c (`100,00 €`, or remaining wallet, clamped `>= 0`), clears wanted level and police units, respawns safely on foot, and **preserves weapons & ammo**.
+
+### Weapons Data Table (`WEAPON_CATALOG`)
+
+| Weapon | Original Name | Damage (`Body / Head ×2`) | Fire Rate | Raw DPS | Mag / Reload | Base Spread (`+Shot`, Max) | Range (`m`) | Start / Max Reserve | Mag Refill Cost (`c`) |
+| --- | --- | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: |
+| `pistol` | **Vala 9** | `18 / 36` | `3.3 /s` | `59.4` | `12` / `1.4 s` | `1.0°` (`+0.6°`, `5.5°`) | `60 m` | `60 / 120` | `500` (`5,00 €`) |
+| `smg` | **Bura M2** | `9 / 18` | `11.0 /s` | `99.0` | `30` / `1.9 s` | `2.0°` (`+0.5°`, `8.5°`) | `45 m` | `120 / 240` | `900` (`9,00 €`) |
+
+- **Role Differentiation**:
+  - **Vala 9 (`pistol`)**: Accurate mid-range sidearm (`60 m`, tight `1.0°` base cone). One headshot (`36` dmg) or two body shots down a `36 HP` pedestrian; three body shots down a `54 HP` police officer. Lowest cost per round (`41.7 c/round` vs SMG `30.0 c/round`, smaller `500 c` mag outlay).
+  - **Bura M2 (`smg`)**: Close-quarters automatic suppressor (`99.0` raw DPS, `+67%` over pistol) tuned down at range (`45 m`, `2.0°` base spread growing to `8.5°`) so sustained fire sprays without careful bursting.
+
+### NPC Health, Crimes & Police Shootback
+- **Pedestrians**: `36 HP`. Any non-lethal hit triggers `FLINCH -> FLEE`; `0 HP` transitions to `DOWNED` (`6.0 s` ground pose fading in final `1.0 s`, then recycled to pool, zero blood/gore). Shooting a pedestrian witnessed within `25 m` with LoS raises **1 star**.
+- **Police Officers**: `54 HP` (`6.0 s` `DOWNED` pose/fade/recycle on `0 HP`). Shooting at or hitting police raises **2 stars** immediately (capped at `3`).
+- **Police Shootback** (`wanted.level >= 2`, player on foot): Cruisers never fire; up to `3` active on-foot officers with LoS and range `<= 35 m` fire every `1.2 s` at `6°` spread for `6` damage (`5.0` raw DPS per officer, `15.0` peak DPS across 3 officers). Without armor or cover, an unarmored player exposed to 3 firing officers is downed in `~6.7 s`, rewarding break-of-sight or picking off officers cleanly.
+- **Ammo Economy Sink**: Full refill from `0` to cap costs `5000` c (`10` pistol mags) + `7200` c (`8` SMG mags), while routine combat top-ups (`1–2` mags = `500–1400` c) consume ~`10–25%` of a single clean delivery run, and getting wasted (`10000` c) matches a 2-star arrest penalty.

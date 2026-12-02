@@ -71,9 +71,17 @@ export function createCarPaintBank(carGltfs) {
     const fallbackMat = gltf?.scene?.getObjectByName('body')?.material;
     for (let c = 0; c < spec.colors.length; c++) {
       const col = spec.colors[c];
-      const mat = srcImg
-        ? createRepaintedMaterial(srcImg, spec.sourcePaint, col.rgb)
-        : fallbackMat;
+      let mat = fallbackMat;
+      if (spec.sourcePaint === 'procedural') {
+        mat = new THREE.MeshStandardMaterial({
+          color: new THREE.Color(col.rgb[0] / 255, col.rgb[1] / 255, col.rgb[2] / 255),
+          roughness: 0.27,
+          metalness: 0.33,
+          envMapIntensity: 1.08,
+        });
+      } else if (srcImg) {
+        mat = createRepaintedMaterial(srcImg, spec.sourcePaint, col.rgb);
+      }
       byKey.set(`${id}:${col.id}`, mat);
     }
   }
@@ -95,17 +103,23 @@ function createVehicleSubRig(gltf, spec, headlightMat, taillightMat) {
   const chassisPivot = new THREE.Group();
   carModel.add(chassisPivot);
 
-  const bodyNode = carModel.getObjectByName('body');
-  const spoilerNode = carModel.getObjectByName('spoiler');
-  if (bodyNode) chassisPivot.add(bodyNode);
-  if (spoilerNode) chassisPivot.add(spoilerNode);
+  const chassisParts = [];
+  for (let i = 0; i < carModel.children.length; i++) {
+    const child = carModel.children[i];
+    if (child !== chassisPivot && !/^wheel-/i.test(child.name)) {
+      chassisParts.push(child);
+    }
+  }
+  for (let i = 0; i < chassisParts.length; i++) {
+    chassisPivot.add(chassisParts[i]);
+  }
 
   const bodyMeshes = [];
   carModel.traverse((obj) => {
     if (obj.isMesh) {
       obj.castShadow = true;
       obj.receiveShadow = true;
-      if (obj.name === 'body' || obj.name === 'spoiler' || /wheel/i.test(obj.name)) {
+      if (!obj.userData.keepMaterial && (obj.name === 'body' || obj.name === 'spoiler' || /wheel/i.test(obj.name))) {
         bodyMeshes.push(obj);
       }
     }

@@ -103,3 +103,27 @@ test('massFactor gives heavy van higher momentum retention in bumps than light h
 
   assert.ok(van.speed > hatch.speed + 2.0, `Expected van (${van.speed}) > hatch (${hatch.speed}) after bump`);
 });
+
+test('Sportski Bolide uses closed-body low coupe (roof, windows, covered wheels, <=5000 tris) with unchanged handling', async () => {
+  const THREE = await import('../vendor/three/three.module.min.js');
+  const { createSportsCoupeModel } = await import('../src/sports-coupe.js');
+  const coupe = createSportsCoupeModel(THREE);
+
+  assert.ok(coupe.triangleCount > 200 && coupe.triangleCount <= 5000, `Expected <=5000 tris, got ${coupe.triangleCount}`);
+  assert.ok(coupe.scene.getObjectByName('body'));
+  assert.ok(coupe.scene.getObjectByName('cabin-glass'));
+  assert.ok(coupe.scene.getObjectByName('wheel-well'));
+  assert.ok(coupe.scene.getObjectByName('spoiler'));
+  assert.ok(coupe.scene.getObjectByName('wheel-front-left'));
+  assert.ok(coupe.scene.getObjectByName('wheel-front-right'));
+  assert.ok(coupe.scene.getObjectByName('wheel-back-left'));
+  assert.ok(coupe.scene.getObjectByName('wheel-back-right'));
+
+  const h = VEHICLE_CATALOG.sports.handling;
+  assert.equal(Math.round(h.maxForwardSpeed * 3.6), 190);
+  assert.equal(h.accel, 24.5);
+  assert.equal(h.brakeDecel, 35.0);
+  assert.equal(h.grip, 1.26);
+  assert.equal(VEHICLE_CATALOG.sports.colors.length, 3);
+});
+

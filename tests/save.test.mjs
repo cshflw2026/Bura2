@@ -33,13 +33,17 @@ test('save snapshot round-trip preserves wallet, playTimeMs, diminishing counter
     playTimeMs: 420000,
     wanted,
     delivery,
-    settings: { lang: 'en', quality: 'high', sound: true, haptics: false },
+    settings: { lang: 'en', quality: 'medium', sound: true, haptics: false, aimToggle: true, aimAssist: false, leftHanded: true },
     ownedVehicles,
     selectedVehicle,
   });
 
   assert.equal(snap.version, SAVE_SCHEMA_VERSION);
   assert.equal(snap.version, 3);
+  assert.equal(snap.settings.quality, 'medium');
+  assert.equal(snap.settings.aimToggle, true);
+  assert.equal(snap.settings.aimAssist, false);
+  assert.equal(snap.settings.leftHanded, true);
   assert.deepEqual(snap.ownedVehicles, ownedVehicles);
   assert.deepEqual(snap.selectedVehicle, selectedVehicle);
   assert.equal('wanted' in snap, false);

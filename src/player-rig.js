@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createWeaponSocketForCharacter, applyProceduralArmRaise } from './combat-fx.js';
 
 export function createFootShadowTexture() {
   const canvas = document.createElement('canvas');
@@ -85,9 +86,11 @@ export function buildPlayerRig({
   walkAction.setEffectiveWeight(0);
   runAction.setEffectiveWeight(0);
 
+  const weaponRig = createWeaponSocketForCharacter(charModel);
+
   return {
     playerRoot,
-    sync(player, dt) {
+    sync(player, dt, combat = null) {
       playerRoot.visible = player.visible;
       if (!player.visible) return;
 
@@ -114,6 +117,11 @@ export function buildPlayerRig({
       }
 
       mixer.update(dt);
+      if (combat) {
+        weaponRig.socket.visible = !combat.wasted;
+        weaponRig.setWeapon(combat.equippedId);
+        applyProceduralArmRaise(weaponRig, charModel, combat.armRaiseT || 0, player.camPitch || 0);
+      }
     },
   };
 }

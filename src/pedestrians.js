@@ -33,6 +33,7 @@ export const PED_STATES = {
   CROSSING: 'CROSSING',
   FLEE: 'FLEE',
   FLINCH: 'FLINCH',
+  DOWNED: 'DOWNED',
 };
 
 export const PED_CONFIG = {
@@ -74,19 +75,14 @@ function createPedestrian(slotIndex) {
     crossMinX: 0, crossMaxX: 0, crossMinZ: 0, crossMaxZ: 0,
     variant: slotIndex % PED_CONFIG.variantCount,
     lodAccum: 0, isLodFar: false,
+    hp: 36, downedTimer: 0, opacity: 1,
   };
 }
 
 export function createPedestrianState(seed = SAVE_SEED, graph = DEFAULT_ROAD_GRAPH) {
   const pool = [];
   for (let i = 0; i < PED_CONFIG.poolSize; i++) pool.push(createPedestrian(i));
-  return {
-    pool,
-    graph,
-    rng: createSeededRng((seed ^ 0xA5A51337) >>> 0),
-    activeCount: 0,
-    spawnCount: 0,
-  };
+  return { pool, graph, rng: createSeededRng((seed ^ 0xA5A51337) >>> 0), activeCount: 0, spawnCount: 0 };
 }
 
 function countActive(peds) {
@@ -133,24 +129,19 @@ function spawnPedestrian(peds, slot, focusX, focusZ, worldColliders, playerCar, 
   const dirSign = peds.rng.next() < 0.5 ? -1 : 1;
   slot.active = true;
   slot.state = peds.rng.next() < 0.22 ? PED_STATES.IDLE : PED_STATES.WALK;
-  slot.polyIdx = pick.polyIdx;
-  slot.walkAxis = pick.axis;
-  slot.laneCoord = pick.laneCoord;
-  slot.dirSign = dirSign;
-  slot.dirZ = dirSign;
-  slot.side = pick.x < 0 ? 0 : 1;
-  slot.x = pick.x;
-  slot.z = pick.z;
+  slot.polyIdx = pick.polyIdx; slot.walkAxis = pick.axis; slot.laneCoord = pick.laneCoord;
+  slot.dirSign = dirSign; slot.dirZ = dirSign; slot.side = pick.x < 0 ? 0 : 1;
+  slot.x = pick.x; slot.z = pick.z;
   slot.y = getGroundHeightAt(pick.x, pick.z) ?? 0.12;
   slot.heading = pick.axis === 'z' ? (dirSign > 0 ? 0 : Math.PI) : (dirSign > 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
   slot.walkSpeed = peds.rng.range(PED_CONFIG.walkMinSpeed, PED_CONFIG.walkMaxSpeed);
   slot.speed = slot.state === PED_STATES.WALK ? slot.walkSpeed : 0;
   slot.stateTimer = peds.rng.range(2.2, 6.5);
-  slot.flinchLean = 0;
-  slot.hitCooldown = 0;
+  slot.flinchLean = 0; slot.hitCooldown = 0;
   slot.variant = peds.rng.int(0, PED_CONFIG.variantCount - 1);
   slot.lodAccum = 0;
   slot.isLodFar = Math.hypot(pick.x - focusX, pick.z - focusZ) > PED_CONFIG.lodDistance;
+  slot.hp = 36; slot.downedTimer = 0; slot.opacity = 1;
   peds.spawnCount += 1;
   return true;
 }
@@ -212,8 +203,9 @@ function checkThreat(p, playerCar, player) {
   return null;
 }
 
-export function triggerPedestrianFlinch(p, awayFromX, awayFromZ) {
-  if (p.state === PED_STATES.FLINCH || p.hitCooldown > 0) return false;
+export function triggerPedestrianFlinch(p, awayFromX, awayFromZ, force = false) {
+  if (p.state === PED_STATES.DOWNED) return false;
+  if (!force && (p.state === PED_STATES.FLINCH || p.hitCooldown > 0)) return false;
   p.state = PED_STATES.FLINCH;
   p.stateTimer = 0.72;
   p.hitCooldown = 1.4;
@@ -224,13 +216,27 @@ export function triggerPedestrianFlinch(p, awayFromX, awayFromZ) {
   const len = Math.hypot(dx, dz);
   if (len > 1e-2) {
     p.heading = Math.atan2(dx, dz);
-    p.x += (dx / len) * 0.42;
-    p.z += (dz / len) * 0.42;
+    const push = force ? 0.14 : 0.42;
+    p.x += (dx / len) * push;
+    p.z += (dz / len) * push;
   }
   return true;
 }
 
 function updateSinglePedestrian(peds, p, stepDt, focusX, focusZ, worldColliders, playerCar, player, traffic) {
+  if (p.state === PED_STATES.DOWNED) {
+    p.speed = 0;
+    p.flinchLean = 0;
+    p.downedTimer -= stepDt;
+    p.opacity = p.downedTimer < 1.0 ? Math.max(0, p.downedTimer) : 1.0;
+    if (p.downedTimer <= 0) {
+      p.active = false;
+      p.state = PED_STATES.WALK;
+      p.downedTimer = 0;
+      p.opacity = 1;
+    }
+    return;
+  }
   if (p.hitCooldown > 0) p.hitCooldown = Math.max(0, p.hitCooldown - stepDt);
   p.stateTimer -= stepDt;
 
@@ -256,8 +262,10 @@ function updateSinglePedestrian(peds, p, stepDt, focusX, focusZ, worldColliders,
       p.flinchLean = 0;
       p.state = PED_STATES.FLEE;
       p.stateTimer = 1.6;
-      steerTowardWalkable(p, peds.graph, _escapeDirScratch);
-      p.heading = Math.atan2(_escapeDirScratch.x, _escapeDirScratch.z);
+      if (!isPointInPolyList(p.x, p.z, peds.graph.walkablePolys, 0.2)) {
+        steerTowardWalkable(p, peds.graph, _escapeDirScratch);
+        p.heading = Math.atan2(_escapeDirScratch.x, _escapeDirScratch.z);
+      }
     }
   } else if (p.state === PED_STATES.FLEE) {
     targetSpeed = PED_CONFIG.runSpeed;
@@ -343,6 +351,9 @@ export function stepPedestrians(peds, dt, focusOrPos, worldColliders, playerCar,
     if (!p.active) continue;
     if (Math.hypot(p.x - focusX, p.z - focusZ) > PED_CONFIG.despawnDist) {
       p.active = false;
+      p.state = PED_STATES.WALK;
+      p.opacity = 1;
+      p.downedTimer = 0;
     }
   }
 

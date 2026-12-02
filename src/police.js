@@ -59,6 +59,8 @@ function createOfficerSlot(id) {
   return {
     id, active: false, cruiserId: id, variant: id % 4,
     x: 0, y: 0, z: 0, heading: 0, speed: 0, animSpeed: 0,
+    hp: 54, state: 'ACTIVE', downedTimer: 0, opacity: 1,
+    fireCooldown: 0.45 + id * 0.2, armRaiseT: 0,
   };
 }
 
@@ -81,25 +83,18 @@ export function resetPoliceState(police, seed = null) {
   if (seed !== null) police.rng = createSeededRng((seed ^ 0x51a7c3) >>> 0);
   for (let i = 0; i < police.cruisers.length; i++) {
     const u = police.cruisers[i];
-    u.active = false;
-    u.speed = 0;
-    u.steerAngle = 0;
-    u.braking = false;
+    u.active = false; u.speed = 0; u.steerAngle = 0; u.braking = false;
   }
   for (let i = 0; i < police.officers.length; i++) {
     const o = police.officers[i];
-    o.active = false;
-    o.speed = 0;
-    o.animSpeed = 0;
+    o.active = false; o.speed = 0; o.animSpeed = 0;
+    o.hp = 54; o.state = 'ACTIVE'; o.downedTimer = 0; o.opacity = 1;
+    o.fireCooldown = 0.45 + o.id * 0.2; o.armRaiseT = 0;
   }
-  police.activeCruisers = 0;
-  police.activeOfficers = 0;
-  police.cruiserBustTimer = 0;
-  police.officerBustTimer = 0;
-  police.obs.seenByPolice = false;
-  police.obs.allPoliceBeyondEscapeDist = true;
-  police.obs.bustTriggered = false;
-  police.obs.bustProgress = 0;
+  police.activeCruisers = 0; police.activeOfficers = 0;
+  police.cruiserBustTimer = 0; police.officerBustTimer = 0;
+  police.obs.seenByPolice = false; police.obs.allPoliceBeyondEscapeDist = true;
+  police.obs.bustTriggered = false; police.obs.bustProgress = 0;
 }
 
 const _spawnPt = { x: 0, z: 0 };
@@ -266,8 +261,8 @@ export function stepPolice(police, dt, wantedState, player, playerCar, colliders
       }
     }
     for (let i = 0; i < police.officers.length; i++) {
-      police.officers[i].speed = 0;
-      police.officers[i].animSpeed = 0;
+      const o = police.officers[i];
+      o.speed = 0; o.animSpeed = 0; o.armRaiseT = 0;
     }
     return obs;
   }
@@ -286,10 +281,9 @@ export function stepPolice(police, dt, wantedState, player, playerCar, colliders
     const u = police.cruisers[i];
     if (!u.active) continue;
     if (i >= targetLevel || Math.hypot(u.x - targetX, u.z - targetZ) > POLICE_CONFIG.despawnDist) {
-      u.active = false;
-      u.speed = 0;
-      police.officers[i].active = false;
-      police.officers[i].speed = 0;
+      u.active = false; u.speed = 0;
+      const po = police.officers[i];
+      po.active = false; po.speed = 0; po.state = 'ACTIVE'; po.hp = 54; po.opacity = 1; po.armRaiseT = 0;
       continue;
     }
     activeCount += 1;
@@ -332,7 +326,8 @@ export function stepPolice(police, dt, wantedState, player, playerCar, colliders
     const o = police.officers[i];
     if (!isDriving && !searching) {
       if (!o.active && dist < 18 && u.speed < 2.2) {
-        o.active = true;
+        o.active = true; o.state = 'ACTIVE'; o.hp = 54; o.downedTimer = 0; o.opacity = 1;
+        o.fireCooldown = 0.45 + i * 0.2; o.armRaiseT = 0;
         o.variant = (i + police.rng.int(0, 3)) % 4;
         o.x = Math.max(POLICE_CONFIG.seaSideMinX, Math.min(POLICE_CONFIG.townSideMaxX, u.x + (targetX >= u.x ? 1.25 : -1.25)));
         o.y = getGroundHeightAt(o.x, o.z) ?? 0.12;
@@ -340,13 +335,11 @@ export function stepPolice(police, dt, wantedState, player, playerCar, colliders
         o.heading = Math.atan2(targetX - o.x, targetZ - o.z);
         o.speed = 0;
       }
-      if (o.active) {
+      if (o.active && o.state !== 'DOWNED') {
         stepSingleOfficer(o, stepDt, targetX, targetZ, colliders, playerCar, police.cruisers, POLICE_CONFIG, camState);
       }
-    } else if (o.active) {
-      o.active = false;
-      o.speed = 0;
-      o.animSpeed = 0;
+    } else if (o.active && o.state !== 'DOWNED') {
+      o.active = false; o.speed = 0; o.animSpeed = 0; o.armRaiseT = 0;
     }
   }
 
@@ -355,7 +348,7 @@ export function stepPolice(police, dt, wantedState, player, playerCar, colliders
 
   for (let i = 0; i < police.officers.length; i++) {
     const o = police.officers[i];
-    if (!o.active) continue;
+    if (!o.active || o.state === 'DOWNED') continue;
     const u = police.cruisers[i];
     const oDist = Math.hypot(targetX - o.x, targetZ - o.z);
     if (oDist <= WANTED_CONFIG.minEscapeDist) obs.allPoliceBeyondEscapeDist = false;

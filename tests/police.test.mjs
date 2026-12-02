@@ -347,3 +347,75 @@ test('inland cruisers stay inside drivablePolys and officers steer around distri
     }
   }
 });
+
+test('police cruisers never shoot; officers shoot back at wanted >= 2 with LoS <= 35m, 1.2s cadence, 6 dmg, max 3 firing', async () => {
+  const { createCombatState } = await import('../src/combat.js');
+  const { stepPoliceShootback, applyOfficerShotDamage } = await import('../src/police-combat.js');
+
+  const police = createPoliceState(SAVE_SEED);
+  const wanted = createWantedState();
+  const combat = createCombatState();
+  const player = createPlayerState();
+  player.mode = PLAYER_MODES.ON_FOOT;
+  player.visible = true;
+  player.x = -6.0;
+  player.z = 20.0;
+
+  // Cruiser active, officer inactive at wanted 1 -> zero shots
+  registerWitnessedCrime(wanted, 1);
+  police.cruisers[0].active = true;
+  police.cruisers[0].x = -2.15;
+  police.cruisers[0].z = 20.0;
+  police.officers[0].active = true;
+  police.officers[0].x = -6.0;
+  police.officers[0].z = 30.0;
+  police.officers[0].fireCooldown = 0;
+
+  const firedW1 = stepPoliceShootback({ dt: 1 / 60, police, wanted, player, combat, buildingBoxes: [] });
+  assert.equal(firedW1, 0);
+  assert.equal(combat.health, 100);
+
+  // Raise wanted to 2, officer blocked by building wall -> zero shots
+  registerWitnessedCrime(wanted, 1);
+  const wall = [{ minX: -8, maxX: -4, minY: 0, maxY: 6, minZ: 24, maxZ: 26 }];
+  const firedWall = stepPoliceShootback({ dt: 1 / 60, police, wanted, player, combat, buildingBoxes: wall });
+  assert.equal(firedWall, 0);
+  assert.equal(combat.health, 100);
+
+  // Officer > 35m away -> zero shots
+  police.officers[0].z = 60.0;
+  const firedFar = stepPoliceShootback({ dt: 1 / 60, police, wanted, player, combat, buildingBoxes: [] });
+  assert.equal(firedFar, 0);
+
+  // Move all 3 officers within 12m with clear LoS and ready cooldowns -> max 3 fire, cadence 1.2s, 6 dmg per hit
+  for (let i = 0; i < 3; i++) {
+    police.officers[i].active = true;
+    police.officers[i].state = 'ACTIVE';
+    police.officers[i].x = -6.0 + (i - 1) * 0.2;
+    police.officers[i].z = 28.0 + i * 0.5;
+    police.officers[i].fireCooldown = 0;
+  }
+  let hits = 0;
+  const firedW2 = stepPoliceShootback({
+    dt: 1 / 60, police, wanted, player, combat, buildingBoxes: [],
+    onPlayerHit: () => { hits += 1; },
+  });
+  assert.equal(firedW2, 3);
+  assert.ok(hits >= 1, 'Expected close-range officers with LoS to hit player');
+  assert.equal(combat.health, 100 - hits * 6);
+  assert.ok(Math.abs(police.officers[0].fireCooldown - 1.2) < 0.01);
+
+  // Next frame before 1.2s elapsed -> 0 shots
+  const firedCooldown = stepPoliceShootback({ dt: 1 / 60, police, wanted, player, combat, buildingBoxes: [] });
+  assert.equal(firedCooldown, 0);
+
+  // Down an officer -> stays downed 6s, cannot shoot, returns to pool
+  const dRes = applyOfficerShotDamage(police.officers[0], 54, player.x, player.z);
+  assert.equal(dRes, 'downed');
+  assert.equal(police.officers[0].state, 'DOWNED');
+  police.officers[0].fireCooldown = 0;
+  for (let s = 0; s < 365; s++) {
+    stepPoliceShootback({ dt: 1 / 60, police, wanted, player, combat, buildingBoxes: [] });
+  }
+  assert.equal(police.officers[0].active, false);
+});

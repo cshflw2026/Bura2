@@ -62,6 +62,18 @@
       <div id="look-zone" class="look-zone" aria-hidden="true"></div>
 
       <div id="busted-fade" class="busted-fade" aria-hidden="true"></div>
+      <div id="hit-flash" class="hit-flash" aria-hidden="true"></div>
+      <div id="hit-arcs" class="hit-arcs" aria-hidden="true">
+        <span class="hit-arc"></span><span class="hit-arc"></span><span class="hit-arc"></span>
+        <span class="hit-arc"></span><span class="hit-arc"></span><span class="hit-arc"></span>
+      </div>
+      <div id="crosshair" class="crosshair" aria-hidden="true" hidden>
+        <span class="ch-line ch-top"></span>
+        <span class="ch-line ch-right"></span>
+        <span class="ch-line ch-bottom"></span>
+        <span class="ch-line ch-left"></span>
+        <span class="ch-dot"></span>
+      </div>
 
       <div class="hud-top">
         <div class="hud-top-left">
@@ -106,6 +118,16 @@
         </button>
       </div>
 
+      <div id="combat-vitals" class="combat-vitals" aria-label="Zdravlje">
+        <div class="vital-track armor-track">
+          <div id="armor-fill" class="vital-fill armor-fill"></div>
+        </div>
+        <div class="vital-track health-track">
+          <div id="health-fill" class="vital-fill health-fill"></div>
+          <span id="health-value" class="vital-value">100</span>
+        </div>
+      </div>
+
       <div class="hud-bottom">
         <div class="left-hud-slot">
           <div id="foot-left-controls" class="control-cluster">
@@ -145,14 +167,53 @@
             <span id="label-context" class="context-label">Uđi</span>
           </button>
 
-          <div id="foot-right-controls" class="control-cluster">
-            <button id="btn-sprint" class="hud-btn sprint-btn" type="button" aria-label="Trči">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polyline points="13 17 18 12 13 7" />
-                <polyline points="6 17 11 12 6 7" />
-              </svg>
-              <span id="label-sprint" class="pedal-label">Trči</span>
-            </button>
+          <div id="foot-right-controls" class="control-cluster foot-right-cluster">
+            <div id="weapon-ammo-badge" class="weapon-ammo-badge" aria-live="off">
+              <span id="weapon-name" class="weapon-name">Vala 9</span>
+              <span id="weapon-ammo" class="weapon-ammo">12 / 60</span>
+            </div>
+            <div class="foot-action-grid">
+              <button id="btn-reload" class="hud-btn combat-sm-btn area-reload" type="button" aria-label="Napun.">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 12a9 9 0 1 1-3-6.7L21 8" />
+                  <polyline points="21 3 21 8 16 8" />
+                </svg>
+                <span id="label-reload" class="btn-mini-label">Napun.</span>
+              </button>
+              <button id="btn-weapon" class="hud-btn combat-sm-btn area-weapon" type="button" aria-label="Oružje">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="17 2 21 6 17 10" />
+                  <path d="M3 6h18" />
+                  <polyline points="7 22 3 18 7 14" />
+                  <path d="M21 18H3" />
+                </svg>
+                <span id="label-weapon" class="btn-mini-label">Oružje</span>
+              </button>
+              <button id="btn-sprint" class="hud-btn sprint-btn area-sprint" type="button" aria-label="Trči">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="13 17 18 12 13 7" />
+                  <polyline points="6 17 11 12 6 7" />
+                </svg>
+                <span id="label-sprint" class="pedal-label">Trči</span>
+              </button>
+              <button id="btn-aim" class="hud-btn aim-btn area-aim" type="button" aria-label="Ciljaj">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="6" />
+                  <line x1="12" y1="2" x2="12" y2="6" />
+                  <line x1="12" y1="18" x2="12" y2="22" />
+                  <line x1="2" y1="12" x2="6" y2="12" />
+                  <line x1="18" y1="12" x2="22" y2="12" />
+                </svg>
+                <span id="label-aim" class="btn-mini-label">Ciljaj</span>
+              </button>
+              <button id="btn-fire" class="hud-btn fire-btn area-fire" type="button" aria-label="Pucaj">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="8" />
+                  <circle cx="12" cy="12" r="2.2" fill="currentColor" />
+                </svg>
+                <span id="label-fire" class="pedal-label">Pucaj</span>
+              </button>
+            </div>
           </div>
 
           <div id="drive-right-controls" class="control-cluster" hidden>
@@ -188,8 +249,18 @@
 
         <div id="pause-settings-view" class="pause-view" hidden>
           <h2 id="settings-title" class="pause-title">Postavke</h2>
-          <button id="btn-lang" class="menu-btn" type="button">Jezik: Hrvatski</button>
-          <button id="btn-sound" class="menu-btn" type="button">Zvuk: Isključen</button>
+          <div class="menu-row">
+            <button id="btn-lang" class="menu-btn" type="button">Jezik: Hrvatski</button>
+            <button id="btn-quality" class="menu-btn" type="button">Kvaliteta: Automatski</button>
+          </div>
+          <div class="menu-row">
+            <button id="btn-aim-mode" class="menu-btn" type="button">Ciljanje: Drži</button>
+            <button id="btn-aim-assist" class="menu-btn" type="button">Pomoć ciljanja: Uklj.</button>
+          </div>
+          <div class="menu-row">
+            <button id="btn-left-handed" class="menu-btn" type="button">Raspored: Desnoruki</button>
+            <button id="btn-sound" class="menu-btn" type="button">Zvuk: Isključen</button>
+          </div>
           <div class="menu-row">
             <button id="btn-export" class="menu-btn" type="button">Izvezi napredak</button>
             <button id="btn-import" class="menu-btn" type="button">Uvezi napredak</button>
@@ -230,7 +301,14 @@
         <div class="modal-header-row">
           <h2 id="garage-title" class="pause-title modal-title-left">Garaža</h2>
           <span id="garage-feedback" class="modal-inline-feedback" role="status" aria-live="polite" hidden></span>
-          <button id="btn-garage-close" class="menu-btn modal-close-btn" type="button" aria-label="Zatvori">✕</button>
+          <div class="modal-header-right">
+            <span id="garage-wallet" class="modal-wallet-badge">500,00 €</span>
+            <button id="btn-garage-close" class="menu-btn modal-close-btn" type="button" aria-label="Zatvori">✕</button>
+          </div>
+        </div>
+        <div id="garage-ammo-bar" class="garage-ammo-bar">
+          <span id="garage-ammo-summary" class="garage-ammo-summary">Vala 9: 60/120 · Bura M2: 120/240</span>
+          <button id="btn-refill-ammo" class="menu-btn primary garage-refill-btn" type="button">Dopuni streljivo</button>
         </div>
         <div id="garage-list" class="garage-grid"></div>
       </div>

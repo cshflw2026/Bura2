@@ -152,7 +152,7 @@ export function resolveCarsVsPedestrians(playerCar, traffic, pedestrians, outEve
 
   for (let i = 0; i < pedestrians.pool.length; i++) {
     const p = pedestrians.pool[i];
-    if (!p.active) continue;
+    if (!p.active || p.state === 'DOWNED') continue;
 
     if (playerCar && Math.abs(playerCar.x - p.x) < 3.8 && Math.abs(playerCar.z - p.z) < 3.8) {
       let touched = false;
@@ -329,7 +329,7 @@ export function resolvePlayerVsAgents(player, traffic, pedestrians) {
     const minDSq = minD * minD;
     for (let i = 0; i < pedestrians.pool.length; i++) {
       const p = pedestrians.pool[i];
-      if (!p.active) continue;
+      if (!p.active || p.state === 'DOWNED') continue;
       const dx = player.x - p.x;
       const dz = player.z - p.z;
       const dSq = dx * dx + dz * dz;
@@ -343,7 +343,7 @@ export function resolvePlayerVsAgents(player, traffic, pedestrians) {
       }
       for (let j = i + 1; j < pedestrians.pool.length; j++) {
         const q = pedestrians.pool[j];
-        if (!q.active) continue;
+        if (!q.active || q.state === 'DOWNED') continue;
         const qdx = p.x - q.x;
         const qdz = p.z - q.z;
         const qdSq = qdx * qdx + qdz * qdz;

@@ -27,6 +27,8 @@ import {
   computeCharacterScreenFraction,
   isPointInsideCarBox,
 } from '../src/camera.js';
+import { AIM_CAM_CONFIG, updateOnFootCombatCamera } from '../src/aim-camera.js';
+import { createCombatState } from '../src/combat.js';
 import { createTrafficState } from '../src/traffic.js';
 import { createPoliceState } from '../src/police.js';
 
@@ -307,4 +309,31 @@ test('camera collides only against static geometry, rises over vehicles, keeps 4
       'Wall-clamped chase camera clipped inside player car bounding box'
     );
   }
+});
+
+test('aim mode slows movement to walk speed, faces aim yaw, narrows FOV, and keeps camera out of cars', () => {
+  const car = createCarState();
+  car.x = 0;
+  car.z = 60;
+  const player = createPlayerState();
+  player.x = 0;
+  player.z = 56;
+  player.camYaw = Math.PI;
+  player.heading = 0;
+  const combat = createCombatState();
+  combat.aiming = true;
+  const cam = createOnFootCameraState(player, [], car, null);
+
+  // Even with sprint=true and strafe input, speed caps at walkSpeed and heading aligns with camYaw
+  for (let i = 0; i < 60; i++) {
+    stepPlayerOnFoot(player, { moveX: 1, moveY: 0, sprint: true, aim: true }, 1 / 60, car, TEST_WORLD);
+    updateOnFootCombatCamera(cam, player, combat, 1 / 60, [], 8.5, car, null, null, null, false);
+    assert.equal(isPointInsideCarBox(cam.posX, cam.posY, cam.posZ, car), false);
+    const dist = Math.hypot(cam.posX - player.x, cam.posZ - player.z);
+    assert.ok(dist >= AIM_CAM_CONFIG.minDist - 0.05, `Aim camera violated min distance: ${dist}`);
+  }
+
+  assert.ok(player.speed <= PLAYER_CONFIG.walkSpeed + 0.05, `Aim speed exceeded walkSpeed: ${player.speed}`);
+  assert.ok(Math.abs(Math.sin(player.heading - player.camYaw)) < 0.05, 'Character must face aim direction');
+  assert.ok(cam.fov < 52 && cam.fov >= AIM_CAM_CONFIG.aimFov - 0.1, `Expected narrowed aim FOV, got ${cam.fov}`);
 });

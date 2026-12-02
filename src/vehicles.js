@@ -175,9 +175,9 @@ export const VEHICLE_CATALOG = Object.freeze({
 
   sports: Object.freeze({
     id: 'sports',
-    glb: 'race.glb',
-    sourcePaint: 'orange',
-    scale: 1.52,
+    glb: 'sports-coupe',
+    sourcePaint: 'procedural',
+    scale: 1.0,
     purchasable: true,
     priceCents: 450000,
     name: Object.freeze({ hr: 'Sportski Bolide', en: 'Apex Sport' }),
@@ -208,8 +208,8 @@ export const VEHICLE_CATALOG = Object.freeze({
       massFactor: 0.94,
     }),
     rig: Object.freeze({
-      hlX: 0.16, hlY: 0.25, hlZ: 1.26,
-      tlX: 0.17, tlY: 0.34, tlZ: -1.27,
+      hlX: 0.62, hlY: 0.46, hlZ: 1.88,
+      tlX: 0.60, tlY: 0.56, tlZ: -1.89,
       shadowW: 2.25, shadowL: 4.5,
     }),
   }),

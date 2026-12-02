@@ -10,6 +10,8 @@ export const CRIME_TYPES = Object.freeze({
   RAM_CAR: 'RAM_CAR',
   SPEEDING_NEAR_POLICE: 'SPEEDING_NEAR_POLICE',
   CRASH_POLICE: 'CRASH_POLICE',
+  SHOOT_PEDESTRIAN: 'SHOOT_PEDESTRIAN',
+  SHOOT_POLICE: 'SHOOT_POLICE',
 });
 
 export const CRIME_SEVERITY = Object.freeze({
@@ -17,6 +19,8 @@ export const CRIME_SEVERITY = Object.freeze({
   [CRIME_TYPES.RAM_CAR]: 1,
   [CRIME_TYPES.SPEEDING_NEAR_POLICE]: 1,
   [CRIME_TYPES.CRASH_POLICE]: 2,
+  [CRIME_TYPES.SHOOT_PEDESTRIAN]: 1,
+  [CRIME_TYPES.SHOOT_POLICE]: 2,
 });
 
 export const CRIME_CONFIG = Object.freeze({
@@ -30,6 +34,8 @@ export const CRIME_CONFIG = Object.freeze({
   crashCooldownSec: 1.5,
   ramCooldownSec: 1.2,
   pedCooldownSec: 0.9,
+  shotPedCooldownSec: 0.6,
+  shotPoliceCooldownSec: 1.0,
 });
 
 export function createCrimeDetectorState() {
@@ -38,6 +44,8 @@ export function createCrimeDetectorState() {
     policeCrashCooldown: 0,
     ramCooldown: 0,
     pedCooldown: 0,
+    shotPedCooldown: 0,
+    shotPoliceCooldown: 0,
     lastTriggeredType: null,
     lastWitnessed: false,
     impactEvents: {
@@ -130,7 +138,7 @@ export function hasCrimeWitness(crimeX, crimeZ, pedestrians, police, buildingBox
     if (police.officers) {
       for (let i = 0; i < police.officers.length; i++) {
         const o = police.officers[i];
-        if (!o.active) continue;
+        if (!o.active || o.state === 'DOWNED') continue;
         const dx = crimeX - o.x;
         const dz = crimeZ - o.z;
         const dSq = dx * dx + dz * dz;
@@ -145,7 +153,7 @@ export function hasCrimeWitness(crimeX, crimeZ, pedestrians, police, buildingBox
     for (let i = 0; i < pedestrians.pool.length; i++) {
       if (i === excludePedIdx) continue;
       const p = pedestrians.pool[i];
-      if (!p.active || p.flinchTimer > 0) continue;
+      if (!p.active || p.state === 'DOWNED' || p.state === 'FLINCH' || p.flinchTimer > 0) continue;
       const dx = crimeX - p.x;
       const dz = crimeZ - p.z;
       const dSq = dx * dx + dz * dz;
@@ -186,6 +194,8 @@ export function stepCrimeDetection(crimeState, dt, wantedState, player, playerCa
   crimeState.policeCrashCooldown = Math.max(0, crimeState.policeCrashCooldown - stepDt);
   crimeState.ramCooldown = Math.max(0, crimeState.ramCooldown - stepDt);
   crimeState.pedCooldown = Math.max(0, crimeState.pedCooldown - stepDt);
+  crimeState.shotPedCooldown = Math.max(0, crimeState.shotPedCooldown - stepDt);
+  crimeState.shotPoliceCooldown = Math.max(0, crimeState.shotPoliceCooldown - stepDt);
   crimeState.lastTriggeredType = null;
   crimeState.lastWitnessed = false;
 
@@ -233,4 +243,74 @@ export function stepCrimeDetection(crimeState, dt, wantedState, player, playerCa
   }
 
   return raisedType;
+}
+
+function isRayCloseToUnit(ox, oy, oz, dx, dy, dz, maxCheckDist, tx, ty, tz, radius, buildingBoxes) {
+  const vx = tx - ox;
+  const vy = ty - oy;
+  const vz = tz - oz;
+  const proj = vx * dx + vy * dy + vz * dz;
+  if (proj < -0.5 || proj > maxCheckDist + 1.5) return false;
+  const clamped = proj < 0 ? 0 : proj;
+  const cx = ox + dx * clamped - tx;
+  const cy = oy + dy * clamped - ty;
+  const cz = oz + dz * clamped - tz;
+  if (cx * cx + cy * cy + cz * cz > radius * radius) return false;
+  return hasLineOfSightXZ(ox, oz, tx, tz, buildingBoxes);
+}
+
+export function isShotTargetingPolice(ox, oy, oz, dx, dy, dz, maxRange, hit, police, buildingBoxes) {
+  if (!police) return false;
+  if (hit && hit.hitType === 'police') return true;
+  const checkDist = hit && hit.hitType === 'wall' ? Math.min(maxRange, hit.dist + 0.5) : maxRange;
+  if (police.officers) {
+    for (let i = 0; i < police.officers.length; i++) {
+      const o = police.officers[i];
+      if (!o.active || o.state === 'DOWNED') continue;
+      if (isRayCloseToUnit(ox, oy, oz, dx, dy, dz, checkDist, o.x, (o.y || 0.12) + 1.0, o.z, 2.4, buildingBoxes)) {
+        return true;
+      }
+    }
+  }
+  if (police.cruisers) {
+    for (let i = 0; i < police.cruisers.length; i++) {
+      const u = police.cruisers[i];
+      if (!u.active) continue;
+      if (isRayCloseToUnit(ox, oy, oz, dx, dy, dz, checkDist, u.x, 0.75, u.z, 2.6, buildingBoxes)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Evaluate shooting crimes: shooting at/hitting police gives 2 stars (cap 3);
+ * shooting a pedestrian gives 1 star if witnessed within 25m with LoS.
+ */
+export function reportPlayerShotCrime(
+  crimeState, wantedState, hit,
+  ox, oy, oz, dx, dy, dz, maxRange,
+  pedestrians, police, buildingBoxes
+) {
+  if (!crimeState || !wantedState) return null;
+  if (isShotTargetingPolice(ox, oy, oz, dx, dy, dz, maxRange, hit, police, buildingBoxes)) {
+    if (crimeState.shotPoliceCooldown <= 0) {
+      crimeState.shotPoliceCooldown = CRIME_CONFIG.shotPoliceCooldownSec;
+      const hx = hit ? hit.hitX : ox;
+      const hz = hit ? hit.hitZ : oz;
+      if (tryCommitCrime(crimeState, wantedState, CRIME_TYPES.SHOOT_POLICE, hx, hz, pedestrians, police, buildingBoxes, -1, true) > 0) {
+        return CRIME_TYPES.SHOOT_POLICE;
+      }
+    }
+    return null;
+  }
+
+  if (hit && hit.hitType === 'ped' && crimeState.shotPedCooldown <= 0) {
+    crimeState.shotPedCooldown = CRIME_CONFIG.shotPedCooldownSec;
+    if (tryCommitCrime(crimeState, wantedState, CRIME_TYPES.SHOOT_PEDESTRIAN, hit.hitX, hit.hitZ, pedestrians, police, buildingBoxes, hit.targetIndex, false) > 0) {
+      return CRIME_TYPES.SHOOT_PEDESTRIAN;
+    }
+  }
+  return null;
 }

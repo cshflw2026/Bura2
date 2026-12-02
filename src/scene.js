@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createAdriaticWater } from './water.js';
 import { buildCarRig, createCarPaintBank } from './car-rig.js';
+import { createSportsCoupeModel } from './sports-coupe.js';
 import { buildHarborEnvironment } from './harbor.js';
 import { buildPlayerRig } from './player-rig.js';
 import { buildAgentPools } from './agent-pools.js';
@@ -12,6 +13,8 @@ import { PED_CONFIG } from './pedestrians.js';
 import { POLICE_CONFIG } from './police.js';
 import { buildDeliveryMarkers, buildLocationMarkers } from './delivery-markers.js';
 import { WORLD_LOCATIONS } from './locations.js';
+import { getQualitySpec } from './quality.js';
+import { createCombatFxPool } from './combat-fx.js';
 
 const _sunOffset = new THREE.Vector3();
 
@@ -123,13 +126,13 @@ export async function createHarborScene(canvas) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-  const baseDprCap = isSoftwareGl ? 1.0 : 1.5;
-  let resScale = 1.0;
+  let activeQualitySpec = getQualitySpec('high');
   let appliedPixelRatio = 0;
 
   function applyPixelRatio() {
-    const target = Math.min(window.devicePixelRatio || 1, baseDprCap) * resScale;
-    if (Math.abs(target - appliedPixelRatio) > 0.02) {
+    const cap = isSoftwareGl ? Math.min(1.0, activeQualitySpec.dprCap) : activeQualitySpec.dprCap;
+    const target = Math.min(window.devicePixelRatio || 1, cap);
+    if (Math.abs(target - appliedPixelRatio) > 0.01) {
       appliedPixelRatio = target;
       renderer.setPixelRatio(target);
       renderer.setSize(window.innerWidth, window.innerHeight, false);
@@ -182,15 +185,12 @@ export async function createHarborScene(canvas) {
   scene.add(water.mesh);
 
   const gltfLoader = new GLTFLoader();
-  const loadGlb = (relPath) =>
-    new Promise((resolve, reject) => gltfLoader.load(relPath, resolve, undefined, reject));
-
+  const loadGlb = (p) => new Promise((res, rej) => gltfLoader.load(p, res, undefined, rej));
   const texLoader = new THREE.TextureLoader();
-  const loadTex = (relPath) =>
-    new Promise((resolve, reject) => texLoader.load(relPath, resolve, undefined, reject));
+  const loadTex = (p) => new Promise((res, rej) => texLoader.load(p, res, undefined, rej));
 
   const [
-    carStarter, carHatch, carSedan, carVan, carSports,
+    carStarter, carHatch, carSedan, carVan,
     bSubA, bSubB, bSubC, bSubD, bComA, bComD, bComF,
     palmDetShort, palmDetTall, palmSimple, pineTallA, pineTallB,
     lampGltf, planterGltf, rockAGltf,
@@ -200,7 +200,6 @@ export async function createHarborScene(canvas) {
     loadGlb('./assets/kenney/car-kit/hatchback-sports.glb'),
     loadGlb('./assets/kenney/car-kit/sedan.glb'),
     loadGlb('./assets/kenney/car-kit/van.glb'),
-    loadGlb('./assets/kenney/car-kit/race.glb'),
     loadGlb('./assets/kenney/city-kit-suburban/building-type-a.glb'),
     loadGlb('./assets/kenney/city-kit-suburban/building-type-b.glb'),
     loadGlb('./assets/kenney/city-kit-suburban/building-type-c.glb'),
@@ -223,6 +222,7 @@ export async function createHarborScene(canvas) {
     loadTex('./assets/kenney/animated-characters-protagonists/Skins/skater-masculine.png'),
   ]);
 
+  const carSports = createSportsCoupeModel(THREE);
   const carGltfs = { starter: carStarter, hatchback: carHatch, sedan: carSedan, van: carVan, sports: carSports };
   const paintBank = createCarPaintBank(carGltfs);
 
@@ -256,6 +256,7 @@ export async function createHarborScene(canvas) {
 
   const playerRig = buildPlayerRig({ charGltf, idleGltf, walkGltf, runGltf, skinTex });
   scene.add(playerRig.playerRoot);
+  const combatFx = createCombatFxPool(scene);
   const deliveryMarkers = buildDeliveryMarkers(scene);
   const locationMarkers = buildLocationMarkers(scene, WORLD_LOCATIONS);
 
@@ -330,50 +331,38 @@ export async function createHarborScene(canvas) {
   }
 
   return {
-    renderer,
-    scene,
-    camera,
-    isSoftwareGl,
-    afterDraw,
-    buildingBoxes: harbor.buildingBoxes,
-    obstacles: harbor.obstacles,
-    worldColliders: harbor.worldColliders,
-    getChunkStats: harbor.getChunkStats,
-    setNightMode,
-    getNightMode: () => isNight,
-    getPixelRatio: () => appliedPixelRatio,
-    updateDynamicResolution(frameMs, forceHigh = false) {
-      if (forceHigh || isSoftwareGl) {
-        if (resScale !== 1.0) {
-          resScale = 1.0;
-          applyPixelRatio();
-        }
-        return resScale;
+    renderer, scene, camera, isSoftwareGl, afterDraw, combatFx,
+    buildingBoxes: harbor.buildingBoxes, obstacles: harbor.obstacles,
+    worldColliders: harbor.worldColliders, getChunkStats: harbor.getChunkStats,
+    setNightMode, getNightMode: () => isNight,
+    setQualityTier(tierId) {
+      const next = getQualitySpec(tierId);
+      const shadowChanged = sunLight.shadow.mapSize.width !== next.shadowMapSize;
+      activeQualitySpec = next;
+      applyPixelRatio();
+      if (shadowChanged) {
+        sunLight.shadow.mapSize.set(next.shadowMapSize, next.shadowMapSize);
+        if (sunLight.shadow.map) { sunLight.shadow.map.dispose(); sunLight.shadow.map = null; }
       }
-      if (frameMs > 26 && resScale > 0.72) {
-        resScale = Math.max(0.72, resScale - 0.04);
-        applyPixelRatio();
-      } else if (frameMs < 16 && resScale < 1.0) {
-        resScale = Math.min(1.0, resScale + 0.025);
-        applyPixelRatio();
-      }
-      return resScale;
+      return next;
     },
+    getQualityTier: () => activeQualitySpec.id,
+    getPixelRatio: () => appliedPixelRatio,
     resize() {
       camera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
       camera.updateProjectionMatrix();
       applyPixelRatio();
       renderer.setSize(window.innerWidth, window.innerHeight, false);
     },
-    syncFrame(car, player, traffic, pedestrians, police, camState, elapsed, dt, delivery = null, locationAvail = null) {
+    syncFrame(car, player, traffic, pedestrians, police, camState, elapsed, dt, delivery = null, locationAvail = null, combat = null) {
       carRig.sync(car, isNight);
-      if (player) {
-        playerRig.sync(player, dt || 0);
-      }
+      if (player) playerRig.sync(player, dt || 0, combat);
       agentPools.sync(traffic, pedestrians, isNight, dt || 0);
       policePools.sync(police, isNight, dt || 0);
+      combatFx.step(dt || 0);
       deliveryMarkers.sync(delivery, elapsed);
       locationMarkers.sync(locationAvail, elapsed);
+      if (camState.fov && Math.abs(camera.fov - camState.fov) > 0.05) { camera.fov = camState.fov; camera.updateProjectionMatrix(); }
       camera.position.set(camState.posX, camState.posY, camState.posZ);
       camera.lookAt(camState.lookX, camState.lookY, camState.lookZ);
 
@@ -387,7 +376,7 @@ export async function createHarborScene(canvas) {
       water.uniforms.uTime.value = elapsed;
     },
     render() {
-      harbor.updateFrustumCulling(camera);
+      harbor.updateFrustumCulling(camera, activeQualitySpec);
       renderer.render(scene, camera);
     },
   };

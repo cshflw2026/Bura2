@@ -156,9 +156,34 @@
   - Added deterministic road-graph locations (`Autosalon` at `x:6.2, z:-36`, `Garaža` at `x:6.2, z:89`, `GARAGE_CAR_SPAWN` at `x:-1.4, z:86`), pooled >100 m beacons (dimmed when locked), and clamped `'A'`/`'G'` minimap icons.
   - Built 844×390 non-scrolling Dealership modal (4 cars, formatted € prices, 3 stat bars, `44×44 px` paint swatches, integer-cent deduction, disabled insufficient-fund & duplicate-color states), Garage modal (owned list with starter always owned, clean pooled car swaps), and blocked-entry toast while wanted or on delivery.
   - Bumped save schema to `v3` (`v1/v2 -> v3` migration, strict validation rejecting unknown vehicle IDs/colors/duplicates) and verified `61/61` `node --test tests/*.test.mjs` (including 6 deliveries -> purchase -> 20 garage swaps -> 60 s driving + wanted/busted across all 5 vehicles) + `npm run validate`.
+- **Combat Step (a) — Closed-body sports coupe & `?debug` modal hiding (`src/sports-coupe.js`, `src/vehicles.js`, `src/car-rig.js`, `src/scene.js`, `src/main.js`, `sw.js`, `tests/vehicles.test.mjs`)**:
+  - Replaced open-wheel `race.glb` with procedural closed-body low GT coupe (`src/sports-coupe.js`: roof, tinted cabin windows, covered wheel-well arches, spoiler, 3 paint colors, unchanged handling numbers, `<= 5,000` tris).
+  - Hid `?debug` overlay whenever Pause, Settings, Dealership, or Garage modal is open.
+- **Combat Step (b) — Quality tiers & Auto hysteresis (`src/quality.js`, `src/scene.js`, `src/district-buildings.js`, `src/hud-settings.js`, `src/save-schema.js`, `src/i18n.js`, `src/main.js`, `index.html`, `sw.js`, `tests/quality.test.mjs`, `tests/save.test.mjs`)**:
+  - Added Low/Medium/High/Auto quality tiers affecting DPR cap (`1.0/1.25/1.5`), shadow map size (`1024/1536/2048`), and prop/chunk draw distance (`105/155/220 m`), persisted in save `settings.quality`.
+  - Added pure Auto hysteresis controller (`>24 ms` for `1 s` steps down, `<14 ms` for `5 s` steps up, `10 s` cooldown) verified against synthetic noise in `tests/quality.test.mjs`.
+- **Combat Step (c) — Pure combat, hit detection & aim assist (`src/combat.js`, `src/hit-detection.js`, `sw.js`, `tests/combat.test.mjs`)**:
+  - Added integer health (`100`), armor (`0..50` at 50% absorption), `1/s` regen after `8 s`, Pistol (`"Vala 9"`, `18` dmg, `3.3/s`, `12` mag, `1.4s` reload, `60m` range) & SMG (`"Bura M2"`, `9` dmg, `11/s`, `30` mag, `1.9s` reload, `45m` range), reserve caps (`120`/`240`), and garage refill (`500`/`900` cents/mag).
+  - Added zero-allocation hitscan ray vs character capsules (`head` x2, `body` x1) & static wall occlusion, plus `8°` cone LoS aim assist verified in `tests/combat.test.mjs`.
+- **Combat Step (d) — On-foot controls, Aim camera & settings (`src/touch-controls.js`, `src/aim-camera.js`, `src/combat-loop.js`, `src/hud-settings.js`, `src/player.js`, `src/save-schema.js`, `index.html`, `styles/app.css`, `sw.js`)**:
+  - Added right-side `>= 44 px` non-overlapping combat buttons (`Fire`, `Aim`, `Reload`, `Weapon switch`), hidden in vehicles and mirrored via Left-Handed setting; Aim Hold/Toggle and Aim Assist (default ON) settings persisted in save JSON.
+  - Added over-the-shoulder Aim mode (`60° -> 48°` FOV, crosshair, walk-speed cap, facing aim yaw, smooth recoil + recovery, vehicle/wall camera safety rules intact).
+- **Combat Step (e) — Weapon hand meshes & pooled FX (`src/combat-fx.js`, `src/player-rig.js`, `src/agent-pools.js`, `src/police-pools.js`, `src/scene.js`, `sw.js`)**:
+  - Attached original procedural Pistol and SMG meshes to `RightHand` bone (`player` and `officers`), with smooth procedural arm raise while aiming/firing.
+  - Pre-allocated capped pools: 1-frame muzzle flash sprites (`8`), tracer lines (`14`), and neutral dust wall/ground impact puffs (`18`, zero blood).
+- **Combat Step (f) — Targets, shooting crimes & police shootback (`src/police-combat.js`, `src/pedestrians.js`, `src/crimes.js`, `src/police.js`, `src/agent-pools.js`, `src/police-pools.js`, `tests/pedestrians.test.mjs`, `tests/crimes.test.mjs`, `tests/police.test.mjs`, `sw.js`)**:
+  - Added pedestrian gunshot `FLINCH -> FLEE` and `DOWNED` (`36 HP`, `6.0 s` lying pose fading in last `1.0 s`, zero blood, returned to pool).
+  - Added `SHOOT_PEDESTRIAN` (`1` star w/ witness) and `SHOOT_POLICE` (`2` stars, capped at `3`); officers (`54 HP`, `6.0 s` downed decay) fire back at wanted `>= 2` with LoS `<= 35 m` (`1.2 s` cadence, `6°` spread, `6` dmg, max `3` firing; cruisers never fire).
+- **Combat Step (g) — Combat HUD, Garage ammo refill & Wasted flow (`src/hud-combat.js`, `src/hud-garage.js`, `src/hud-wanted.js`, `src/wanted.js`, `src/i18n.js`, `src/main.js`, `index.html`, `styles/app.css`)**:
+  - Added bottom-center HP & armor bars, capped red hit flash (`<= 3/s`), and pooled `6`-slot screen-edge directional hit arcs (`0.6 s` fade).
+  - Added on-foot Garage wallet & ammo refill bar (`500 c` pistol / `900 c` SMG mag) and full Wasted respawn (`2.2 s` fade, `"Poražen!"`/`"Wasted!"`, `10000 c` fine clamped `>= 0`, `forceWantedCleanAfterWasted`, `resetPoliceState`, safe on-foot spawn, weapons & ammo preserved).
+- **Combat Step (h) — Docs, 3-minute stress test & final verification (`tests/combat.test.mjs`, `docs/BALANCE.md`, `docs/ARCHITECTURE.md`, `docs/PROGRESS.md`)**:
+  - Added 3-minute (`10,800`-step) combat stress test covering firing, flinch/downed decay, wall blocking, police shootback, wasted + respawn cycles, and garage ammo refills (`75/75` unit & stress tests passing).
+  - Verified all `55` `src/*.js` modules strictly `< 400` lines (`13,573` total lines), `npm run validate` passing (manifest, `sw.js` precache, offline URL checks, syntax checks), `npm run build` (`dist/`), and `npm run lint` (`tsc --noEmit`).
 
 ## Known Issues / Unverified
 - No git repository / GitHub Pages remote exists in this sandbox.
-- Real-phone hardware FPS, physical touchscreen feel, and private-browsing `localStorage` quota quirks are unverified in sandbox (verified via SwiftShader 844×390 headless Chromium + simulated storage failure only).
+- Real-phone hardware FPS, physical touchscreen aiming/combat feel, and private-browsing `localStorage` quota quirks are unverified in sandbox.
+- `playwright` npm package is not installed in the sandbox environment (and new libraries are locked out), so live 844×390 browser visual verification & screenshot capture (`scripts/capture-screens.mjs`) did not run for the Combat milestone.
 
 

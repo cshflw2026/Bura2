@@ -19,7 +19,7 @@ export const SAVE_SCHEMA_VERSION = 3;
 export const MAX_TIME_STEP_MS = 50;
 
 export const VALID_LANGS = Object.freeze(['hr', 'en']);
-export const VALID_QUALITIES = Object.freeze(['auto', 'high', 'low']);
+export const VALID_QUALITIES = Object.freeze(['auto', 'low', 'medium', 'high']);
 
 export function clampPlayTimeStepMs(rawDtMs) {
   if (!Number.isFinite(rawDtMs) || rawDtMs <= 0) return 0;
@@ -50,6 +50,9 @@ export function createDefaultSaveData(overrides = {}) {
       quality,
       sound: false,
       haptics: true,
+      aimToggle: Boolean(overrides.aimToggle),
+      aimAssist: overrides.aimAssist !== false,
+      leftHanded: Boolean(overrides.leftHanded),
     },
     ownedVehicles: [{ ...starter }],
     selectedVehicle: { ...starter },
@@ -169,9 +172,18 @@ export function migrateSaveData(raw) {
   if (!isPlainObject(raw.settings)) return fail('invalid_type', 'settings must be an object');
   const st = raw.settings;
   if (!VALID_LANGS.includes(st.lang)) return fail('invalid_type', 'settings.lang must be hr or en');
-  if (!VALID_QUALITIES.includes(st.quality)) return fail('invalid_type', 'settings.quality must be auto, high, or low');
+  if (!VALID_QUALITIES.includes(st.quality)) return fail('invalid_type', 'settings.quality must be auto, low, medium, or high');
   if (typeof st.sound !== 'boolean' || typeof st.haptics !== 'boolean') {
     return fail('invalid_type', 'settings.sound and settings.haptics must be booleans');
+  }
+  if (st.aimToggle !== undefined && typeof st.aimToggle !== 'boolean') {
+    return fail('invalid_type', 'settings.aimToggle must be a boolean');
+  }
+  if (st.aimAssist !== undefined && typeof st.aimAssist !== 'boolean') {
+    return fail('invalid_type', 'settings.aimAssist must be a boolean');
+  }
+  if (st.leftHanded !== undefined && typeof st.leftHanded !== 'boolean') {
+    return fail('invalid_type', 'settings.leftHanded must be a boolean');
   }
 
   const starter = getDefaultSelectedVehicle();
@@ -216,6 +228,9 @@ export function migrateSaveData(raw) {
         quality: st.quality,
         sound: st.sound,
         haptics: st.haptics,
+        aimToggle: st.aimToggle === true,
+        aimAssist: st.aimAssist !== false,
+        leftHanded: st.leftHanded === true,
       },
       ownedVehicles,
       selectedVehicle,
@@ -271,6 +286,9 @@ export function extractSaveSnapshot({
     base.settings.quality = VALID_QUALITIES.includes(settings.quality) ? settings.quality : 'auto';
     base.settings.sound = Boolean(settings.sound);
     base.settings.haptics = settings.haptics !== false;
+    base.settings.aimToggle = Boolean(settings.aimToggle);
+    base.settings.aimAssist = settings.aimAssist !== false;
+    base.settings.leftHanded = Boolean(settings.leftHanded);
   }
   base.ownedVehicles = normalizeOwnedVehicles(ownedVehicles);
   if (

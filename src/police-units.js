@@ -102,7 +102,7 @@ export function separateOfficerPairs(officers, pedestrians, player, camState, bo
     // 1. Officer vs On-foot Player (>= 1.54m) and Camera position (>= 1.38m)
     for (let i = 0; i < officers.length; i++) {
       const o = officers[i];
-      if (!o.active) continue;
+      if (!o.active || o.state === 'DOWNED') continue;
       if (player && player.visible) {
         const dx = o.x - player.x;
         const dz = o.z - player.z;
@@ -139,10 +139,10 @@ export function separateOfficerPairs(officers, pedestrians, player, camState, bo
     if (pedestrians && pedestrians.pool) {
       for (let i = 0; i < officers.length; i++) {
         const o = officers[i];
-        if (!o.active) continue;
+        if (!o.active || o.state === 'DOWNED') continue;
         for (let j = 0; j < pedestrians.pool.length; j++) {
           const p = pedestrians.pool[j];
-          if (!p.active) continue;
+          if (!p.active || p.state === 'DOWNED') continue;
           const dx = o.x - p.x;
           const dz = o.z - p.z;
           const dSq = dx * dx + dz * dz;
@@ -163,10 +163,10 @@ export function separateOfficerPairs(officers, pedestrians, player, camState, bo
     // 3. Officer vs Officer >= 0.75m (tangential bias when near player keeps ring spread)
     for (let i = 0; i < officers.length; i++) {
       const a = officers[i];
-      if (!a.active) continue;
+      if (!a.active || a.state === 'DOWNED') continue;
       for (let j = i + 1; j < officers.length; j++) {
         const b = officers[j];
-        if (!b.active) continue;
+        if (!b.active || b.state === 'DOWNED') continue;
         const dx = a.x - b.x;
         const dz = a.z - b.z;
         const dSq = dx * dx + dz * dz;
@@ -193,7 +193,7 @@ export function separateOfficerPairs(officers, pedestrians, player, camState, bo
 
   for (let i = 0; i < officers.length; i++) {
     const o = officers[i];
-    if (!o.active) continue;
+    if (!o.active || o.state === 'DOWNED') continue;
     if (o.x < bounds.seaSideMinX) o.x = bounds.seaSideMinX;
     if (o.x > bounds.townSideMaxX) o.x = bounds.townSideMaxX;
     if (o.z < bounds.minZ) o.z = bounds.minZ;

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createFootShadowTexture } from './player-rig.js';
 import { cloneSkinnedHierarchy } from './agent-pools.js';
+import { createWeaponSocketForCharacter, applyProceduralArmRaise } from './combat-fx.js';
 
 function createPoliceCruiserMaterial(sourceImg) {
   const canvas = document.createElement('canvas');
@@ -121,24 +122,9 @@ export function buildPolicePools({
     ? OFFICER_PALETTES.map((pal) => createOfficerUniformMaterial(skinTex.image, pal))
     : [new THREE.MeshStandardMaterial({ map: skinTex, roughness: 0.72, metalness: 0.06 })];
 
-  const headlightMat = new THREE.MeshStandardMaterial({
-    color: 0xfff8e4,
-    emissive: 0xffebb8,
-    emissiveIntensity: 1.5,
-    roughness: 0.2,
-  });
-  const tailDimMat = new THREE.MeshStandardMaterial({
-    color: 0x771111,
-    emissive: 0xcc1818,
-    emissiveIntensity: 0.45,
-    roughness: 0.25,
-  });
-  const tailBrakeMat = new THREE.MeshStandardMaterial({
-    color: 0x991414,
-    emissive: 0xff2222,
-    emissiveIntensity: 2.8,
-    roughness: 0.22,
-  });
+  const headlightMat = new THREE.MeshStandardMaterial({ color: 0xfff8e4, emissive: 0xffebb8, emissiveIntensity: 1.5, roughness: 0.2 });
+  const tailDimMat = new THREE.MeshStandardMaterial({ color: 0x771111, emissive: 0xcc1818, emissiveIntensity: 0.45, roughness: 0.25 });
+  const tailBrakeMat = new THREE.MeshStandardMaterial({ color: 0x991414, emissive: 0xff2222, emissiveIntensity: 2.8, roughness: 0.22 });
   const navyTrimMat = new THREE.MeshStandardMaterial({ color: 0x163b6e, roughness: 0.28, metalness: 0.3 });
   const barBaseMat = new THREE.MeshStandardMaterial({ color: 0x1b2028, roughness: 0.4, metalness: 0.6 });
   const redOnMat = new THREE.MeshStandardMaterial({ color: 0xff2b2b, emissive: 0xff2222, emissiveIntensity: 3.6, roughness: 0.15 });
@@ -287,14 +273,16 @@ export function buildPolicePools({
     walkAction.setEffectiveWeight(0);
     runAction.setEffectiveWeight(0);
 
+    const weaponRig = createWeaponSocketForCharacter(model);
+    weaponRig.setWeapon('pistol');
+
+    const fadeMat = new THREE.MeshStandardMaterial({
+      map: officerMats[0].map, roughness: 0.72, metalness: 0.06, transparent: true, opacity: 1,
+    });
     officerSlots.push({
-      root,
-      meshes,
-      mixer,
-      idleAction,
-      walkAction,
-      runAction,
-      appliedVariant: i % officerMats.length,
+      root, model, shadow, weaponRig, meshes, fadeMat, mixer,
+      idleAction, walkAction, runAction,
+      appliedVariant: i % officerMats.length, appliedFade: false,
     });
   }
 
@@ -338,37 +326,40 @@ export function buildPolicePools({
         s.root.visible = o.active;
         if (!o.active) continue;
 
+        const downed = o.state === 'DOWNED';
+        const fading = downed && (o.opacity ?? 1) < 0.995;
         const v = (o.variant || 0) % officerMats.length;
-        if (s.appliedVariant !== v) {
+        if (s.appliedVariant !== v || s.appliedFade !== fading) {
           s.appliedVariant = v;
-          const mat = officerMats[v];
+          s.appliedFade = fading;
+          const baseMat = officerMats[v];
+          if (fading) s.fadeMat.map = baseMat.map;
+          const mat = fading ? s.fadeMat : baseMat;
           for (let m = 0; m < s.meshes.length; m++) {
             s.meshes[m].material = mat;
           }
         }
+        if (fading) s.fadeMat.opacity = Math.max(0, o.opacity ?? 1);
 
-        s.root.position.set(o.x, o.y, o.z);
+        s.root.position.set(o.x, downed ? o.y + 0.16 : o.y, o.z);
         s.root.rotation.y = o.heading;
+        s.model.rotation.x = downed ? Math.PI * 0.5 : 0;
+        s.shadow.visible = !downed || (o.opacity ?? 1) > 0.25;
 
-        const speed = o.animSpeed;
+        const speed = downed ? 0 : o.animSpeed;
         if (speed <= 0.12) {
-          s.idleAction.setEffectiveWeight(1);
-          s.walkAction.setEffectiveWeight(0);
-          s.runAction.setEffectiveWeight(0);
+          s.idleAction.setEffectiveWeight(1); s.walkAction.setEffectiveWeight(0); s.runAction.setEffectiveWeight(0);
         } else if (speed <= 2.4) {
           const w = Math.min(1, (speed - 0.12) / 1.5);
-          s.idleAction.setEffectiveWeight(1 - w);
-          s.walkAction.setEffectiveWeight(w);
-          s.runAction.setEffectiveWeight(0);
+          s.idleAction.setEffectiveWeight(1 - w); s.walkAction.setEffectiveWeight(w); s.runAction.setEffectiveWeight(0);
           s.walkAction.setEffectiveTimeScale(0.8 + 0.35 * w);
         } else {
           const w = Math.min(1, (speed - 2.4) / 2.1);
-          s.idleAction.setEffectiveWeight(0);
-          s.walkAction.setEffectiveWeight(1 - w);
-          s.runAction.setEffectiveWeight(w);
+          s.idleAction.setEffectiveWeight(0); s.walkAction.setEffectiveWeight(1 - w); s.runAction.setEffectiveWeight(w);
           s.runAction.setEffectiveTimeScale(0.95 + 0.25 * w);
         }
         s.mixer.update(dt);
+        if (s.weaponRig) applyProceduralArmRaise(s.weaponRig, s.model, downed ? 0 : (o.armRaiseT || 0), 0);
       }
     },
   };

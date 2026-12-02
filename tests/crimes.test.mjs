@@ -131,3 +131,46 @@ test('witnessed crimes raise wanted level with fixed severity and +1 repeat cap 
   assert.equal(c4, CRIME_TYPES.CRASH_POLICE);
   assert.equal(wanted2.level, 2);
 });
+
+test('shooting pedestrian requires witness for 1 star; shooting police gives 2 stars capped at 3', async () => {
+  const { reportPlayerShotCrime } = await import('../src/crimes.js');
+  const peds = createPedestrianState(SAVE_SEED);
+  const victim = peds.pool[0];
+  victim.active = true;
+  victim.x = -6.0;
+  victim.z = 30.0;
+
+  // Unwitnessed shot at pedestrian -> 0 stars
+  const wanted1 = createWantedState();
+  const crimes1 = createCrimeDetectorState();
+  const pedHit = { hitType: 'ped', targetIndex: 0, hitX: -6.0, hitY: 1.1, hitZ: 30.0, dist: 5 };
+  const rNone = reportPlayerShotCrime(crimes1, wanted1, pedHit, -6, 1.3, 25, 0, 0, 1, 60, peds, null, []);
+  assert.equal(rNone, null);
+  assert.equal(wanted1.level, 0);
+
+  // Witnessed shot at pedestrian -> 1 star
+  const witness = peds.pool[1];
+  witness.active = true;
+  witness.x = -6.0;
+  witness.z = 36.0;
+  witness.heading = Math.PI; // looking toward z=30
+  crimes1.shotPedCooldown = 0;
+  const rPed = reportPlayerShotCrime(crimes1, wanted1, pedHit, -6, 1.3, 25, 0, 0, 1, 60, peds, null, []);
+  assert.equal(rPed, CRIME_TYPES.SHOOT_PEDESTRIAN);
+  assert.equal(wanted1.level, 1);
+
+  // Shooting at or hitting police from CLEAN -> 2 stars, repeat -> cap at 3
+  const wanted2 = createWantedState();
+  const crimes2 = createCrimeDetectorState();
+  const police = makeMockPolice(-2.15, 45.0);
+  const missNearCruiser = { hitType: 'none', hitX: -2.15, hitY: 0.9, hitZ: 46.0, dist: 46 };
+  const rPol1 = reportPlayerShotCrime(crimes2, wanted2, missNearCruiser, -2.15, 1.2, 20, 0, 0, 1, 60, peds, police, []);
+  assert.equal(rPol1, CRIME_TYPES.SHOOT_POLICE);
+  assert.equal(wanted2.level, 2);
+
+  crimes2.shotPoliceCooldown = 0;
+  const officerHit = { hitType: 'police', targetIndex: 0, hitX: -2.15, hitY: 1.2, hitZ: 40.0, dist: 20 };
+  const rPol2 = reportPlayerShotCrime(crimes2, wanted2, officerHit, -2.15, 1.2, 20, 0, 0, 1, 60, peds, police, []);
+  assert.equal(rPol2, CRIME_TYPES.SHOOT_POLICE);
+  assert.equal(wanted2.level, 3);
+});

@@ -150,6 +150,17 @@ export function completeBustedRespawn(state) {
   state.bustProgress = 0;
 }
 
+export function forceWantedCleanAfterWasted(state) {
+  state.status = WANTED_STATES.CLEAN;
+  state.level = 0;
+  state.peakLevel = 0;
+  state.unseenTimer = 0;
+  state.searchTimer = 0;
+  state.outcomeTimer = 0;
+  state.blinkPhase = 0;
+  state.bustProgress = 0;
+}
+
 /**
  * Advance wanted timers using clamped dt.
  * @param {object} state

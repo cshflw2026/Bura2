@@ -1,12 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BUILDING_SPECS } from './district-layout.js';
-import {
-  CHUNK_CONFIG,
-  CHUNK_LOD,
-  assignDistrictToChunks,
-  selectChunkVisibility,
-} from './world-chunks.js';
+import { CHUNK_CONFIG, CHUNK_LOD, assignDistrictToChunks, selectChunkVisibility, boxDistanceToPointSq } from './world-chunks.js';
 
 function collectNormalizedMeshes(root) {
   root.updateMatrixWorld(true);
@@ -243,8 +238,8 @@ export function buildDistrictInstancedWorld(scene, layout, models, materials) {
   for (let cIdx = 0; cIdx < chunks.length; cIdx++) {
     const ch = chunks[cIdx];
     const nearGroup = new THREE.Group();
+    const nearPropsGroup = new THREE.Group();
     const farGroup = new THREE.Group();
-
     const byModel = new Map();
     for (let i = 0; i < ch.buildings.length; i++) {
       const b = ch.buildings[i];
@@ -273,65 +268,51 @@ export function buildDistrictInstancedWorld(scene, layout, models, materials) {
       inst.computeBoundingSphere();
       nearGroup.add(inst);
     }
-
     for (let v = 0; v < palmPartsByVar.length; v++) {
       const subset = ch.palms.filter((p) => p.variant === v);
-      addInstancedParts(nearGroup, palmPartsByVar[v], subset, (it, d) => {
-        d.position.set(it.x, it.y, it.z);
-        d.rotation.set(0, it.rotY, 0);
-        d.scale.setScalar(it.scale);
+      addInstancedParts(nearPropsGroup, palmPartsByVar[v], subset, (it, d) => {
+        d.position.set(it.x, it.y, it.z); d.rotation.set(0, it.rotY, 0); d.scale.setScalar(it.scale);
       });
     }
-    addInstancedParts(nearGroup, planterParts, ch.planters, (it, d) => {
-      d.position.set(it.x, it.y, it.z);
-      d.rotation.set(0, 0, 0);
-      d.scale.setScalar(it.scale);
+    addInstancedParts(nearPropsGroup, planterParts, ch.planters, (it, d) => {
+      d.position.set(it.x, it.y, it.z); d.rotation.set(0, 0, 0); d.scale.setScalar(it.scale);
     });
     for (let v = 0; v < cypressPartsByVar.length; v++) {
       const subset = ch.cypresses.filter((c) => c.variant === v);
-      addInstancedParts(nearGroup, cypressPartsByVar[v], subset, (it, d) => {
-        d.position.set(it.x, it.y, it.z);
-        d.rotation.set(0, it.rotY, 0);
-        d.scale.set(it.scaleXZ, it.scaleY, it.scaleXZ);
+      addInstancedParts(nearPropsGroup, cypressPartsByVar[v], subset, (it, d) => {
+        d.position.set(it.x, it.y, it.z); d.rotation.set(0, it.rotY, 0); d.scale.set(it.scaleXZ, it.scaleY, it.scaleXZ);
       });
     }
-    addInstancedParts(nearGroup, lampParts, ch.lamps, (it, d) => {
-      d.position.set(it.x, it.y, it.z);
-      d.rotation.set(0, it.rotY, 0);
-      d.scale.setScalar(6.5);
+    addInstancedParts(nearPropsGroup, lampParts, ch.lamps, (it, d) => {
+      d.position.set(it.x, it.y, it.z); d.rotation.set(0, it.rotY, 0); d.scale.setScalar(6.5);
     });
     if (ch.lamps.length > 0) {
       const bulbInst = new THREE.InstancedMesh(bulbGeo, lampBulbMat, ch.lamps.length);
       for (let i = 0; i < ch.lamps.length; i++) {
         dummy.position.set(ch.lamps[i].bulbX, 4.3, ch.lamps[i].bulbZ);
-        dummy.rotation.set(0, 0, 0);
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
+        dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
         bulbInst.setMatrixAt(i, dummy.matrix);
       }
       bulbInst.instanceMatrix.needsUpdate = true;
       bulbInst.computeBoundingSphere();
-      nearGroup.add(bulbInst);
+      nearPropsGroup.add(bulbInst);
     }
     if (ch.bollards.length > 0) {
       const bollardInst = new THREE.InstancedMesh(bollardGeo, bollardMat, ch.bollards.length);
       bollardInst.castShadow = true;
       for (let i = 0; i < ch.bollards.length; i++) {
         dummy.position.set(ch.bollards[i].x, ch.bollards[i].y, ch.bollards[i].z);
-        dummy.rotation.set(0, 0, 0);
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
+        dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
         bollardInst.setMatrixAt(i, dummy.matrix);
       }
       bollardInst.instanceMatrix.needsUpdate = true;
       bollardInst.computeBoundingSphere();
-      nearGroup.add(bollardInst);
+      nearPropsGroup.add(bollardInst);
     }
-    addInstancedParts(nearGroup, rockParts, ch.rocks, (it, d) => {
-      d.position.set(it.x, it.y, it.z);
-      d.rotation.set(0, it.rotY, 0);
-      d.scale.set(2.6, 1.8, 2.6);
+    addInstancedParts(nearPropsGroup, rockParts, ch.rocks, (it, d) => {
+      d.position.set(it.x, it.y, it.z); d.rotation.set(0, it.rotY, 0); d.scale.set(2.6, 1.8, 2.6);
     }, false);
+    nearGroup.add(nearPropsGroup);
 
     const farBldgMesh = buildFarChunkBuildingsMesh(ch.buildings, specByKey, palettes, farMat);
     if (farBldgMesh) farGroup.add(farBldgMesh);
@@ -343,7 +324,9 @@ export function buildDistrictInstancedWorld(scene, layout, models, materials) {
     chunkEntries.push({
       chunk: ch,
       nearGroup,
+      nearPropsGroup,
       farGroup,
+      farPropsMesh,
       box3: new THREE.Box3(
         new THREE.Vector3(ch.box.minX, ch.box.minY, ch.box.minZ),
         new THREE.Vector3(ch.box.maxX, ch.box.maxY, ch.box.maxZ)
@@ -372,19 +355,27 @@ export function buildDistrictInstancedWorld(scene, layout, models, materials) {
     return _frustum.intersectsBox(_tmpBox3);
   };
 
-  function updateFrustumCulling(camera) {
+  function updateFrustumCulling(camera, qualitySpec = null) {
     camera.updateMatrixWorld();
     _projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     _frustum.setFromProjectionMatrix(_projScreen);
-    const res = selectChunkVisibility(chunks, camera.position.x, camera.position.y, camera.position.z, frustumTest);
+    const maxDist = qualitySpec?.maxChunkDist ?? CHUNK_CONFIG.maxDist;
+    const lodDist = qualitySpec?.lodDist ?? CHUNK_CONFIG.lodDist;
+    const propDist = qualitySpec?.propDrawDist ?? maxDist;
+    const propDistSq = propDist * propDist;
+    const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z;
+    const res = selectChunkVisibility(chunks, cx, cy, cz, frustumTest, maxDist, lodDist);
     lastStats.visibleCount = res.visibleCount;
     lastStats.nearCount = res.nearCount;
     lastStats.farCount = res.farCount;
     for (let i = 0; i < chunkEntries.length; i++) {
       const entry = chunkEntries[i];
       const lod = entry.chunk.lod;
+      const propsInRange = lod !== CHUNK_LOD.HIDDEN && boxDistanceToPointSq(entry.chunk.box, cx, cy, cz) <= propDistSq;
       entry.nearGroup.visible = lod === CHUNK_LOD.NEAR;
+      entry.nearPropsGroup.visible = propsInRange;
       entry.farGroup.visible = lod === CHUNK_LOD.FAR;
+      if (entry.farPropsMesh) entry.farPropsMesh.visible = propsInRange;
     }
   }
 

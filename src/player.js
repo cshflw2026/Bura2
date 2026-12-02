@@ -208,8 +208,9 @@ export function stepPlayerOnFoot(player, input, dt, car, worldColliders) {
     moveY /= mag;
   }
 
+  const aiming = Boolean(input.aim);
   const inputStrength = Math.min(1.0, mag);
-  const topSpeed = input.sprint ? PLAYER_CONFIG.runSpeed : PLAYER_CONFIG.walkSpeed;
+  const topSpeed = !aiming && input.sprint ? PLAYER_CONFIG.runSpeed : PLAYER_CONFIG.walkSpeed;
   const targetSpeed = inputStrength > 0.08 ? topSpeed * inputStrength : 0.0;
 
   const rate = targetSpeed > player.speed ? PLAYER_CONFIG.accel : PLAYER_CONFIG.decel;
@@ -217,19 +218,38 @@ export function stepPlayerOnFoot(player, input, dt, car, worldColliders) {
   player.speed += (targetSpeed - player.speed) * alpha;
   if (player.speed < 0.03 && targetSpeed === 0) player.speed = 0;
 
+  const sinY = Math.sin(player.camYaw);
+  const cosY = Math.cos(player.camYaw);
+  let moveDirX = Math.sin(player.heading);
+  let moveDirZ = Math.cos(player.heading);
+
   if (inputStrength > 0.08) {
-    const sinY = Math.sin(player.camYaw);
-    const cosY = Math.cos(player.camYaw);
     const dirX = sinY * moveY - cosY * moveX;
     const dirZ = cosY * moveY + sinY * moveX;
-    const targetHeading = Math.atan2(dirX, dirZ);
-    const diff = wrapAngle(targetHeading - player.heading);
-    const turnAlpha = 1 - Math.exp(-PLAYER_CONFIG.turnRate * stepDt);
-    player.heading = wrapAngle(player.heading + diff * turnAlpha);
+    const dirLen = Math.hypot(dirX, dirZ) || 1;
+    moveDirX = dirX / dirLen;
+    moveDirZ = dirZ / dirLen;
+    if (!aiming) {
+      const targetHeading = Math.atan2(moveDirX, moveDirZ);
+      const diff = wrapAngle(targetHeading - player.heading);
+      const turnAlpha = 1 - Math.exp(-PLAYER_CONFIG.turnRate * stepDt);
+      player.heading = wrapAngle(player.heading + diff * turnAlpha);
+    }
   }
 
-  player.x += Math.sin(player.heading) * player.speed * stepDt;
-  player.z += Math.cos(player.heading) * player.speed * stepDt;
+  if (aiming) {
+    const aimDiff = wrapAngle(player.camYaw - player.heading);
+    const aimTurnAlpha = 1 - Math.exp(-18.0 * stepDt);
+    player.heading = wrapAngle(player.heading + aimDiff * aimTurnAlpha);
+  }
+
+  if (aiming) {
+    player.x += moveDirX * player.speed * stepDt;
+    player.z += moveDirZ * player.speed * stepDt;
+  } else {
+    player.x += Math.sin(player.heading) * player.speed * stepDt;
+    player.z += Math.cos(player.heading) * player.speed * stepDt;
+  }
 
   resolvePlayerCollisions(player, car, worldColliders);
 

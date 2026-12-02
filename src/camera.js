@@ -178,7 +178,7 @@ function isAnyVehicleBlockingRay(ox, oy, oz, ex, ey, ez, parkedCar, traffic, pol
   return false;
 }
 
-function clampRayAgainstScene(
+export function clampRayAgainstScene(
   camState, pivotX, pivotY, pivotZ, nextX, nextY, nextZ,
   buildingBoxes, wallClearance, buildingWallMaxX, parkedCar, traffic, stepDt,
   sightX, sightZ, minSubjectDist = 0, police = null, ownCar = null

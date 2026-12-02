@@ -19,6 +19,10 @@ export function createSettingsController({
   getSettings,
   getSnapshot,
   onLanguageToggle,
+  onQualityCycle,
+  onAimModeToggle,
+  onAimAssistToggle,
+  onLeftHandedToggle,
   onSoundToggle,
   onImportSave,
   onResetProgress,
@@ -30,6 +34,10 @@ export function createSettingsController({
     btnSettings: byId('btn-settings'),
     settingsTitle: byId('settings-title'),
     btnLang: byId('btn-lang'),
+    btnQuality: byId('btn-quality'),
+    btnAimMode: byId('btn-aim-mode'),
+    btnAimAssist: byId('btn-aim-assist'),
+    btnLeftHanded: byId('btn-left-handed'),
     btnSound: byId('btn-sound'),
     btnExport: byId('btn-export'),
     btnImport: byId('btn-import'),
@@ -42,6 +50,13 @@ export function createSettingsController({
     feedback: byId('settings-feedback'),
     btnBack: byId('btn-settings-back'),
   };
+
+  function qualityLabelKey(q) {
+    if (q === 'low') return 'qualityLow';
+    if (q === 'medium') return 'qualityMedium';
+    if (q === 'high') return 'qualityHigh';
+    return 'qualityAuto';
+  }
 
   let inSettings = false;
   let confirmingReset = false;
@@ -56,6 +71,10 @@ export function createSettingsController({
     if (dom.btnSettings) dom.btnSettings.textContent = t(lang, 'settingsBtn');
     if (dom.settingsTitle) dom.settingsTitle.textContent = t(lang, 'settingsTitle');
     if (dom.btnLang) dom.btnLang.textContent = t(lang, 'languageToggle');
+    if (dom.btnQuality) dom.btnQuality.textContent = t(lang, qualityLabelKey(st.quality));
+    if (dom.btnAimMode) dom.btnAimMode.textContent = t(lang, st.aimToggle ? 'aimModeToggle' : 'aimModeHold');
+    if (dom.btnAimAssist) dom.btnAimAssist.textContent = t(lang, st.aimAssist !== false ? 'aimAssistOn' : 'aimAssistOff');
+    if (dom.btnLeftHanded) dom.btnLeftHanded.textContent = t(lang, st.leftHanded ? 'leftHandedOn' : 'leftHandedOff');
     if (dom.btnSound) dom.btnSound.textContent = t(lang, st.sound ? 'soundToggleOn' : 'soundToggleOff');
     if (dom.btnExport) dom.btnExport.textContent = t(lang, 'exportSave');
     if (dom.btnImport) dom.btnImport.textContent = t(lang, 'importSave');
@@ -116,6 +135,26 @@ export function createSettingsController({
 
   dom.btnLang?.addEventListener('click', () => {
     onLanguageToggle();
+    syncUI();
+  });
+
+  dom.btnQuality?.addEventListener('click', () => {
+    if (onQualityCycle) onQualityCycle();
+    syncUI();
+  });
+
+  dom.btnAimMode?.addEventListener('click', () => {
+    if (onAimModeToggle) onAimModeToggle();
+    syncUI();
+  });
+
+  dom.btnAimAssist?.addEventListener('click', () => {
+    if (onAimAssistToggle) onAimAssistToggle();
+    syncUI();
+  });
+
+  dom.btnLeftHanded?.addEventListener('click', () => {
+    if (onLeftHandedToggle) onLeftHandedToggle();
     syncUI();
   });
 
