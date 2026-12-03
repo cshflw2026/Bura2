@@ -20,6 +20,8 @@ import { stepPolice, resetPoliceState } from './police.js';
 import { stepPoliceShootback } from './police-combat.js';
 import { completeWastedRespawn, PLAYER_COMBAT_CONFIG } from './combat.js';
 import { DELIVERY_STATES, resetDeliveryToIdle } from './delivery.js';
+import { releasePlayerRagdolls } from './ragdoll-pool.js';
+import { triggerPlayerWastedRagdoll } from './ragdoll-triggers.js';
 
 export function collectHudElements() {
   const byId = (id) => document.getElementById(id);
@@ -195,7 +197,7 @@ export function stepLawSystem({
   dt, wanted, crimes, police, player, car, pedestrians, traffic,
   world, camState, inputs, lawHud, refreshHudMode,
   combat = null, combatHud = null, delivery = null, garage = null,
-  policeObs = null,
+  policeObs = null, ragdollPool = null, qualityTier = 'high',
   onPlayerHit = null, onPersistWallet = null,
 }) {
   lawHud.tickToast(dt);
@@ -203,15 +205,29 @@ export function stepLawSystem({
   const obs = policeObs || stepPolice(police, dt, wanted, player, car, world.worldColliders, traffic, camState, pedestrians);
   if (combat && combat.wasted) obs.bustTriggered = false;
   stepWanted(wanted, dt, obs);
+  let lastHitX = null;
+  let lastHitZ = null;
   stepPoliceShootback({
     dt, police, wanted, player, combat,
-    buildingBoxes: world.buildingBoxes, combatFx: world.combatFx, onPlayerHit,
+    buildingBoxes: world.buildingBoxes, combatFx: world.combatFx,
+    onPlayerHit: (sx, sz) => {
+      lastHitX = sx;
+      lastHitZ = sz;
+      onPlayerHit?.(sx, sz);
+    },
   });
+
+  if (combat && combat.wasted && !player.ragdollActive && ragdollPool) {
+    triggerPlayerWastedRagdoll({
+      ragdollPool, world, player, combat, hitFromX: lastHitX, hitFromZ: lastHitZ, qualityTier,
+    });
+  }
 
   if (combat && combat.wasted && combat.wastedTimer <= 0) {
     const fine = completeWastedRespawn(combat, wanted);
     forceWantedCleanAfterWasted(wanted);
     resetPoliceState(police);
+    releasePlayerRagdolls(ragdollPool);
     if (delivery && (delivery.status === DELIVERY_STATES.GOTO_PICKUP || delivery.status === DELIVERY_STATES.GOTO_DROPOFF)) {
       resetDeliveryToIdle(delivery, false);
     }

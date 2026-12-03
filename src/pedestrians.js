@@ -75,7 +75,7 @@ function createPedestrian(slotIndex) {
     crossMinX: 0, crossMaxX: 0, crossMinZ: 0, crossMaxZ: 0,
     variant: slotIndex % PED_CONFIG.variantCount,
     lodAccum: 0, isLodFar: false,
-    hp: 36, downedTimer: 0, opacity: 1,
+    hp: 36, downedTimer: 0, opacity: 1, ragdollActive: false,
   };
 }
 
@@ -141,7 +141,7 @@ function spawnPedestrian(peds, slot, focusX, focusZ, worldColliders, playerCar, 
   slot.variant = peds.rng.int(0, PED_CONFIG.variantCount - 1);
   slot.lodAccum = 0;
   slot.isLodFar = Math.hypot(pick.x - focusX, pick.z - focusZ) > PED_CONFIG.lodDistance;
-  slot.hp = 36; slot.downedTimer = 0; slot.opacity = 1;
+  slot.hp = 36; slot.downedTimer = 0; slot.opacity = 1; slot.ragdollActive = false;
   peds.spawnCount += 1;
   return true;
 }
@@ -234,6 +234,7 @@ function updateSinglePedestrian(peds, p, stepDt, focusX, focusZ, worldColliders,
       p.state = PED_STATES.WALK;
       p.downedTimer = 0;
       p.opacity = 1;
+      p.ragdollActive = false;
     }
     return;
   }
@@ -354,6 +355,7 @@ export function stepPedestrians(peds, dt, focusOrPos, worldColliders, playerCar,
       p.state = PED_STATES.WALK;
       p.opacity = 1;
       p.downedTimer = 0;
+      p.ragdollActive = false;
     }
   }
 

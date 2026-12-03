@@ -7,6 +7,7 @@ import { getVehicleSpec } from './vehicles.js';
 import { PLAYER_COLLISION_BOUNDS } from './player-collision.js';
 import { PED_CONFIG, triggerPedestrianFlinch } from './pedestrians.js';
 import { pushCircleOutOfOBB } from './vehicle-obb.js';
+import { CAR_RAGDOLL_SPEED_MS } from './ragdoll-triggers.js';
 import {
   createVehicleCollisionState,
   resetVehicleCollisionState,
@@ -68,63 +69,108 @@ export function resolvePlayerCarVsPolice(playerCar, police, outEvents = null, dt
 }
 
 /**
- * Vehicle-to-pedestrian OBB pushout across player car, traffic, and police cruisers.
- * Moving hits slow the car and trigger recoverable flinch; stationary vehicles still block.
+ * Vehicle-to-pedestrian & vehicle-to-officer OBB pushout across player car, traffic, and police cruisers.
+ * Moving hits >= 15 km/h with ragdoll callback trigger ragdoll knockdowns; slower hits keep flinch/stumble.
  */
-export function resolveCarsVsPedestrians(playerCar, traffic, pedestrians, outEvents = null, police = null) {
-  if (!pedestrians || !pedestrians.pool) return 0;
+export function resolveCarsVsPedestrians(playerCar, traffic, pedestrians, outEvents = null, police = null, onCarRagdollHit = null) {
   let flinches = 0;
   const r = PED_CONFIG.radius;
   const pSpec = playerCar ? getVehicleSpec(playerCar.vehicleId).handling : null;
   const cSpec = getVehicleSpec('starter').handling;
 
-  for (let i = 0; i < pedestrians.pool.length; i++) {
-    const p = pedestrians.pool[i];
-    if (!p.active || p.state === 'DOWNED') continue;
+  if (pedestrians && pedestrians.pool) {
+    for (let i = 0; i < pedestrians.pool.length; i++) {
+      const p = pedestrians.pool[i];
+      if (!p.active || p.state === 'DOWNED') continue;
 
-    if (playerCar && pSpec && pushActorFromVehicle(p, r, playerCar, pSpec)) {
-      if (Math.abs(playerCar.speed) > 0.45) {
-        playerCar.speed *= 0.25;
-        playerCar.colliding = true;
-        if (triggerPedestrianFlinch(p, playerCar.x, playerCar.z)) {
-          flinches += 1;
-          if (outEvents) {
-            outEvents.hitPedestrian = true;
-            outEvents.victimIdx = i;
-            outEvents.pedX = p.x;
-            outEvents.pedZ = p.z;
+      if (playerCar && pSpec && pushActorFromVehicle(p, r, playerCar, pSpec)) {
+        const spdAbs = Math.abs(playerCar.speed);
+        if (spdAbs > 0.45) {
+          if (onCarRagdollHit && spdAbs >= CAR_RAGDOLL_SPEED_MS) {
+            playerCar.speed *= 0.72;
+            playerCar.colliding = true;
+            onCarRagdollHit('ped', p, playerCar);
+            flinches += 1;
+            if (outEvents) {
+              outEvents.hitPedestrian = true; outEvents.victimIdx = i;
+              outEvents.pedX = p.x; outEvents.pedZ = p.z;
+            }
+          } else {
+            playerCar.speed *= 0.25;
+            playerCar.colliding = true;
+            if (triggerPedestrianFlinch(p, playerCar.x, playerCar.z)) {
+              flinches += 1;
+              if (outEvents) {
+                outEvents.hitPedestrian = true; outEvents.victimIdx = i;
+                outEvents.pedX = p.x; outEvents.pedZ = p.z;
+              }
+            }
+          }
+        }
+      }
+
+      if (traffic && traffic.pool && p.state !== 'DOWNED') {
+        for (let t = 0; t < traffic.pool.length; t++) {
+          const c = traffic.pool[t];
+          if (!c.active) continue;
+          const th = getVehicleSpec(c.vehicleId).handling;
+          if (pushActorFromVehicle(p, r, c, th) && Math.abs(c.speed) > 0.45) {
+            if (onCarRagdollHit && Math.abs(c.speed) >= CAR_RAGDOLL_SPEED_MS) {
+              c.speed *= 0.65; c.braking = true; c.bumpTimer = 0.9;
+              onCarRagdollHit('ped', p, c);
+              flinches += 1;
+              break;
+            } else {
+              c.speed *= 0.2; c.braking = true; c.bumpTimer = 0.9;
+              if (triggerPedestrianFlinch(p, c.x, c.z)) flinches += 1;
+            }
+          }
+        }
+      }
+
+      if (police && police.cruisers && p.state !== 'DOWNED') {
+        for (let uIdx = 0; uIdx < police.cruisers.length; uIdx++) {
+          const u = police.cruisers[uIdx];
+          if (!u.active) continue;
+          if (pushActorFromVehicle(p, r, u, cSpec) && Math.abs(u.speed) > 0.45) {
+            if (onCarRagdollHit && Math.abs(u.speed) >= CAR_RAGDOLL_SPEED_MS) {
+              u.speed *= 0.72; u.braking = true;
+              onCarRagdollHit('ped', p, u);
+              flinches += 1;
+              break;
+            } else {
+              u.speed *= 0.3; u.braking = true;
+              if (triggerPedestrianFlinch(p, u.x, u.z)) flinches += 1;
+            }
+          }
+        }
+      }
+
+      clampActorWorld(p, PED_CONFIG.seaSideMinX, PED_CONFIG.townSideMaxX, PED_CONFIG.streetMinZ, PED_CONFIG.streetMaxZ);
+    }
+  }
+
+  if (onCarRagdollHit && police && police.officers) {
+    for (let i = 0; i < police.officers.length; i++) {
+      const o = police.officers[i];
+      if (!o.active || o.state === 'DOWNED') continue;
+      if (playerCar && pSpec && pushActorFromVehicle(o, 0.42, playerCar, pSpec) && Math.abs(playerCar.speed) >= CAR_RAGDOLL_SPEED_MS) {
+        playerCar.speed *= 0.72;
+        onCarRagdollHit('police', o, playerCar);
+        continue;
+      }
+      if (traffic && traffic.pool) {
+        for (let t = 0; t < traffic.pool.length; t++) {
+          const c = traffic.pool[t];
+          if (!c.active || Math.abs(c.speed) < CAR_RAGDOLL_SPEED_MS) continue;
+          if (pushActorFromVehicle(o, 0.42, c, getVehicleSpec(c.vehicleId).handling)) {
+            c.speed *= 0.65; c.braking = true;
+            onCarRagdollHit('police', o, c);
+            break;
           }
         }
       }
     }
-
-    if (traffic && traffic.pool) {
-      for (let t = 0; t < traffic.pool.length; t++) {
-        const c = traffic.pool[t];
-        if (!c.active) continue;
-        const th = getVehicleSpec(c.vehicleId).handling;
-        if (pushActorFromVehicle(p, r, c, th) && Math.abs(c.speed) > 0.45) {
-          c.speed *= 0.2;
-          c.braking = true;
-          c.bumpTimer = 0.9;
-          if (triggerPedestrianFlinch(p, c.x, c.z)) flinches += 1;
-        }
-      }
-    }
-
-    if (police && police.cruisers) {
-      for (let uIdx = 0; uIdx < police.cruisers.length; uIdx++) {
-        const u = police.cruisers[uIdx];
-        if (!u.active) continue;
-        if (pushActorFromVehicle(p, r, u, cSpec) && Math.abs(u.speed) > 0.45) {
-          u.speed *= 0.3;
-          u.braking = true;
-          if (triggerPedestrianFlinch(p, u.x, u.z)) flinches += 1;
-        }
-      }
-    }
-
-    clampActorWorld(p, PED_CONFIG.seaSideMinX, PED_CONFIG.townSideMaxX, PED_CONFIG.streetMinZ, PED_CONFIG.streetMaxZ);
   }
   return flinches;
 }

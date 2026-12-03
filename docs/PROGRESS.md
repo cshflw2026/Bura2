@@ -233,6 +233,24 @@ Measured over 120 steps (`dt = 1/60 s`, `starter` unless noted; position `(x, z)
 - **Full suite & build checks**: `86/86` `npm test` passing; `npm run validate` passing (`60` `src/*.js` modules, `14,501` total lines, every module `< 400` lines); `npm run lint` (`tsc --noEmit`) & `npm run build` (`dist/`) passing.
 - **Sandbox limitation**: Real-phone hardware FPS & live headless Chromium screenshots (`scripts/capture-screens.mjs`, Playwright absent in sandbox) remain unverified in browser.
 
+## Ragdolls, Blood Setting & In-Game Performance Report (Steps a–h)
+- **Step (a) Performance Report (`src/perf-report.js`, `src/hud-perf.js`, `src/debug-bridge.js`, `src/i18n.js`, `index.html`, `styles/app.css`)**:
+  - Added pure zero-alloc `8,192`-slot / `60 s` ring buffer computing average ms, FPS, 95th & 99th percentile ms, and worst frame ms; Pause -> Settings -> `"Izvještaj performansi"` renders live metrics (`avg/FPS`, `p95`, `p99`, `worst`, `qualityTier`, `DPR`, `draw calls`, `triangles`, `activeRagdolls`) and a `"Kopiraj"` button copying plain-text telemetry to clipboard (`tests/perf-report.test.mjs`).
+- **Step (b–d) Pure 14-Particle Verlet Ragdoll Solver, Collisions & Pool (`src/ragdoll-skeleton.js`, `src/ragdoll.js`, `src/ragdoll-collision.js`, `src/ragdoll-pool.js`, `tests/ragdoll.test.mjs`)**:
+  - Built 14-particle Verlet skeleton (`0.98` damping, ground friction, distance links `<= 2%` length error, joint-angle limits on knees/elbows/neck, `1/60 s` fixed step clamped to `<= 0.1 s` / `<= 6` substeps).
+  - Implemented swept anti-tunneling collisions (up to `25 m/s`) against sidewalk/road heights (`0.12 / 0.0`), building/prop boxes & circles, and oriented vehicle OBBs (velocity transfer + moving-car wake).
+  - Pooled `12`-body lifecycle with `< 0.05 m/s` for `0.75 s` zero-drift sleep, `12 s` (`7 s` low-tier) lifetime with `1 s` opacity fadeout, oldest-sleeping-first recycling (guarding non-expired player ragdoll), and `1.5 ms` per-frame solver budget guard (`tests/ragdoll.test.mjs`).
+- **Step (e–f) Character Rig Bone Mapping & Combat/Car/Wasted Triggers (`src/ragdoll-pose.js`, `src/ragdoll-rig.js`, `src/ragdoll-triggers.js`, `src/player-rig.js`, `src/agent-pools.js`, `src/police-pools.js`, `src/combat-loop.js`, `src/interactions.js`, `src/hud-wanted.js`)**:
+  - Mapped the 14 particles onto `character-medium.glb`'s `+Y` bone axes (`Hips`, `Neck`, arms/forearms, thighs/shins) with `0.1 s` zero-alloc slerp from the live animated pose (`captureStartPoseFromModel`) into a `12`-slot skinned pool sharing ped/officer/player materials + toggleable police cap.
+  - Wired lethal pistol/SMG shots (scaled by hit zone & weapon), vehicle strikes `>= 15 km/h` (`< 15 km/h` preserves stumble/flinch), and player `Wasted` temporary ragdoll cleanly restored on respawn.
+- **Step (g) Blood Setting (`Off` / `Reduced` / `Full`) & InstancedFX (`src/blood-fx.js`, `src/blood-decals.js`, `src/combat-loop.js`, `src/ragdoll-triggers.js`, `src/hud-settings.js`, `src/scene.js`, `tests/blood.test.mjs`)**:
+  - Added localized `#btn-blood` setting (default `'reduced'`): `'off'` emits `0` blood particles/decals (neutral dust impact puff instead); `'reduced'` caps at `3/hit`, `24` live particles, `8` pavement decals fading over `10 s`; `'full'` caps at `8/hit`, `64` live particles, `24` decals fading over `20 s` via a 2-draw-call `InstancedMesh` renderer (zero camera blood, zero flashes `> 3/s`, zero dismemberment/anatomy).
+- **Step (h) Save Schema v4, 3-Minute Stress Test & Verification (`src/save-schema.js`, `tests/save.test.mjs`, `tests/ragdoll-stress.test.mjs`, `sw.js`)**:
+  - Bumped save schema to `v4` (`settings.blood`, `v1/v2/v3 -> v4` migration defaulting `'reduced'`, rejecting invalid blood strings on import); precached all new `src/*.js` modules in `sw.js`.
+  - Passed `10,800`-step (3-minute) chaotic stress test (`0` `NaN`s, `<= 12` ragdolls, `0` below-ground/inside-building particles, blood caps enforced, `12`-ragdoll solver avg `<= 1.5 ms`), full `npm test` (`102/102`), `npm run validate`, `compile_applet`, and `lint_applet`.
+- **Sandbox limitation**: Real-phone hardware FPS & live headless Chromium screenshots (`scripts/capture-screens.mjs`, `playwright` not installed) remain unverified in browser.
+
+
 
 
 

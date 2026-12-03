@@ -281,6 +281,8 @@ export function buildPolicePools({
   }
 
   return {
+    officerMats,
+    getOfficerModel(idx) { return officerSlots[idx]?.model || null; },
     sync(police, isNight, dt) {
       headlightMat.emissiveIntensity = isNight ? 3.2 : 1.5;
       tailDimMat.emissiveIntensity = isNight ? 0.95 : 0.45;
@@ -334,8 +336,8 @@ export function buildPolicePools({
       for (let i = 0; i < police.officers.length; i++) {
         const o = police.officers[i];
         const s = officerSlots[i];
-        s.root.visible = o.active;
-        if (!o.active) continue;
+        s.root.visible = o.active && !o.ragdollActive;
+        if (!s.root.visible) continue;
 
         const downed = o.state === 'DOWNED';
         const fading = downed && (o.opacity ?? 1) < 0.995;

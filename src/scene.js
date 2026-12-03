@@ -15,6 +15,8 @@ import { buildDeliveryMarkers, buildLocationMarkers } from './delivery-markers.j
 import { WORLD_LOCATIONS } from './locations.js';
 import { getQualitySpec } from './quality.js';
 import { createCombatFxPool } from './combat-fx.js';
+import { createBloodFxPool } from './blood-decals.js';
+import { buildRagdollRigPool } from './ragdoll-rig.js';
 
 const _sunOffset = new THREE.Vector3();
 
@@ -227,49 +229,29 @@ export async function createHarborScene(canvas) {
   const paintBank = createCarPaintBank(carGltfs);
 
   const agentPools = buildAgentPools({
-    scene,
-    carGltfs,
-    paintBank,
-    charGltf,
-    idleGltf,
-    walkGltf,
-    runGltf,
-    skinTex,
-    trafficCount: TRAFFIC_CONFIG.poolSize,
-    pedCount: PED_CONFIG.poolSize,
+    scene, carGltfs, paintBank, charGltf, idleGltf, walkGltf, runGltf, skinTex,
+    trafficCount: TRAFFIC_CONFIG.poolSize, pedCount: PED_CONFIG.poolSize,
   });
-
   const policePools = buildPolicePools({
-    scene,
-    carGltf: carStarter,
-    charGltf,
-    idleGltf,
-    walkGltf,
-    runGltf,
-    skinTex,
-    cruiserCount: POLICE_CONFIG.cruiserPoolSize,
-    officerCount: POLICE_CONFIG.officerPoolSize,
+    scene, carGltf: carStarter, charGltf, idleGltf, walkGltf, runGltf, skinTex,
+    cruiserCount: POLICE_CONFIG.cruiserPoolSize, officerCount: POLICE_CONFIG.officerPoolSize,
   });
-
   const carRig = buildCarRig(carGltfs, paintBank, GOLDEN_PRESET.headlightEmissive);
   scene.add(carRig.carRoot);
-
   const playerRig = buildPlayerRig({ charGltf, idleGltf, walkGltf, runGltf, skinTex });
   scene.add(playerRig.playerRoot);
+  const ragdollRig = buildRagdollRigPool({
+    scene, charGltf, pedMats: agentPools.pedMats, officerMats: policePools.officerMats, playerMat: playerRig.skinMat,
+  });
   const combatFx = createCombatFxPool(scene);
+  const bloodFx = createBloodFxPool(scene);
   const deliveryMarkers = buildDeliveryMarkers(scene);
   const locationMarkers = buildLocationMarkers(scene, WORLD_LOCATIONS);
-
   const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const harbor = await buildHarborEnvironment(
     scene,
-    {
-      bSubA, bSubB, bSubC, bSubD, bComA, bComD, bComF,
-      palmDetShort, palmDetTall, palmSimple, pineTallA, pineTallB,
-      lampGltf, planterGltf, rockAGltf,
-    },
-    maxAniso,
-    GOLDEN_PRESET.lampEmissive
+    { bSubA, bSubB, bSubC, bSubD, bComA, bComD, bComF, palmDetShort, palmDetTall, palmSimple, pineTallA, pineTallB, lampGltf, planterGltf, rockAGltf },
+    maxAniso, GOLDEN_PRESET.lampEmissive
   );
 
   let isNight = false;
@@ -331,14 +313,23 @@ export async function createHarborScene(canvas) {
   }
 
   return {
-    renderer, scene, camera, isSoftwareGl, afterDraw, combatFx,
+    renderer, scene, camera, isSoftwareGl, afterDraw, combatFx, bloodFx,
     buildingBoxes: harbor.buildingBoxes, obstacles: harbor.obstacles,
     worldColliders: harbor.worldColliders, getChunkStats: harbor.getChunkStats,
+    setBloodMode: (mode) => bloodFx.setMode(mode),
+    spawnBloodHit: (x, y, z, groundY, dx, dz, speedScale = 1) => bloodFx.spawnHit(x, y, z, groundY, dx, dz, speedScale),
+    captureRagdollStartPose(body, kind, slotIdx) {
+      const model = kind === 'player'
+        ? playerRig.charModel
+        : (kind === 'police' ? policePools.getOfficerModel(slotIdx) : agentPools.getPedModel(slotIdx));
+      if (model) ragdollRig.captureStartPoseFromModel(body, model);
+    },
     setNightMode, getNightMode: () => isNight,
     setQualityTier(tierId) {
       const next = getQualitySpec(tierId);
       const shadowChanged = sunLight.shadow.mapSize.width !== next.shadowMapSize;
       activeQualitySpec = next;
+      bloodFx.setQualityTier(next.id);
       applyPixelRatio();
       if (shadowChanged) {
         sunLight.shadow.mapSize.set(next.shadowMapSize, next.shadowMapSize);
@@ -354,12 +345,14 @@ export async function createHarborScene(canvas) {
       applyPixelRatio();
       renderer.setSize(window.innerWidth, window.innerHeight, false);
     },
-    syncFrame(car, player, traffic, pedestrians, police, camState, elapsed, dt, delivery = null, locationAvail = null, combat = null) {
+    syncFrame(car, player, traffic, pedestrians, police, camState, elapsed, dt, delivery = null, locationAvail = null, combat = null, ragdollPool = null) {
       carRig.sync(car, isNight);
       if (player) playerRig.sync(player, dt || 0, combat);
       agentPools.sync(traffic, pedestrians, isNight, dt || 0);
       policePools.sync(police, isNight, dt || 0);
+      ragdollRig.sync(ragdollPool, activeQualitySpec.id);
       combatFx.step(dt || 0);
+      bloodFx.step(dt || 0);
       deliveryMarkers.sync(delivery, elapsed);
       locationMarkers.sync(locationAvail, elapsed);
       if (camState.fov && Math.abs(camera.fov - camState.fov) > 0.05) { camera.fov = camState.fov; camera.updateProjectionMatrix(); }

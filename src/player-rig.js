@@ -90,9 +90,11 @@ export function buildPlayerRig({
 
   return {
     playerRoot,
+    charModel,
+    skinMat,
     sync(player, dt, combat = null) {
-      playerRoot.visible = player.visible;
-      if (!player.visible) return;
+      playerRoot.visible = player.visible && !player.ragdollActive;
+      if (!playerRoot.visible) return;
 
       playerRoot.position.set(player.x, player.y, player.z);
       playerRoot.rotation.y = player.heading;

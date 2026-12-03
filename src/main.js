@@ -14,14 +14,7 @@ import { SAVE_SEED, createSeededRng } from './rng.js';
 import { createTrafficState, seedInitialTraffic, stepTraffic } from './traffic.js';
 import { resetIntersectionMutexState } from './traffic-mutex.js';
 import { createPedestrianState, seedInitialPedestrians, stepPedestrians } from './pedestrians.js';
-import {
-  resetCrimeImpactEvents,
-  createVehicleCollisionState,
-  resetVehicleCollisionState,
-  resolveAllVehicles,
-  resolveCarsVsPedestrians,
-  resolvePlayerVsAgents,
-} from './interactions.js';
+import { resetCrimeImpactEvents, createVehicleCollisionState, resetVehicleCollisionState, resolveAllVehicles, resolveCarsVsPedestrians, resolvePlayerVsAgents } from './interactions.js';
 import { createWantedState, WANTED_STATES } from './wanted.js';
 import { createCrimeDetectorState } from './crimes.js';
 import { createPoliceState, resetPoliceState, stepPolice } from './police.js';
@@ -37,6 +30,13 @@ import { collectHudElements, applyHudTranslations, createLawHudController, stepL
 import { createCombatState } from './combat.js';
 import { createCombatHudController } from './hud-combat.js';
 import { stepPlayerAndCombatFrame } from './combat-loop.js';
+import { cycleBloodMode } from './blood-fx.js';
+import { createPerfReportState, recordPerfFrame } from './perf-report.js';
+import { createPerfReportController } from './hud-perf.js';
+import { attachWindowDebugBridge } from './debug-bridge.js';
+import { performWorldSafeReset } from './game-reset.js';
+import { createRagdollPool, stepRagdollPool } from './ragdoll-pool.js';
+import { spawnCarHitRagdoll } from './ragdoll-triggers.js';
 
 const params = new URLSearchParams(window.location.search);
 const isDebug = params.has('debug');
@@ -55,12 +55,6 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-function resetPoolInPlace(state, fresh) {
-  for (let i = 0; i < state.pool.length; i++) Object.assign(state.pool[i], fresh.pool[i]);
-  state.rng = fresh.rng;
-  state.activeCount = 0;
-}
-
 async function boot() {
   const saveAdapter = createSaveStorageAdapter();
   const initialSave = saveAdapter.load().saveData;
@@ -73,6 +67,7 @@ async function boot() {
   const world = await createHarborScene(el.canvas);
   const qualityState = createQualityState(saveSettings.quality);
   world.setQualityTier(qualityState.activeTier);
+  world.setBloodMode(saveSettings.blood);
   const car = createCarState();
   const player = createPlayerState();
   const traffic = createTrafficState(SAVE_SEED);
@@ -84,6 +79,8 @@ async function boot() {
   const police = createPoliceState(SAVE_SEED);
   const vehCollision = createVehicleCollisionState();
   const delivery = createDeliveryState(SAVE_SEED);
+  const perfReport = createPerfReportState();
+  const ragdollPool = createRagdollPool(DEFAULT_ROAD_GRAPH);
   const garage = { ownedVehicles: [getDefaultSelectedVehicle()], selectedVehicle: getDefaultSelectedVehicle() };
   const unstuck = createUnstuckState(car);
   if (initialSave) {
@@ -205,39 +202,17 @@ async function boot() {
   }
 
   function resetWorldToSafeStart(keepProgress) {
-    const savedWallet = wanted.walletCents;
-    const savedDelivery = { simTime: delivery.simTime, runsCompleted: delivery.runsCompleted, runsFailed: delivery.runsFailed, completedSimTimes: delivery.completedSimTimes.slice() };
-    resetCarState(car);
-    resetPlayerState(player);
-    resetPoolInPlace(traffic, createTrafficState(SAVE_SEED));
-    resetIntersectionMutexState(traffic.mutex);
-    resetPoolInPlace(pedestrians, createPedestrianState(SAVE_SEED));
-    Object.assign(wanted, createWantedState());
-    Object.assign(crimes, createCrimeDetectorState());
-    resetPoliceState(police, SAVE_SEED);
-    resetVehicleCollisionState(vehCollision);
-    resetDeliveryToIdle(delivery, true, SAVE_SEED);
-    if (keepProgress) {
-      wanted.walletCents = savedWallet; Object.assign(delivery, savedDelivery);
-      combat.health = 100; combat.wasted = false; combat.wastedTimer = 0; combat.flashAlpha = 0;
-    } else {
-      garage.ownedVehicles = [getDefaultSelectedVehicle()]; garage.selectedVehicle = getDefaultSelectedVehicle();
-      Object.assign(combat, createCombatState());
-    }
-    spawnCarAtGarage(car, garage.selectedVehicle.vehicleId, garage.selectedVehicle.colorId);
-    locationToastTimer = 0; lawHud.reset(); combatHud.reset(); deliveryHud.reset();
-    seedInitialTraffic(traffic, { x: player.x, z: player.z }, car, player);
-    seedInitialPedestrians(pedestrians, { x: player.x, z: player.z }, world.worldColliders, car, player);
-    Object.assign(camState, createOnFootCameraState(player, world.buildingBoxes, car, traffic));
-    resetUnstuckState(unstuck, car); inputs.clear();
-    world.combatFx?.reset();
-    if (el.btnUnstuck) el.btnUnstuck.hidden = true;
-    syncAllHud(true);
+    performWorldSafeReset({
+      keepProgress, car, player, traffic, pedestrians, wanted, crimes, police, vehCollision,
+      delivery, combat, garage, camState, unstuck, world, el, inputs, lawHud, combatHud, deliveryHud,
+      clearLocationToast: () => { locationToastTimer = 0; }, syncAllHud, ragdollPool,
+    });
   }
   const applySettingsResetOrImport = (nextSettings, keepVehicles) => {
     saveSettings = { ...nextSettings }; currentLang = saveSettings.lang;
     try { localStorage.setItem('lukavala_lang', currentLang); } catch { /* ignore */ }
     world.setQualityTier(setQualityMode(qualityState, saveSettings.quality).id);
+    world.setBloodMode(saveSettings.blood);
     inputs?.setAimToggleMode(Boolean(saveSettings.aimToggle));
     resetWorldToSafeStart(false);
     if (keepVehicles) applySaveToGameState(keepVehicles, { wanted, delivery, garage });
@@ -245,6 +220,7 @@ async function boot() {
     applyTranslations(world.getNightMode()); minimap.setLang(currentLang); syncAllHud(true);
     saveAdapter.writeNow(buildSnapshot(), performance.now()); syncSaveWarning();
   };
+  let perfUI = null;
   const settingsUI = createSettingsController({
     getLang: () => currentLang, getSettings: () => saveSettings, getSnapshot: buildSnapshot,
     onLanguageToggle: () => {
@@ -257,8 +233,22 @@ async function boot() {
     onAimAssistToggle: () => { saveSettings.aimAssist = saveSettings.aimAssist === false; flushAndSync(); },
     onLeftHandedToggle: () => { saveSettings.leftHanded = !saveSettings.leftHanded; syncAllHud(true); flushAndSync(); },
     onSoundToggle: () => { saveSettings.sound = !saveSettings.sound; flushAndSync(); },
+    onBloodCycle: () => { saveSettings.blood = cycleBloodMode(saveSettings.blood); world.setBloodMode(saveSettings.blood); flushAndSync(); },
     onImportSave: (data) => { playTimeMs = data.playTimeMs; applySettingsResetOrImport(data.settings, data); },
     onResetProgress: () => { saveAdapter.clearSave(); playTimeMs = 0; applySettingsResetOrImport(createDefaultSaveData({ lang: currentLang }).settings, null); },
+    onOpenPerfReport: () => perfUI.show(),
+  });
+  perfUI = createPerfReportController({
+    getLang: () => currentLang,
+    getPerfState: () => perfReport,
+    getPerfMeta: () => ({
+      qualityTier: qualityState.activeTier,
+      dpr: world.getPixelRatio(),
+      drawCalls: world.renderer.info.render.calls,
+      triangles: world.renderer.info.render.triangles,
+      activeRagdolls: ragdollPool.activeCount,
+    }),
+    onBackToSettings: () => settingsUI.showSettings(),
   });
 
   function setPaused(nextPaused) {
@@ -266,7 +256,7 @@ async function boot() {
     if (paused) { dealershipUI.close(); garageUI.close(); }
     el.pauseModal.hidden = !paused;
     syncModalVisibility();
-    if (paused) { settingsUI.showMain(); installHelper.updateUI(); }
+    if (paused) { perfUI.hide(); settingsUI.showMain(); installHelper.updateUI(); }
   }
 
   inputs = createInputController(el, handleContextAction, () => {
@@ -300,20 +290,17 @@ async function boot() {
   if (isDebug) el.debugOverlay.hidden = isAnyModalOpen();
 
   let renderCount = 0;
-  window.__LUKA_VALA__ = {
-    getCar: () => car, getPlayer: () => player, getTraffic: () => traffic, getPedestrians: () => pedestrians,
-    getPolice: () => police, getWanted: () => wanted, getCombat: () => combat, getDelivery: () => delivery, getGarage: () => garage,
-    getMode: () => player.mode, getCamera: () => camState, getBuildingBoxes: () => world.buildingBoxes,
-    getNightMode: () => world.getNightMode(), getQuality: () => ({ ...qualityState }), getRenderCount: () => renderCount,
-    getRenderStats: () => ({ ...world.renderer.info.render }),
-    getChunkStats: () => (world.getChunkStats ? world.getChunkStats() : null),
-    getPlayTimeMs: () => playTimeMs, getSaveSnapshot: buildSnapshot, flushSaveNow: flushAndSync,
-    simulateStorageFailure: (fail) => { saveAdapter.setSimulatedFailure(fail); syncSaveWarning(); },
-    enterOrExit: handleContextAction, setNightMode: (night) => { world.setNightMode(night); applyTranslations(night); },
-    setPaused, openDealership: () => dealershipUI.open(), openGarage: () => garageUI.open(),
-    closeModals: () => { dealershipUI.close(); garageUI.close(); setPaused(false); },
-  };
+  attachWindowDebugBridge({
+    car, player, traffic, pedestrians, police, wanted, combat, delivery, garage,
+    camState, world, qualityState, playTimeRef: () => playTimeMs, buildSnapshot, flushAndSync,
+    saveAdapter, syncSaveWarning, handleContextAction, applyTranslations,
+    setPaused, dealershipUI, garageUI, getRenderCount: () => renderCount, perfReport,
+    getActiveRagdollsCount: () => ragdollPool.activeCount,
+  });
 
+  const onCarRagdollHit = (kind, target, veh) => spawnCarHitRagdoll({
+    ragdollPool, world, kind, target, veh, qualityTier: qualityState.activeTier,
+  });
   let lastTime = performance.now();
   const startTime = lastTime;
   let emaFrameMs = 16.6;
@@ -323,7 +310,7 @@ async function boot() {
   settingsUI.syncUI();
   syncSaveWarning();
   const initAvail = syncAllHud(true);
-  world.syncFrame(car, player, traffic, pedestrians, police, camState, 0, 0, delivery, initAvail, combat);
+  world.syncFrame(car, player, traffic, pedestrians, police, camState, 0, 0, delivery, initAvail, combat, ragdollPool);
   world.render();
   el.loadingOverlay.hidden = true;
   el.hud.hidden = false;
@@ -345,6 +332,7 @@ async function boot() {
       stepPlayerAndCombatFrame({
         dt, player, car, camState, frameInput, bustedLock, combat, shotRng,
         world, traffic, pedestrians, police, wanted, crimes, saveSettings,
+        ragdollPool, qualityTier: qualityState.activeTier,
         onSpeedDisplay: (kmh) => {
           if (kmh !== lastSpeedDisplayed) { lastSpeedDisplayed = kmh; el.speedValue.textContent = String(kmh); }
         },
@@ -356,14 +344,15 @@ async function boot() {
       stepPedestrians(pedestrians, dt, focus, world.worldColliders, car, player, traffic);
       const policeObs = stepPolice(police, dt, wanted, player, car, world.worldColliders, traffic, camState, pedestrians);
       resolveAllVehicles({ state: vehCollision, dt, playerCar: car, traffic, police, outEvents: crimes.impactEvents });
-      resolveCarsVsPedestrians(car, traffic, pedestrians, crimes.impactEvents, police);
+      resolveCarsVsPedestrians(car, traffic, pedestrians, crimes.impactEvents, police, onCarRagdollHit);
       resolvePlayerVsAgents(player, traffic, pedestrians, police, car);
       stepLawSystem({
         dt, wanted, crimes, police, player, car, pedestrians, traffic, world, camState, inputs, lawHud, refreshHudMode,
-        combat, combatHud, delivery, garage, policeObs,
+        combat, combatHud, delivery, garage, policeObs, ragdollPool, qualityTier: qualityState.activeTier,
         onPlayerHit: (sx, sz) => combatHud.pushHitIndicator(sx - player.x, sz - player.z),
         onPersistWallet: flushAndSync,
       });
+      stepRagdollPool(ragdollPool, dt, world.worldColliders, car, traffic, police);
       stepDelivery(delivery, dt, player, car, wanted);
       const canUnstuck = stepUnstuckMonitor(unstuck, car, frameInput, dt, player.mode === PLAYER_MODES.DRIVING && !bustedLock);
       if (el.btnUnstuck && el.btnUnstuck.hidden === canUnstuck) el.btnUnstuck.hidden = !canUnstuck;
@@ -371,12 +360,13 @@ async function boot() {
       stepAutosave(now, playTimeMs, wanted, delivery);
     }
 
-    world.syncFrame(car, player, traffic, pedestrians, police, camState, elapsed, modalOpen ? 0 : dt, delivery, getLocationAvailability(wanted, delivery), combat);
+    world.syncFrame(car, player, traffic, pedestrians, police, camState, elapsed, modalOpen ? 0 : dt, delivery, getLocationAvailability(wanted, delivery), combat, ragdollPool);
     world.render();
     renderCount += 1;
     emaFrameMs = emaFrameMs * 0.9 + rawDtMs * 0.1;
-    if (!modalOpen && !world.isSoftwareGl && stepQualityHysteresis(qualityState, emaFrameMs, dt)) {
-      world.setQualityTier(qualityState.activeTier);
+    if (!modalOpen) {
+      recordPerfFrame(perfReport, rawDtMs);
+      if (!world.isSoftwareGl && stepQualityHysteresis(qualityState, emaFrameMs, dt)) world.setQualityTier(qualityState.activeTier);
     }
 
     if (isDebug && !modalOpen) {

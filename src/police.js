@@ -62,7 +62,7 @@ function createOfficerSlot(id) {
     id, active: false, cruiserId: id, variant: id % 4,
     x: 0, y: 0, z: 0, heading: 0, speed: 0, animSpeed: 0,
     hp: 54, state: 'ACTIVE', downedTimer: 0, opacity: 1,
-    fireCooldown: 0.45 + id * 0.2, armRaiseT: 0,
+    fireCooldown: 0.45 + id * 0.2, armRaiseT: 0, ragdollActive: false,
   };
 }
 
@@ -93,7 +93,7 @@ export function resetPoliceState(police, seed = null) {
     const o = police.officers[i];
     o.active = false; o.speed = 0; o.animSpeed = 0;
     o.hp = 54; o.state = 'ACTIVE'; o.downedTimer = 0; o.opacity = 1;
-    o.fireCooldown = 0.45 + o.id * 0.2; o.armRaiseT = 0;
+    o.fireCooldown = 0.45 + o.id * 0.2; o.armRaiseT = 0; o.ragdollActive = false;
   }
   police.activeCruisers = 0; police.activeOfficers = 0;
   police.cruiserBustTimer = 0; police.officerBustTimer = 0;

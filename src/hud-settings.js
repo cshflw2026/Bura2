@@ -24,8 +24,10 @@ export function createSettingsController({
   onAimAssistToggle,
   onLeftHandedToggle,
   onSoundToggle,
+  onBloodCycle = null,
   onImportSave,
   onResetProgress,
+  onOpenPerfReport = null,
 }) {
   const byId = (id) => document.getElementById(id);
   const dom = {
@@ -39,9 +41,11 @@ export function createSettingsController({
     btnAimAssist: byId('btn-aim-assist'),
     btnLeftHanded: byId('btn-left-handed'),
     btnSound: byId('btn-sound'),
+    btnBlood: byId('btn-blood'),
     btnExport: byId('btn-export'),
     btnImport: byId('btn-import'),
     fileInput: byId('import-file-input'),
+    btnPerfReport: byId('btn-perf-report'),
     btnReset: byId('btn-reset-progress'),
     resetConfirmBox: byId('reset-confirm-box'),
     resetPrompt: byId('reset-confirm-prompt'),
@@ -50,6 +54,12 @@ export function createSettingsController({
     feedback: byId('settings-feedback'),
     btnBack: byId('btn-settings-back'),
   };
+
+  function bloodLabelKey(b) {
+    if (b === 'off') return 'bloodOff';
+    if (b === 'full') return 'bloodFull';
+    return 'bloodReduced';
+  }
 
   function qualityLabelKey(q) {
     if (q === 'low') return 'qualityLow';
@@ -76,8 +86,10 @@ export function createSettingsController({
     if (dom.btnAimAssist) dom.btnAimAssist.textContent = t(lang, st.aimAssist !== false ? 'aimAssistOn' : 'aimAssistOff');
     if (dom.btnLeftHanded) dom.btnLeftHanded.textContent = t(lang, st.leftHanded ? 'leftHandedOn' : 'leftHandedOff');
     if (dom.btnSound) dom.btnSound.textContent = t(lang, st.sound ? 'soundToggleOn' : 'soundToggleOff');
+    if (dom.btnBlood) dom.btnBlood.textContent = t(lang, bloodLabelKey(st.blood));
     if (dom.btnExport) dom.btnExport.textContent = t(lang, 'exportSave');
     if (dom.btnImport) dom.btnImport.textContent = t(lang, 'importSave');
+    if (dom.btnPerfReport) dom.btnPerfReport.textContent = t(lang, 'perfReportBtn');
     if (dom.btnReset) {
       dom.btnReset.textContent = t(lang, 'resetProgress');
       dom.btnReset.hidden = confirmingReset;
@@ -112,6 +124,11 @@ export function createSettingsController({
     feedbackKey = '';
     feedbackIsError = false;
     syncUI();
+  }
+
+  function hideSettingsOnly() {
+    if (dom.mainView) dom.mainView.hidden = true;
+    if (dom.settingsView) dom.settingsView.hidden = true;
   }
 
   function importRawText(rawText) {
@@ -160,6 +177,11 @@ export function createSettingsController({
 
   dom.btnSound?.addEventListener('click', () => {
     onSoundToggle();
+    syncUI();
+  });
+
+  dom.btnBlood?.addEventListener('click', () => {
+    onBloodCycle?.();
     syncUI();
   });
 
@@ -213,6 +235,12 @@ export function createSettingsController({
     feedbackKey = 'resetDone';
     feedbackIsError = false;
     syncUI();
+  });
+
+  dom.btnPerfReport?.addEventListener('click', () => {
+    if (!onOpenPerfReport) return;
+    hideSettingsOnly();
+    onOpenPerfReport();
   });
 
   return {

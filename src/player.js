@@ -97,6 +97,7 @@ export function createPlayerState() {
     transEndZ: PLAYER_START.z,
     transStartHeading: PLAYER_START.heading,
     transEndHeading: PLAYER_START.heading,
+    ragdollActive: false,
     camFromPosX: 0,
     camFromPosY: 0,
     camFromPosZ: 0,
@@ -113,6 +114,7 @@ export function resetPlayerState(player) {
   player.y = PLAYER_START.y;
   player.z = PLAYER_START.z;
   player.heading = PLAYER_START.heading;
+  player.ragdollActive = false;
   player.speed = 0;
   player.camYaw = PLAYER_START.heading;
   player.camPitch = 0.14;

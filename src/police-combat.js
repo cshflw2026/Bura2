@@ -78,6 +78,7 @@ function stepDownedOfficer(officer, dt) {
     officer.hp = POLICE_COMBAT_CONFIG.officerMaxHp;
     officer.downedTimer = 0;
     officer.opacity = 1;
+    officer.ragdollActive = false;
     officer.fireCooldown = 0.45 + (officer.id || 0) * 0.2;
   }
 }

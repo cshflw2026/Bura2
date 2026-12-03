@@ -33,17 +33,18 @@ test('save snapshot round-trip preserves wallet, playTimeMs, diminishing counter
     playTimeMs: 420000,
     wanted,
     delivery,
-    settings: { lang: 'en', quality: 'medium', sound: true, haptics: false, aimToggle: true, aimAssist: false, leftHanded: true },
+    settings: { lang: 'en', quality: 'medium', sound: true, haptics: false, aimToggle: true, aimAssist: false, leftHanded: true, blood: 'full' },
     ownedVehicles,
     selectedVehicle,
   });
 
   assert.equal(snap.version, SAVE_SCHEMA_VERSION);
-  assert.equal(snap.version, 3);
+  assert.equal(snap.version, 4);
   assert.equal(snap.settings.quality, 'medium');
   assert.equal(snap.settings.aimToggle, true);
   assert.equal(snap.settings.aimAssist, false);
   assert.equal(snap.settings.leftHanded, true);
+  assert.equal(snap.settings.blood, 'full');
   assert.deepEqual(snap.ownedVehicles, ownedVehicles);
   assert.deepEqual(snap.selectedVehicle, selectedVehicle);
   assert.equal('wanted' in snap, false);
@@ -51,6 +52,7 @@ test('save snapshot round-trip preserves wallet, playTimeMs, diminishing counter
   const parsed = validateAndParseSave(JSON.stringify(snap));
   assert.equal(parsed.ok, true);
   assert.equal(parsed.data.walletCents, 84250);
+  assert.equal(parsed.data.settings.blood, 'full');
   assert.deepEqual(parsed.data.ownedVehicles, ownedVehicles);
   assert.deepEqual(parsed.data.selectedVehicle, selectedVehicle);
 
@@ -65,7 +67,7 @@ test('save snapshot round-trip preserves wallet, playTimeMs, diminishing counter
   assert.deepEqual(nextGarage.selectedVehicle, selectedVehicle);
 });
 
-test('v1 and v2 saves migrate cleanly to v3 with default starter vehicle', () => {
+test('v1, v2, and v3 saves migrate cleanly to v4 with default reduced blood setting', () => {
   const v1 = {
     version: 1,
     seed: SAVE_SEED,
@@ -77,7 +79,8 @@ test('v1 and v2 saves migrate cleanly to v3 with default starter vehicle', () =>
   const res1 = validateAndParseSave(JSON.stringify(v1));
   assert.equal(res1.ok, true);
   assert.equal(res1.migratedFrom, 1);
-  assert.equal(res1.data.version, 3);
+  assert.equal(res1.data.version, 4);
+  assert.equal(res1.data.settings.blood, 'reduced');
   assert.deepEqual(res1.data.ownedVehicles, [{ vehicleId: 'starter', colorId: 'coral' }]);
   assert.deepEqual(res1.data.selectedVehicle, { vehicleId: 'starter', colorId: 'coral' });
 
@@ -93,12 +96,29 @@ test('v1 and v2 saves migrate cleanly to v3 with default starter vehicle', () =>
   const res2 = validateAndParseSave(JSON.stringify(v2Empty));
   assert.equal(res2.ok, true);
   assert.equal(res2.migratedFrom, 2);
-  assert.equal(res2.data.version, 3);
+  assert.equal(res2.data.version, 4);
+  assert.equal(res2.data.settings.blood, 'reduced');
   assert.deepEqual(res2.data.ownedVehicles, [{ vehicleId: 'starter', colorId: 'coral' }]);
   assert.deepEqual(res2.data.selectedVehicle, { vehicleId: 'starter', colorId: 'coral' });
+
+  const v3 = {
+    version: 3,
+    seed: SAVE_SEED,
+    walletCents: 120000,
+    playTimeMs: 90000,
+    delivery: { runsCompleted: 1, runsFailed: 0, recentAgesSec: [12] },
+    settings: { lang: 'hr', quality: 'high', sound: true, haptics: true, aimToggle: true, aimAssist: true, leftHanded: false },
+    ownedVehicles: [{ vehicleId: 'starter', colorId: 'coral' }],
+    selectedVehicle: { vehicleId: 'starter', colorId: 'coral' },
+  };
+  const res3 = validateAndParseSave(JSON.stringify(v3));
+  assert.equal(res3.ok, true);
+  assert.equal(res3.migratedFrom, 3);
+  assert.equal(res3.data.version, 4);
+  assert.equal(res3.data.settings.blood, 'reduced');
 });
 
-test('import validation rejects malformed JSON, unknown vehicle IDs, invalid colors, and duplicate entries', () => {
+test('import validation rejects malformed JSON, unknown vehicle IDs, invalid blood, and duplicate entries', () => {
   const valid = createDefaultSaveData();
   const malformedCases = [
     '{not json',
@@ -113,6 +133,8 @@ test('import validation rejects malformed JSON, unknown vehicle IDs, invalid col
     JSON.stringify({ ...valid, delivery: undefined }),
     JSON.stringify({ ...valid, settings: { ...valid.settings, lang: 'de' } }),
     JSON.stringify({ ...valid, settings: { ...valid.settings, sound: 'yes' } }),
+    JSON.stringify({ ...valid, settings: { ...valid.settings, blood: 'gore' } }),
+    JSON.stringify({ ...valid, settings: { ...valid.settings, blood: undefined } }),
     JSON.stringify({ ...valid, ownedVehicles: 'car' }),
     JSON.stringify({ ...valid, ownedVehicles: [{ vehicleId: 'unknown_car', colorId: 'red' }] }),
     JSON.stringify({ ...valid, ownedVehicles: [{ vehicleId: 'sports', colorId: 'neon_pink' }] }),

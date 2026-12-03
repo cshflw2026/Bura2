@@ -1137,4 +1137,30 @@ body {
   flex-shrink: 0;
 }
 
-
+.perf-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid var(--border-subtle);
+}
+.perf-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  line-height: 1.3;
+}
+.perf-label {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.perf-val {
+  color: var(--text-light);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

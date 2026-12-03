@@ -261,6 +261,8 @@ export function buildAgentPools({
   }
 
   return {
+    pedMats,
+    getPedModel(idx) { return pedSlots[idx]?.model || null; },
     sync(traffic, pedestrians, isNight, dt) {
       headlightMat.emissiveIntensity = isNight ? 3.0 : 1.15;
       tailDimMat.emissiveIntensity = isNight ? 0.9 : 0.35;
@@ -334,8 +336,8 @@ export function buildAgentPools({
         for (let i = 0; i < pedestrians.pool.length; i++) {
           const p = pedestrians.pool[i];
           const s = pedSlots[i];
-          s.root.visible = p.active;
-          if (!p.active) continue;
+          s.root.visible = p.active && !p.ragdollActive;
+          if (!s.root.visible) continue;
 
           const downed = p.state === 'DOWNED';
           const fading = downed && p.opacity < 0.995;

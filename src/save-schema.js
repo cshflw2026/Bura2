@@ -1,5 +1,5 @@
 /**
- * Pure versioned save schema (v3), v1/v2->v3 migration, strict import validation,
+ * Pure versioned save schema (v4), v1/v2/v3->v4 migration, strict import validation,
  * and clamped simulation-time accumulation (max 50 ms per step, zero device clock reads).
  * Zero DOM, zero WebGL, zero per-frame allocations.
  */
@@ -7,6 +7,7 @@
 import { SAVE_SEED } from './rng.js';
 import { WANTED_CONFIG } from './wanted.js';
 import { DELIVERY_CONFIG } from './delivery.js';
+import { BLOOD_MODES, DEFAULT_BLOOD_MODE } from './blood-fx.js';
 import {
   getDefaultSelectedVehicle,
   isValidVehicleId,
@@ -14,8 +15,8 @@ import {
 } from './vehicles.js';
 import { normalizeOwnedVehicles } from './garage.js';
 
-export const PREVIOUS_SAVE_VERSION = 2;
-export const SAVE_SCHEMA_VERSION = 3;
+export const PREVIOUS_SAVE_VERSION = 3;
+export const SAVE_SCHEMA_VERSION = 4;
 export const MAX_TIME_STEP_MS = 50;
 
 export const VALID_LANGS = Object.freeze(['hr', 'en']);
@@ -34,6 +35,7 @@ export function advancePlayTimeMs(currentMs, rawDtMs) {
 export function createDefaultSaveData(overrides = {}) {
   const lang = VALID_LANGS.includes(overrides.lang) ? overrides.lang : 'hr';
   const quality = VALID_QUALITIES.includes(overrides.quality) ? overrides.quality : 'auto';
+  const blood = BLOOD_MODES.includes(overrides.blood) ? overrides.blood : DEFAULT_BLOOD_MODE;
   const starter = getDefaultSelectedVehicle();
   return {
     version: SAVE_SCHEMA_VERSION,
@@ -53,6 +55,7 @@ export function createDefaultSaveData(overrides = {}) {
       aimToggle: Boolean(overrides.aimToggle),
       aimAssist: overrides.aimAssist !== false,
       leftHanded: Boolean(overrides.leftHanded),
+      blood,
     },
     ownedVehicles: [{ ...starter }],
     selectedVehicle: { ...starter },
@@ -185,6 +188,12 @@ export function migrateSaveData(raw) {
   if (st.leftHanded !== undefined && typeof st.leftHanded !== 'boolean') {
     return fail('invalid_type', 'settings.leftHanded must be a boolean');
   }
+  if (raw.version >= 4 && !BLOOD_MODES.includes(st.blood)) {
+    return fail('invalid_type', 'settings.blood must be off, reduced, or full');
+  }
+  if (st.blood !== undefined && !BLOOD_MODES.includes(st.blood)) {
+    return fail('invalid_type', 'settings.blood must be off, reduced, or full');
+  }
 
   const starter = getDefaultSelectedVehicle();
   let ownedVehicles = [{ ...starter }];
@@ -231,6 +240,7 @@ export function migrateSaveData(raw) {
         aimToggle: st.aimToggle === true,
         aimAssist: st.aimAssist !== false,
         leftHanded: st.leftHanded === true,
+        blood: BLOOD_MODES.includes(st.blood) ? st.blood : DEFAULT_BLOOD_MODE,
       },
       ownedVehicles,
       selectedVehicle,
@@ -289,6 +299,7 @@ export function extractSaveSnapshot({
     base.settings.aimToggle = Boolean(settings.aimToggle);
     base.settings.aimAssist = settings.aimAssist !== false;
     base.settings.leftHanded = Boolean(settings.leftHanded);
+    base.settings.blood = BLOOD_MODES.includes(settings.blood) ? settings.blood : DEFAULT_BLOOD_MODE;
   }
   base.ownedVehicles = normalizeOwnedVehicles(ownedVehicles);
   if (

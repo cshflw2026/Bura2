@@ -11,6 +11,7 @@ import { updateOnFootCombatCamera, buildPlayerShotRay } from './aim-camera.js';
 import { traceCombatShot } from './hit-detection.js';
 import { reportPlayerShotCrime } from './crimes.js';
 import { applyPedestrianShotDamage, applyOfficerShotDamage } from './police-combat.js';
+import { spawnShotRagdoll } from './ragdoll-triggers.js';
 
 const _camTargetScratch = { posX: 0, posY: 0, posZ: 0, lookX: 0, lookY: 0, lookZ: 0 };
 
@@ -31,6 +32,8 @@ export function stepPlayerAndCombatFrame({
   crimes = null,
   saveSettings,
   onSpeedDisplay,
+  ragdollPool = null,
+  qualityTier = 'high',
 }) {
   const canShoot = player.mode === PLAYER_MODES.ON_FOOT && !bustedLock && !combat.wasted;
   combat.aiming = canShoot && Boolean(frameInput.aim);
@@ -52,9 +55,37 @@ export function stepPlayerAndCombatFrame({
         const ray = buildPlayerShotRay(player, camState, fired.range, fired.spreadDeg, shotRng, world.buildingBoxes, pedestrians, police);
         const hit = traceCombatShot(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, fired.range, world.buildingBoxes, pedestrians, police, null);
         if (hit.hitType === 'ped') {
-          applyPedestrianShotDamage(hit.target, fired.damage * hit.damageMult, player.x, player.z);
+          const outcome = applyPedestrianShotDamage(hit.target, fired.damage * hit.damageMult, player.x, player.z);
+          if (outcome === 'downed' && ragdollPool) {
+            spawnShotRagdoll({
+              ragdollPool, world, kind: 'ped', target: hit.target,
+              hitZone: hit.zone, weaponId: fired.weaponId,
+              rayDx: ray.dx, rayDy: ray.dy, rayDz: ray.dz, qualityTier,
+            });
+          }
+          if (outcome !== 'ignored') {
+            if (saveSettings.blood === 'off') {
+              world.combatFx?.spawnImpactDust(hit.hitX, Math.max(0.08, hit.hitY), hit.hitZ, 0.34);
+            } else {
+              world.spawnBloodHit?.(hit.hitX, hit.hitY, hit.hitZ, hit.target.y, ray.dx, ray.dz, hit.zone === 'head' ? 1.15 : 1.0);
+            }
+          }
         } else if (hit.hitType === 'police') {
-          applyOfficerShotDamage(hit.target, fired.damage * hit.damageMult, player.x, player.z);
+          const outcome = applyOfficerShotDamage(hit.target, fired.damage * hit.damageMult, player.x, player.z);
+          if (outcome === 'downed' && ragdollPool) {
+            spawnShotRagdoll({
+              ragdollPool, world, kind: 'police', target: hit.target,
+              hitZone: hit.zone, weaponId: fired.weaponId,
+              rayDx: ray.dx, rayDy: ray.dy, rayDz: ray.dz, qualityTier,
+            });
+          }
+          if (outcome !== 'ignored') {
+            if (saveSettings.blood === 'off') {
+              world.combatFx?.spawnImpactDust(hit.hitX, Math.max(0.08, hit.hitY), hit.hitZ, 0.34);
+            } else {
+              world.spawnBloodHit?.(hit.hitX, hit.hitY, hit.hitZ, hit.target.y, ray.dx, ray.dz, hit.zone === 'head' ? 1.15 : 1.0);
+            }
+          }
         }
         if (crimes && wanted) {
           reportPlayerShotCrime(

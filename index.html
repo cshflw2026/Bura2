@@ -266,6 +266,10 @@
             <button id="btn-import" class="menu-btn" type="button">Uvezi napredak</button>
           </div>
           <input id="import-file-input" type="file" accept=".json,application/json" hidden />
+          <div class="menu-row">
+            <button id="btn-blood" class="menu-btn" type="button">Krv: Smanjeno</button>
+            <button id="btn-perf-report" class="menu-btn" type="button">Izvještaj performansi</button>
+          </div>
           <button id="btn-reset-progress" class="menu-btn danger" type="button">Obriši napredak</button>
           <div id="reset-confirm-box" class="reset-confirm-box" hidden>
             <p id="reset-confirm-prompt" class="reset-confirm-prompt">Obrisati spremljeni napredak?</p>
@@ -276,6 +280,26 @@
           </div>
           <p id="settings-feedback" class="settings-feedback" role="status" aria-live="polite" hidden></p>
           <button id="btn-settings-back" class="menu-btn primary" type="button">Natrag</button>
+        </div>
+
+        <div id="pause-perf-view" class="pause-view" hidden>
+          <h2 id="perf-title" class="pause-title">Izvještaj performansi</h2>
+          <div id="perf-grid" class="perf-grid">
+            <div class="perf-row"><span id="perf-lbl-avg" class="perf-label">Prosjek</span><span id="perf-val-avg" class="perf-val">0.0 ms</span></div>
+            <div class="perf-row"><span id="perf-lbl-p95" class="perf-label">95. percentil</span><span id="perf-val-p95" class="perf-val">0.0 ms</span></div>
+            <div class="perf-row"><span id="perf-lbl-p99" class="perf-label">99. percentil</span><span id="perf-val-p99" class="perf-val">0.0 ms</span></div>
+            <div class="perf-row"><span id="perf-lbl-worst" class="perf-label">Najgori okvir</span><span id="perf-val-worst" class="perf-val">0.0 ms</span></div>
+            <div class="perf-row"><span id="perf-lbl-quality" class="perf-label">Kvaliteta</span><span id="perf-val-quality" class="perf-val">-</span></div>
+            <div class="perf-row"><span id="perf-lbl-dpr" class="perf-label">DPR</span><span id="perf-val-dpr" class="perf-val">1.00</span></div>
+            <div class="perf-row"><span id="perf-lbl-draws" class="perf-label">Pozivi crtanja</span><span id="perf-val-draws" class="perf-val">0</span></div>
+            <div class="perf-row"><span id="perf-lbl-tris" class="perf-label">Trokuti</span><span id="perf-val-tris" class="perf-val">0</span></div>
+            <div class="perf-row"><span id="perf-lbl-ragdolls" class="perf-label">Aktivni ragdollovi</span><span id="perf-val-ragdolls" class="perf-val">0</span></div>
+          </div>
+          <p id="perf-feedback" class="settings-feedback" role="status" aria-live="polite" hidden></p>
+          <div class="menu-row">
+            <button id="btn-perf-copy" class="menu-btn" type="button">Kopiraj</button>
+            <button id="btn-perf-back" class="menu-btn primary" type="button">Natrag</button>
+          </div>
         </div>
       </div>
     </div>
