@@ -382,7 +382,7 @@ async function main() {
     const exportTmp = path.join(OUT_DIR, 'tmp-exported-save.json');
     await download.saveAs(exportTmp);
     const exportedJson = JSON.parse(fs.readFileSync(exportTmp, 'utf8'));
-    assert.equal(exportedJson.version, 3);
+    assert.equal(exportedJson.version, 4);
     assert.equal(exportedJson.walletCents, afterWallet);
 
     // Invalid JSON import must show error and NEVER overwrite current save
@@ -636,7 +636,7 @@ async function main() {
     assert.equal(consoleErrors.length, 0, `Console errors: ${consoleErrors.join('; ')}`);
     assert.equal(failedRequests.length, 0, `Failed requests: ${failedRequests.join('; ')}`);
 
-    console.log('Captured 11 screenshots and verified dealership, garage, HUD hiding, v3 persistence, ?debug, and offline reload.');
+    console.log('Captured 11 screenshots and verified dealership, garage, HUD hiding, v4 persistence, ?debug, and offline reload.');
   } finally {
     await browser.close();
     server.close();

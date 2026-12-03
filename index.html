@@ -249,28 +249,27 @@
 
         <div id="pause-settings-view" class="pause-view" hidden>
           <h2 id="settings-title" class="pause-title">Postavke</h2>
-          <div class="menu-row">
+          <div class="menu-row menu-row-3">
             <button id="btn-lang" class="menu-btn" type="button">Jezik: Hrvatski</button>
             <button id="btn-quality" class="menu-btn" type="button">Kvaliteta: Automatski</button>
-          </div>
-          <div class="menu-row">
-            <button id="btn-aim-mode" class="menu-btn" type="button">Ciljanje: Drži</button>
-            <button id="btn-aim-assist" class="menu-btn" type="button">Pomoć ciljanja: Uklj.</button>
-          </div>
-          <div class="menu-row">
-            <button id="btn-left-handed" class="menu-btn" type="button">Raspored: Desnoruki</button>
             <button id="btn-sound" class="menu-btn" type="button">Zvuk: Isključen</button>
           </div>
-          <div class="menu-row">
+          <div class="menu-row menu-row-3">
+            <button id="btn-aim-mode" class="menu-btn" type="button">Ciljanje: Drži</button>
+            <button id="btn-aim-assist" class="menu-btn" type="button">Pomoć ciljanja: Uklj.</button>
+            <button id="btn-left-handed" class="menu-btn" type="button">Raspored: Desnoruki</button>
+          </div>
+          <div class="menu-row menu-row-3">
+            <button id="btn-blood" class="menu-btn" type="button">Krv: Smanjeno</button>
             <button id="btn-export" class="menu-btn" type="button">Izvezi napredak</button>
             <button id="btn-import" class="menu-btn" type="button">Uvezi napredak</button>
           </div>
           <input id="import-file-input" type="file" accept=".json,application/json" hidden />
-          <div class="menu-row">
-            <button id="btn-blood" class="menu-btn" type="button">Krv: Smanjeno</button>
+          <div class="menu-row menu-row-3">
             <button id="btn-perf-report" class="menu-btn" type="button">Izvještaj performansi</button>
+            <button id="btn-reset-progress" class="menu-btn danger" type="button">Obriši napredak</button>
+            <button id="btn-settings-back" class="menu-btn primary" type="button">Natrag</button>
           </div>
-          <button id="btn-reset-progress" class="menu-btn danger" type="button">Obriši napredak</button>
           <div id="reset-confirm-box" class="reset-confirm-box" hidden>
             <p id="reset-confirm-prompt" class="reset-confirm-prompt">Obrisati spremljeni napredak?</p>
             <div class="menu-row">
@@ -279,7 +278,6 @@
             </div>
           </div>
           <p id="settings-feedback" class="settings-feedback" role="status" aria-live="polite" hidden></p>
-          <button id="btn-settings-back" class="menu-btn primary" type="button">Natrag</button>
         </div>
 
         <div id="pause-perf-view" class="pause-view" hidden>
