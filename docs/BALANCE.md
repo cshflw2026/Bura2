@@ -88,3 +88,17 @@ Typical clean deliveries pay ~`5000–8000` cents per run (`6600–8910` c full 
 - **Police Officers**: `54 HP` (`6.0 s` `DOWNED` pose/fade/recycle on `0 HP`). Shooting at or hitting police raises **2 stars** immediately (capped at `3`).
 - **Police Shootback** (`wanted.level >= 2`, player on foot): Cruisers never fire; up to `3` active on-foot officers with LoS and range `<= 35 m` fire every `1.2 s` at `6°` spread for `6` damage (`5.0` raw DPS per officer, `15.0` peak DPS across 3 officers). Without armor or cover, an unarmored player exposed to 3 firing officers is downed in `~6.7 s`, rewarding break-of-sight or picking off officers cleanly.
 - **Ammo Economy Sink**: Full refill from `0` to cap costs `5000` c (`10` pistol mags) + `7200` c (`8` SMG mags), while routine combat top-ups (`1–2` mags = `500–1400` c) consume ~`10–25%` of a single clean delivery run, and getting wasted (`10000` c) matches a 2-star arrest penalty.
+
+## 7. Story Missions Economy & Combat (`src/mission-definitions.js`, `src/missions.js`, `src/mission-actors.js`)
+
+Story missions serve as the primary progression income above free-roam deliveries (`5000–8000` c/run), ensuring players recover cleanly from law fines toward dealership vehicles:
+
+| Mission ID | Title (`hr` / `en`) | First-Clear Reward (`c`) | Display (`hr`) | Replay Reward | Mission Vehicle |
+| --- | --- | ---: | ---: | ---: | --- |
+| `mission_1` | `Prva pošiljka` / `First Shipment` | `25000` | `250,00 €` | `0` c | `sedan` (patrol cruiser active) |
+| `mission_2` | `Dug za sidro` / `Anchor Debt` | `45000` | `450,00 €` | `0` c | `hatchback` (2-star escape) |
+
+- **Payout & Delivery Isolation**: Total first-clear story income across Missions 1 & 2 is `70000` c (`700,00 €`), paying strictly on first completion (`completedIds`). Replays remain playable for `0` c and story completions never modify `delivery.completedSimTimes` (delivery diminishing returns stay isolated).
+- **Checkpoint Retry & Fine Persistence**: Leaving the active mission vehicle beyond `80.0 m` for `20.0 s` triggers `vehicle_abandoned` failure. Selecting `"Pokušaj ponovo"` restores the player pose, mission vehicle pose, checkpoint step index, respawns step enemies, and resets `wanted` to `0`, while **never refunding** `wasted` (`10000` c) or `busted` (`5000` / `10000` / `20000` c) wallet deductions.
+- **Mission 2 Ambushers (`HOSTILE_COMBAT_CONFIG`)**: `3` pooled enforcers (`54 HP` each, `6.0 s` downed fade), `4` damage per shot every `1.5 s` (`2.67` raw DPS per shooter), `6.5°` spread, `35.0 m` LoS range, `10.5 m` standoff distance, capped at `maxFiringAtOnce = 2` (`5.33` peak combined DPS)—threatening enough to force cover/movement without overwhelming players faster than regular 3-officer police shootback.
+

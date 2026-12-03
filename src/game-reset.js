@@ -31,6 +31,7 @@ export function performWorldSafeReset({
   car, player, traffic, pedestrians, wanted, crimes, police, vehCollision,
   delivery, combat, garage, camState, unstuck, world, el, inputs,
   lawHud, combatHud, deliveryHud, clearLocationToast, syncAllHud, ragdollPool = null,
+  missionLoop = null,
 }) {
   const savedWallet = wanted.walletCents;
   const savedDelivery = {
@@ -42,6 +43,7 @@ export function performWorldSafeReset({
 
   resetCarState(car);
   resetPlayerState(player);
+  missionLoop?.resetAll(SAVE_SEED);
   resetPoolInPlace(traffic, createTrafficState(SAVE_SEED));
   resetIntersectionMutexState(traffic.mutex);
   resetPoolInPlace(pedestrians, createPedestrianState(SAVE_SEED));

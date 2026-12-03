@@ -93,6 +93,16 @@
               <span id="delivery-meta" class="delivery-meta">0 m · 0 s</span>
             </div>
           </div>
+
+          <div id="mission-hud" class="delivery-hud mission-hud" aria-label="Misija" hidden>
+            <svg id="mission-arrow" class="delivery-arrow" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <polygon points="12 2.5 20.5 20.5 12 16.5 3.5 20.5" />
+            </svg>
+            <div class="delivery-info">
+              <span id="mission-hud-title" class="delivery-objective">Prva pošiljka</span>
+              <span id="mission-hud-obj" class="delivery-meta">Sjedi u Marin auto</span>
+            </div>
+          </div>
         </div>
 
         <div id="wanted-hud" class="wanted-hud" aria-label="Razina traženosti">
@@ -106,6 +116,7 @@
           </div>
           <div id="law-toast" class="law-toast" role="status" aria-live="polite" hidden></div>
           <div id="delivery-toast" class="delivery-toast" role="status" aria-live="polite" hidden></div>
+          <div id="mission-toast" class="delivery-toast mission-toast" role="status" aria-live="polite" hidden></div>
           <div id="location-toast" class="location-toast" role="status" aria-live="polite" hidden></div>
           <div id="save-warning" class="save-warning" role="status" aria-live="polite" hidden></div>
         </div>
@@ -350,6 +361,45 @@
           <button id="btn-refill-ammo" class="menu-btn primary garage-refill-btn" type="button">Dopuni streljivo</button>
         </div>
         <div id="garage-list" class="garage-grid"></div>
+      </div>
+    </div>
+
+    <!-- Cutscene Letterbox & Skip Overlay -->
+    <div id="cutscene-overlay" class="cutscene-overlay" hidden>
+      <div class="letterbox-bar letterbox-top"></div>
+      <div class="letterbox-bar letterbox-bottom"></div>
+      <button id="btn-cutscene-skip" class="hud-btn cutscene-skip-btn" type="button" hidden>Preskoči</button>
+    </div>
+
+    <!-- Timed Subtitle Banner (shared across cutscenes & live radio SPEAK steps) -->
+    <div id="subtitle-box" class="subtitle-box" role="status" aria-live="polite" hidden>
+      <span id="subtitle-speaker" class="subtitle-speaker">Mara Vuković</span>
+      <p id="subtitle-text" class="subtitle-text"></p>
+    </div>
+
+    <!-- Mission Offer Card -->
+    <div id="mission-offer-modal" class="pause-modal" role="dialog" aria-modal="true" hidden>
+      <div class="mission-card">
+        <span id="mission-offer-giver" class="mission-card-kicker">Mara Vuković</span>
+        <h2 id="mission-offer-title" class="pause-title mission-card-title">Prva pošiljka</h2>
+        <p id="mission-offer-desc" class="mission-card-desc"></p>
+        <div id="mission-offer-reward" class="mission-card-reward">250,00 €</div>
+        <div class="menu-row">
+          <button id="btn-mission-decline" class="menu-btn" type="button">Odbij</button>
+          <button id="btn-mission-accept" class="menu-btn primary" type="button">Prihvati</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Mission Fail / Checkpoint Retry Card -->
+    <div id="mission-fail-modal" class="pause-modal" role="dialog" aria-modal="true" hidden>
+      <div class="mission-card">
+        <h2 id="mission-fail-title" class="pause-title mission-card-title is-fail">Misija neuspješna</h2>
+        <p id="mission-fail-reason" class="mission-card-desc"></p>
+        <div class="menu-row">
+          <button id="btn-mission-abandon" class="menu-btn danger" type="button">Odustani</button>
+          <button id="btn-mission-retry" class="menu-btn primary" type="button">Pokušaj ponovo</button>
+        </div>
       </div>
     </div>
 

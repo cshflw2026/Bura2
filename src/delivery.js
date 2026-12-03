@@ -245,7 +245,7 @@ function failRun(state, reason) {
   state.toastTimer = DELIVERY_CONFIG.toastSec;
 }
 
-export function stepDelivery(state, dt, player, car, wanted) {
+export function stepDelivery(state, dt, player, car, wanted, missionBlocked = false) {
   const stepDt = clampDt(dt);
   if (stepDt === 0) return state.status;
 
@@ -263,6 +263,7 @@ export function stepDelivery(state, dt, player, car, wanted) {
   const distToPickup = Math.hypot(refX - state.pickupX, refZ - state.pickupZ);
 
   if (state.status === DELIVERY_STATES.IDLE) {
+    if (missionBlocked) return state.status;
     const canStartFoot = player && player.mode === 'ON_FOOT' && distToPickup <= DELIVERY_CONFIG.pickupRadius;
     const canStartCar = isDriving && distToPickup <= DELIVERY_CONFIG.pickupRadius && carSpeedAbs < DELIVERY_CONFIG.maxZoneSpeedMs;
     if (canStartFoot || canStartCar) {

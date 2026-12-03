@@ -1,8 +1,4 @@
-/**
- * Single i18n dictionary.
- * Croatian ('hr') is default; English ('en') is secondary.
- * Original fictional Adriatic harbor town: Luka Vala.
- */
+/** Single i18n dictionary ('hr' default, 'en' secondary). Original town: Luka Vala. */
 
 export const SUPPORTED_LANGS = ['hr', 'en'];
 
@@ -138,6 +134,59 @@ export const DICTIONARY = {
     driveControlButtons: 'Upravljanje autom: Tipke',
     steerSensLabel: 'Osjetljivost upravljanja',
     driveStickLabel: 'Upravljanje autom',
+    missionLabel: 'Misija',
+    missionStartPrompt: 'Razgovaraj',
+    missionOfferAccept: 'Prihvati',
+    missionOfferDecline: 'Odbij',
+    missionCompletedTitle: 'Misija završena!',
+    missionReplayNoPay: 'Ponavljanje · 0,00 €',
+    missionFailedTitle: 'Misija neuspješna',
+    missionRetryBtn: 'Pokušaj ponovo',
+    missionAbandonBtn: 'Odustani',
+    missionFailWasted: 'Poražen si u akciji.',
+    missionFailBusted: 'Policija te privela.',
+    missionFailAbandoned: 'Napustio si vozilo misije.',
+    missionFailTimeout: 'Vrijeme je isteklo.',
+    missionFailContact: 'Kontakt nije preživio.',
+    cutsceneSkipBtn: 'Preskoči',
+    locationBlockedMission: 'Autosalon i garaža nedostupni tijekom misije',
+    deliveryBlockedMission: 'Dostava nedostupna tijekom misije',
+    speakerDino: 'Dino Matić',
+    speakerMara: 'Mara Vuković',
+    speakerToni: 'Toni "Kišobran" Barić',
+    speakerOwner: 'Gazda kafića',
+    speakerEnforcer: 'Viktorov čovjek',
+    m1Title: 'Prva pošiljka',
+    m1OfferDesc: 'Prevezi zapečaćeni sanduk s ribarnice u skladište bez pažnje patrole.',
+    m1ObjIntro: 'Slušaj Maru',
+    m1ObjGetInCar: 'Sjedi u Marin auto',
+    m1ObjPickupCrate: 'Preuzmi zapečaćeni sanduk',
+    m1ObjDriveWarehouse: 'Dostavi sanduk u skladište',
+    m1ObjOutro: 'Predaja pošiljke',
+    m1CutIntro1: 'Dino, imam zapečaćen sanduk. Mora nestati sa Sidrišta prije podneva.',
+    m1CutIntro2: 'Što je unutra, Mara? Miris nije od jutarnje srdele.',
+    m1CutIntro3: 'Manje pitanja, niži dokovi. Uzmi tamni sedan i pazi na patrolu.',
+    m1Radio1: 'Patrola kapetana Lončara kruži uz rivu — vozi čisto i bez sudara.',
+    m1Radio2: 'Skladište je na sjeveroistoku grada. Toni "Kišobran" odjava.',
+    m1CutOutro1: 'Sanduk je u skladištu. Ni ogrebotine na autu.',
+    m1CutOutro2: 'Pošteno, Dino. Isplata je sjela.',
+    m2Title: 'Dug za sidro',
+    m2OfferDesc: 'Pokupi zaostali dug u sjevernom kafiću i riješi se Viktorovih ljudi.',
+    m2ObjIntro: 'Prati zadatak',
+    m2ObjGotoCafe: 'Idi do sjevernog kafića',
+    m2ObjEliminate: 'Sredi Viktorove ljude',
+    m2ObjGetawayCar: 'Uđi u auto za bijeg',
+    m2ObjLoseWanted: 'Riješi se policije',
+    m2ObjDropoff: 'Odvezi se na točku predaje',
+    m2ObjOutro: 'Posao zaključen',
+    m2CutIntro1: 'Gazda kafića na sjeveru duguje tri mjeseca veza u Sidrištu.',
+    m2CutIntro2: 'Pazi na terasu — ljudi Viktora Brajkovića jutros su pili tamo.',
+    m2CutIntro3: 'Uzmi zeleni hatchback, pokupi knjigu dugova i ne okreći leđa.',
+    m2CutConf1: 'Čekaj, Matiću! Gospodin Sidro je rekao da ovdje više nitko ne kupi!',
+    m2CutConf2: 'Viktor Brajković šalje pozdrave. Krivi kvart za naplatu, mali.',
+    m2CutConf3: 'Uvijek težim putem.',
+    m2CutOutro1: 'Pola rive je čulo pucnjavu, ali vožnja je čista.',
+    m2CutOutro2: 'Knjiga je tu. Viktor zna da ne spavamo.',
   },
   en: {
     appTitle: 'Luka Vala',
@@ -270,6 +319,59 @@ export const DICTIONARY = {
     driveControlButtons: 'Car steering: Buttons',
     steerSensLabel: 'Steering sensitivity',
     driveStickLabel: 'Car steering',
+    missionLabel: 'Mission',
+    missionStartPrompt: 'Talk',
+    missionOfferAccept: 'Accept',
+    missionOfferDecline: 'Decline',
+    missionCompletedTitle: 'Mission Complete!',
+    missionReplayNoPay: 'Replay · €0.00',
+    missionFailedTitle: 'Mission Failed',
+    missionRetryBtn: 'Retry',
+    missionAbandonBtn: 'Abandon',
+    missionFailWasted: 'You were wasted.',
+    missionFailBusted: 'You were busted by police.',
+    missionFailAbandoned: 'You abandoned the mission vehicle.',
+    missionFailTimeout: 'Time ran out.',
+    missionFailContact: 'The contact did not survive.',
+    cutsceneSkipBtn: 'Skip',
+    locationBlockedMission: 'Dealership & garage closed during mission',
+    deliveryBlockedMission: 'Delivery unavailable during mission',
+    speakerDino: 'Dino Matić',
+    speakerMara: 'Mara Vuković',
+    speakerToni: 'Toni "Kišobran" Barić',
+    speakerOwner: 'Café Owner',
+    speakerEnforcer: 'Viktor\'s Enforcer',
+    m1Title: 'First Shipment',
+    m1OfferDesc: 'Move a sealed crate from the fish market to the warehouse without drawing patrol heat.',
+    m1ObjIntro: 'Listen to Mara',
+    m1ObjGetInCar: 'Get in Mara\'s car',
+    m1ObjPickupCrate: 'Pick up the sealed crate',
+    m1ObjDriveWarehouse: 'Deliver the crate to the warehouse',
+    m1ObjOutro: 'Shipment delivered',
+    m1CutIntro1: 'Dino, I have a sealed crate. It needs off Sidrište before noon.',
+    m1CutIntro2: 'What is inside, Mara? That smell isn\'t morning sardines.',
+    m1CutIntro3: 'Fewer questions, lower dock fees. Take the sedan and dodge the patrol.',
+    m1Radio1: 'Captain Lončar\'s patrol is sweeping the quay — keep it clean.',
+    m1Radio2: 'The warehouse is northeast. Toni "Kišobran" out.',
+    m1CutOutro1: 'Crate is locked inside. Not a scratch.',
+    m1CutOutro2: 'Fair play, Dino. Pay is wired.',
+    m2Title: 'Anchor Debt',
+    m2OfferDesc: 'Collect an overdue debt at the north café and escape Viktor\'s crew.',
+    m2ObjIntro: 'Follow the briefing',
+    m2ObjGotoCafe: 'Go to the north café',
+    m2ObjEliminate: 'Take out Viktor\'s men',
+    m2ObjGetawayCar: 'Get in the getaway car',
+    m2ObjLoseWanted: 'Lose the police',
+    m2ObjDropoff: 'Drive to the drop-off',
+    m2ObjOutro: 'Job wrapped up',
+    m2CutIntro1: 'The café owner up north owes three months of harbor dues in Sidrište.',
+    m2CutIntro2: 'Watch the terrace — Viktor Brajković\'s boys were drinking there.',
+    m2CutIntro3: 'Take the green hatchback, grab the debt ledger, and watch your back.',
+    m2CutConf1: 'Hold on, Matić! Gospodin Sidro said nobody else collects here!',
+    m2CutConf2: 'Viktor Brajković sends his regards. Wrong block to collect on, kid.',
+    m2CutConf3: 'Always the hard way.',
+    m2CutOutro1: 'Half the quay heard shots. Clean driving, Dino.',
+    m2CutOutro2: 'Ledger is safe. Viktor got the message.',
   },
 };
 
@@ -277,21 +379,16 @@ export function detectInitialLang() {
   try {
     const saved = localStorage.getItem('lukavala_lang');
     if (saved === 'hr' || saved === 'en') return saved;
-  } catch {
-    // Ignore storage errors in private/restricted mode.
-  }
+  } catch { /* Ignore storage errors in private/restricted mode. */ }
   return 'hr';
 }
-
 export function t(lang, key) {
   const table = DICTIONARY[lang] || DICTIONARY.hr;
   return table[key] ?? DICTIONARY.hr[key] ?? key;
 }
-
 export function formatWalletCents(cents, lang = 'hr') {
   const safe = Math.max(0, Math.round(Number.isFinite(cents) ? cents : 0));
   const euros = Math.floor(safe / 100);
   const rem = String(safe % 100).padStart(2, '0');
   return lang === 'en' ? `€${euros}.${rem}` : `${euros},${rem} €`;
 }
-

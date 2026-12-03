@@ -64,8 +64,9 @@ export function selectGarageVehicle({
   car = null,
   wanted = null,
   delivery = null,
+  mission = null,
 }) {
-  const avail = getLocationAvailability(wanted, delivery);
+  const avail = getLocationAvailability(wanted, delivery, mission);
   if (!avail.available) {
     return { ok: false, reasonKey: avail.reasonKey };
   }

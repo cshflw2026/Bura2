@@ -77,6 +77,7 @@ export function createPoliceState(seed = SAVE_SEED) {
     rng: createSeededRng((seed ^ 0x51a7c3) >>> 0),
     cruisers, officers, activeCruisers: 0, activeOfficers: 0,
     cruiserBustTimer: 0, officerBustTimer: 0,
+    ambientPatrol: { active: false, routeNodes: [], nodeIdx: 0 },
     obs: { seenByPolice: false, allPoliceBeyondEscapeDist: true, bustTriggered: false, bustProgress: 0 },
   };
 }
@@ -97,6 +98,7 @@ export function resetPoliceState(police, seed = null) {
   }
   police.activeCruisers = 0; police.activeOfficers = 0;
   police.cruiserBustTimer = 0; police.officerBustTimer = 0;
+  if (police.ambientPatrol) { police.ambientPatrol.active = false; police.ambientPatrol.nodeIdx = 0; }
   police.obs.seenByPolice = false; police.obs.allPoliceBeyondEscapeDist = true;
   police.obs.bustTriggered = false; police.obs.bustProgress = 0;
 }
@@ -223,7 +225,24 @@ export function stepPolice(police, dt, wantedState, player, playerCar, colliders
   obs.bustProgress = 0;
 
   if (!wantedState || wantedState.status === WANTED_STATES.CLEAN || wantedState.status === WANTED_STATES.ESCAPED) {
-    if (police.activeCruisers > 0 || police.activeOfficers > 0) resetPoliceState(police);
+    if (police.ambientPatrol?.active && police.ambientPatrol.routeNodes.length > 0 && stepDt > 0) {
+      const u = police.cruisers[0];
+      const pat = police.ambientPatrol;
+      const wp = DEFAULT_ROAD_GRAPH.nodeById.get(pat.routeNodes[pat.nodeIdx % pat.routeNodes.length]);
+      if (u && u.active && wp) {
+        if (Math.hypot(wp.x - u.x, wp.z - u.z) < 7.0) pat.nodeIdx = (pat.nodeIdx + 1) % pat.routeNodes.length;
+        const nextWp = DEFAULT_ROAD_GRAPH.nodeById.get(pat.routeNodes[pat.nodeIdx % pat.routeNodes.length]) || wp;
+        stepSingleCruiser(u, stepDt, nextWp.x, nextWp.z, 0, true, true, police.cruisers, traffic, colliders?.boxes || []);
+        u.lastSeenX = nextWp.x; u.lastSeenZ = nextWp.z;
+        u.speed = Math.min(u.speed, 11.5);
+        police.activeCruisers = 1;
+        police.activeOfficers = 0;
+        for (let k = 1; k < police.cruisers.length; k++) police.cruisers[k].active = false;
+        for (let k = 0; k < police.officers.length; k++) police.officers[k].active = false;
+      }
+    } else if (police.activeCruisers > 0 || police.activeOfficers > 0) {
+      resetPoliceState(police);
+    }
     return obs;
   }
   if (stepDt === 0) return obs;

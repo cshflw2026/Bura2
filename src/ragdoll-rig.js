@@ -91,7 +91,7 @@ export function captureRigStartPose(body, sourceModel) {
   return true;
 }
 
-export function buildRagdollRigPool({ scene, charGltf, pedMats, officerMats, playerMat }) {
+export function buildRagdollRigPool({ scene, charGltf, pedMats, officerMats, playerMat, hostileMats = [] }) {
   const bindData = extractBindPoseData(charGltf.scene);
   const poseScratch = createRagdollPoseScratch();
 
@@ -212,7 +212,10 @@ export function buildRagdollRigPool({ scene, charGltf, pedMats, officerMats, pla
           s.appliedFade = fading;
           const baseMat = b.kind === 'player'
             ? playerMat
-            : (isPolice ? officerMats[variant % officerMats.length] : pedMats[variant % pedMats.length]);
+            : (isPolice ? officerMats[variant % officerMats.length]
+              : (b.kind === 'hostile' && hostileMats.length > 0
+                ? hostileMats[variant % hostileMats.length]
+                : pedMats[variant % pedMats.length]));
           if (fading) {
             s.fadeMat.map = baseMat.map;
             s.fadeMat.needsUpdate = true;

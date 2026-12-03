@@ -16,6 +16,7 @@ export function createGarageController({
   getGarage,
   getCar,
   getCombat = null,
+  getMission = null,
   onVehicleSelected,
   onAmmoRefilled = null,
   onModalChange,
@@ -124,6 +125,7 @@ export function createGarageController({
       car: getCar(),
       wanted: getWanted(),
       delivery: getDelivery(),
+      mission: getMission ? getMission() : null,
     });
     if (res.ok) {
       feedbackKey = 'garageSpawnedToast';

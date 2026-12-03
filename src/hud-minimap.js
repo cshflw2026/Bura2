@@ -10,6 +10,8 @@ import { DELIVERY_STATES, getActiveDeliveryTarget } from './delivery.js';
 import { WORLD_LOCATIONS } from './locations.js';
 import { t } from './i18n.js';
 
+import { MISSION_GIVER } from './mission-definitions.js';
+
 const MAP_MIN_X = -65;
 const MAP_MAX_X = 445;
 const MAP_MIN_Z = -365;
@@ -105,7 +107,7 @@ export function createMinimapController(canvasEl, graph = DEFAULT_ROAD_GRAPH) {
       canvasEl.setAttribute('aria-label', t(lang, 'minimapLabel'));
     },
 
-    sync(player, car, camState, delivery, police, locationAvail = null) {
+    sync(player, car, camState, delivery, police, locationAvail = null, mission = null, missionTarget = null) {
       if (!ctx || !camState) return;
       const inCar = Boolean(player && (player.mode === 'DRIVING' || player.mode === 'ENTERING'));
       const px = inCar && car ? car.x : (player ? player.x : 0);
@@ -152,13 +154,14 @@ export function createMinimapController(canvasEl, graph = DEFAULT_ROAD_GRAPH) {
         }
       }
 
-      // 3. Dealership (A) & Garage (G) icons (clamped at rim when off-radar)
+      // 3. Dealership (A), Garage (G) & Story Giver (M) icons (clamped at rim when off-radar)
       const dimmed = Boolean(locationAvail && !locationAvail.available);
+      const showStoryGiver = !mission || mission.status === 'IDLE';
       ctx.save();
-      ctx.globalAlpha = dimmed ? 0.45 : 1.0;
       ctx.font = 'bold 11px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
+      ctx.globalAlpha = dimmed ? 0.45 : 1.0;
       for (let i = 0; i < WORLD_LOCATIONS.length; i++) {
         const loc = WORLD_LOCATIONS[i];
         project(loc.x, loc.z, px, pz, fx, fz);
@@ -176,6 +179,23 @@ export function createMinimapController(canvasEl, graph = DEFAULT_ROAD_GRAPH) {
         ctx.fillStyle = '#0b141e';
         ctx.fillText(loc.letter, cx, cy + 0.5);
       }
+      if (showStoryGiver) {
+        ctx.globalAlpha = 1.0;
+        project(MISSION_GIVER.x, MISSION_GIVER.z, px, pz, fx, fz);
+        const pad = 13;
+        const cx = Math.max(pad, Math.min(size - pad, _pt.x));
+        const cy = Math.max(pad, Math.min(size - pad, _pt.y));
+        ctx.fillStyle = '#0f1720';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 9.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = MISSION_GIVER.mapColor;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 7.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#0b141e';
+        ctx.fillText(MISSION_GIVER.letter, cx, cy + 0.5);
+      }
       ctx.restore();
 
       // 4. Police cruiser blips (small red/blue dots during active chase)
@@ -192,14 +212,18 @@ export function createMinimapController(canvasEl, graph = DEFAULT_ROAD_GRAPH) {
         }
       }
 
-      // 4. Active pickup/drop-off/car target dot (clamped cleanly inside border when off-radar)
-      const target = getActiveDeliveryTarget(delivery, car);
+      // 5. Active mission or delivery target dot (clamped cleanly inside border when off-radar)
+      const target = missionTarget || getActiveDeliveryTarget(delivery, car);
       if (target) {
         project(target.x, target.z, px, pz, fx, fz);
         const pad = 12;
         const clampedX = Math.max(pad, Math.min(size - pad, _pt.x));
         const clampedY = Math.max(pad, Math.min(size - pad, _pt.y));
-        const fill = target.kind === 'dropoff' ? '#27d980' : target.kind === 'car' ? '#4fd6ff' : '#f5c542';
+        const fill =
+          target.kind === 'enemy' ? '#ff5b52'
+            : target.kind === 'dropoff' ? '#27d980'
+            : target.kind === 'car' ? '#4fd6ff'
+            : '#f5c542';
         ctx.fillStyle = '#0f1720';
         ctx.beginPath();
         ctx.arc(clampedX, clampedY, 8.5, 0, Math.PI * 2);

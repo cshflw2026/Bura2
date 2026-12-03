@@ -245,12 +245,46 @@ export function computeHudLayout({
     }
   }
 
+  let leftEdgeMax = safeL;
+  let rightEdgeMin = rightEdge;
+  for (let i = 0; i < buttons.length; i++) {
+    const b = buttons[i];
+    if (b.cx < width * 0.5) leftEdgeMax = Math.max(leftEdgeMax, b.right);
+    else rightEdgeMin = Math.min(rightEdgeMin, b.left);
+  }
+  const subPad = 8;
+  const subAvailW = Math.max(180, rightEdgeMin - leftEdgeMax - subPad * 2);
+  const subtitleW = Math.min(440, subAvailW);
+  const subtitleH = 48;
+  const subtitleX = (leftEdgeMax + rightEdgeMin - subtitleW) * 0.5;
+  const subtitleBox = makeRect(subtitleX, combatVitals.top - 6 - subtitleH, subtitleW, subtitleH);
+
+  const btnCutsceneSkip = makeRect(rightEdge - 108, bottomEdge - 46, 108, 46);
+
+  const cardW = Math.min(380, rightEdge - safeL - 16);
+  const cardBtnW = Math.floor((cardW - 36) * 0.5);
+  const offerCard = makeRect((safeL + rightEdge - cardW) * 0.5, (safeT + bottomEdge - 176) * 0.5, cardW, 176);
+  const btnMissionDecline = makeRect(offerCard.left + 12, offerCard.bottom - 58, cardBtnW, 46);
+  const btnMissionAccept = makeRect(offerCard.right - 12 - cardBtnW, offerCard.bottom - 58, cardBtnW, 46);
+
+  const failCard = makeRect((safeL + rightEdge - cardW) * 0.5, (safeT + bottomEdge - 152) * 0.5, cardW, 152);
+  const btnMissionAbandon = makeRect(failCard.left + 12, failCard.bottom - 58, cardBtnW, 46);
+  const btnMissionRetry = makeRect(failCard.right - 12 - cardBtnW, failCard.bottom - 58, cardBtnW, 46);
+
   return {
     safeArea: makeRect(safeL, safeT, rightEdge - safeL, bottomEdge - safeT),
     minimap,
     speedReadout,
     combatVitals,
     btnPause,
+    subtitleBox,
+    btnCutsceneSkip,
+    offerCard,
+    btnMissionAccept,
+    btnMissionDecline,
+    failCard,
+    btnMissionRetry,
+    btnMissionAbandon,
     buttons,
     named,
     stickCenter,
@@ -286,6 +320,57 @@ export function validateHudLayout(layout) {
       if (rectsOverlap(b, obstacles[k].rect)) {
         errors.push(`Overlap ${b.id} <-> ${obstacles[k].id}`);
       }
+    }
+  }
+
+  // Validate subtitle box vs gameplay HUD controls & vitals
+  if (layout.subtitleBox) {
+    if (!isRectInsideBounds(layout.subtitleBox, sa.left, sa.top, sa.right, sa.bottom)) {
+      errors.push('subtitleBox outside safe area');
+    }
+    for (let i = 0; i < allControls.length; i++) {
+      if (rectsOverlap(layout.subtitleBox, allControls[i])) {
+        errors.push(`Overlap subtitleBox <-> ${allControls[i].id}`);
+      }
+    }
+    for (let k = 0; k < obstacles.length; k++) {
+      if (rectsOverlap(layout.subtitleBox, obstacles[k].rect)) {
+        errors.push(`Overlap subtitleBox <-> ${obstacles[k].rect ? obstacles[k].id : 'obstacle'}`);
+      }
+    }
+  }
+
+  // Validate cutscene skip button (active when gameplay stick/fire controls hidden)
+  if (layout.btnCutsceneSkip) {
+    const sk = layout.btnCutsceneSkip;
+    if (sk.width < HUD_LAYOUT_SPECS.minTouchPx || sk.height < HUD_LAYOUT_SPECS.minTouchPx) {
+      errors.push(`btnCutsceneSkip below 44px: ${sk.width}x${sk.height}`);
+    }
+    if (!isRectInsideBounds(sk, sa.left, sa.top, sa.right, sa.bottom)) {
+      errors.push('btnCutsceneSkip outside safe area');
+    }
+    if (layout.subtitleBox && rectsOverlap(sk, layout.subtitleBox)) {
+      errors.push('Overlap btnCutsceneSkip <-> subtitleBox');
+    }
+  }
+
+  // Validate offer & fail card action buttons
+  const modalPairs = [
+    ['btnMissionAccept', layout.btnMissionAccept, 'btnMissionDecline', layout.btnMissionDecline, layout.offerCard],
+    ['btnMissionRetry', layout.btnMissionRetry, 'btnMissionAbandon', layout.btnMissionAbandon, layout.failCard],
+  ];
+  for (const [idA, rectA, idB, rectB, card] of modalPairs) {
+    if (!rectA || !rectB || !card) continue;
+    for (const [id, r] of [[idA, rectA], [idB, rectB]]) {
+      if (r.width < HUD_LAYOUT_SPECS.minTouchPx || r.height < HUD_LAYOUT_SPECS.minTouchPx) {
+        errors.push(`${id} below 44px`);
+      }
+      if (!isRectInsideBounds(r, sa.left, sa.top, sa.right, sa.bottom)) {
+        errors.push(`${id} outside safe area`);
+      }
+    }
+    if (rectsOverlap(rectA, rectB)) {
+      errors.push(`Overlap ${idA} <-> ${idB}`);
     }
   }
 

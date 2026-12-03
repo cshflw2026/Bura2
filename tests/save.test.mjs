@@ -40,10 +40,11 @@ test('save snapshot round-trip preserves wallet, playTimeMs, diminishing counter
     },
     ownedVehicles,
     selectedVehicle,
+    completedMissionIds: ['mission_1'],
   });
 
   assert.equal(snap.version, SAVE_SCHEMA_VERSION);
-  assert.equal(snap.version, 5);
+  assert.equal(snap.version, 6);
   assert.equal(snap.settings.quality, 'medium');
   assert.equal(snap.settings.aimToggle, true);
   assert.equal(snap.settings.aimAssist, false);
@@ -53,6 +54,7 @@ test('save snapshot round-trip preserves wallet, playTimeMs, diminishing counter
   assert.equal(snap.settings.steerSensitivity, 125);
   assert.deepEqual(snap.ownedVehicles, ownedVehicles);
   assert.deepEqual(snap.selectedVehicle, selectedVehicle);
+  assert.deepEqual(snap.missions, { completedIds: ['mission_1'] });
   assert.equal('wanted' in snap, false);
 
   const parsed = validateAndParseSave(JSON.stringify(snap));
@@ -63,19 +65,22 @@ test('save snapshot round-trip preserves wallet, playTimeMs, diminishing counter
   assert.equal(parsed.data.settings.steerSensitivity, 125);
   assert.deepEqual(parsed.data.ownedVehicles, ownedVehicles);
   assert.deepEqual(parsed.data.selectedVehicle, selectedVehicle);
+  assert.deepEqual(parsed.data.missions.completedIds, ['mission_1']);
 
   const nextWanted = createWantedState();
   const nextDelivery = createDeliveryState(SAVE_SEED);
   const nextGarage = { ownedVehicles: [], selectedVehicle: null };
-  applySaveToGameState(parsed.data, { wanted: nextWanted, delivery: nextDelivery, garage: nextGarage });
+  const nextMission = { completedIds: new Set() };
+  applySaveToGameState(parsed.data, { wanted: nextWanted, delivery: nextDelivery, garage: nextGarage, mission: nextMission });
   assert.equal(nextWanted.walletCents, 84250);
   assert.equal(nextWanted.level, 0);
   assert.equal(nextDelivery.runsCompleted, 4);
   assert.deepEqual(nextGarage.ownedVehicles, ownedVehicles);
   assert.deepEqual(nextGarage.selectedVehicle, selectedVehicle);
+  assert.deepEqual(Array.from(nextMission.completedIds), ['mission_1']);
 });
 
-test('v1, v2, v3, and v4 saves migrate cleanly to v5 with default driveControl and steerSensitivity', () => {
+test('v1, v2, v3, v4, and v5 saves migrate cleanly to v6 with empty completedIds', () => {
   const v1 = {
     version: 1,
     seed: SAVE_SEED,
@@ -87,11 +92,12 @@ test('v1, v2, v3, and v4 saves migrate cleanly to v5 with default driveControl a
   const res1 = validateAndParseSave(JSON.stringify(v1));
   assert.equal(res1.ok, true);
   assert.equal(res1.migratedFrom, 1);
-  assert.equal(res1.data.version, 5);
+  assert.equal(res1.data.version, 6);
   assert.equal(res1.data.settings.blood, 'reduced');
   assert.equal(res1.data.settings.aimToggle, true);
   assert.equal(res1.data.settings.driveControl, 'steer_only');
   assert.equal(res1.data.settings.steerSensitivity, 100);
+  assert.deepEqual(res1.data.missions, { completedIds: [] });
   assert.deepEqual(res1.data.ownedVehicles, [{ vehicleId: 'starter', colorId: 'coral' }]);
   assert.deepEqual(res1.data.selectedVehicle, { vehicleId: 'starter', colorId: 'coral' });
 
@@ -107,10 +113,11 @@ test('v1, v2, v3, and v4 saves migrate cleanly to v5 with default driveControl a
   const res2 = validateAndParseSave(JSON.stringify(v2Empty));
   assert.equal(res2.ok, true);
   assert.equal(res2.migratedFrom, 2);
-  assert.equal(res2.data.version, 5);
+  assert.equal(res2.data.version, 6);
   assert.equal(res2.data.settings.blood, 'reduced');
   assert.equal(res2.data.settings.driveControl, 'steer_only');
   assert.equal(res2.data.settings.steerSensitivity, 100);
+  assert.deepEqual(res2.data.missions, { completedIds: [] });
   assert.deepEqual(res2.data.ownedVehicles, [{ vehicleId: 'starter', colorId: 'coral' }]);
   assert.deepEqual(res2.data.selectedVehicle, { vehicleId: 'starter', colorId: 'coral' });
 
@@ -127,7 +134,7 @@ test('v1, v2, v3, and v4 saves migrate cleanly to v5 with default driveControl a
   const res3 = validateAndParseSave(JSON.stringify(v3));
   assert.equal(res3.ok, true);
   assert.equal(res3.migratedFrom, 3);
-  assert.equal(res3.data.version, 5);
+  assert.equal(res3.data.version, 6);
   assert.equal(res3.data.settings.blood, 'reduced');
   assert.equal(res3.data.settings.aimToggle, false);
   assert.equal(res3.data.settings.driveControl, 'steer_only');
@@ -146,10 +153,26 @@ test('v1, v2, v3, and v4 saves migrate cleanly to v5 with default driveControl a
   const res4 = validateAndParseSave(JSON.stringify(v4));
   assert.equal(res4.ok, true);
   assert.equal(res4.migratedFrom, 4);
-  assert.equal(res4.data.version, 5);
+  assert.equal(res4.data.version, 6);
   assert.equal(res4.data.settings.blood, 'full');
   assert.equal(res4.data.settings.driveControl, 'steer_only');
   assert.equal(res4.data.settings.steerSensitivity, 100);
+
+  const v5 = {
+    version: 5,
+    seed: SAVE_SEED,
+    walletCents: 210000,
+    playTimeMs: 150000,
+    delivery: { runsCompleted: 3, runsFailed: 1, recentAgesSec: [5] },
+    settings: { lang: 'en', quality: 'high', sound: true, haptics: true, aimToggle: true, aimAssist: true, leftHanded: false, blood: 'off', driveControl: 'buttons', steerSensitivity: 110 },
+    ownedVehicles: [{ vehicleId: 'starter', colorId: 'coral' }],
+    selectedVehicle: { vehicleId: 'starter', colorId: 'coral' },
+  };
+  const res5 = validateAndParseSave(JSON.stringify(v5));
+  assert.equal(res5.ok, true);
+  assert.equal(res5.migratedFrom, 5);
+  assert.equal(res5.data.version, 6);
+  assert.deepEqual(res5.data.missions, { completedIds: [] });
 });
 
 test('import validation rejects malformed JSON, unknown vehicle IDs, invalid blood/driveControl/steerSensitivity, and duplicate entries', () => {
@@ -187,6 +210,10 @@ test('import validation rejects malformed JSON, unknown vehicle IDs, invalid blo
       ],
     }),
     JSON.stringify({ ...valid, selectedVehicle: { vehicleId: 'van', colorId: 'adriatic' } }),
+    JSON.stringify({ ...valid, missions: undefined }),
+    JSON.stringify({ ...valid, missions: { completedIds: 'mission_1' } }),
+    JSON.stringify({ ...valid, missions: { completedIds: ['mission_99'] } }),
+    JSON.stringify({ ...valid, missions: { completedIds: ['mission_1', 'mission_1'] } }),
   ];
 
   for (let i = 0; i < malformedCases.length; i++) {

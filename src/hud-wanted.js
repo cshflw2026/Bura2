@@ -235,6 +235,7 @@ export function stepLawSystem({
       resetDeliveryToIdle(delivery, false);
     }
     resetPlayerState(player);
+    player.activeCarKind = 'player';
     if (Math.hypot(car.x - player.x, car.z - player.z) < 3.2) {
       const sel = garage?.selectedVehicle;
       if (sel) spawnCarAtGarage(car, sel.vehicleId, sel.colorId);
@@ -247,7 +248,7 @@ export function stepLawSystem({
     lawHud.showPostWastedToast(fine);
     refreshHudMode(true);
     onPersistWallet?.();
-    return;
+    return 'wasted';
   }
 
   if (wanted.status === WANTED_STATES.BUSTED && wanted.outcomeTimer <= 0) {
@@ -255,11 +256,14 @@ export function stepLawSystem({
     completeBustedRespawn(wanted);
     resetCarState(car);
     resetPlayerState(player);
+    player.activeCarKind = 'player';
     resetPoliceState(police);
     Object.assign(camState, createOnFootCameraState(player, world.buildingBoxes, car, traffic));
     inputs.clear();
     lawHud.showPostBustToast(fine);
     refreshHudMode(true);
     onPersistWallet?.();
+    return 'busted';
   }
+  return null;
 }

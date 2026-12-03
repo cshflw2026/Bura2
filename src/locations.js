@@ -44,7 +44,10 @@ export function getLocationById(id) {
   return null;
 }
 
-export function getLocationAvailability(wanted, delivery) {
+export function getLocationAvailability(wanted, delivery, mission = null) {
+  if (mission && mission.status && mission.status !== 'IDLE' && mission.status !== 'COMPLETED') {
+    return { available: false, reasonKey: 'locationBlockedMission' };
+  }
   if (
     wanted &&
     wanted.status !== WANTED_STATES.CLEAN &&
@@ -69,7 +72,7 @@ const _nearbyScratch = {
   reasonKey: '',
 };
 
-export function findNearbyLocation(player, wanted, delivery) {
+export function findNearbyLocation(player, wanted, delivery, mission = null) {
   if (!player || player.mode !== 'ON_FOOT') return null;
   let best = null;
   let bestDistSq = Infinity;
@@ -84,7 +87,7 @@ export function findNearbyLocation(player, wanted, delivery) {
     }
   }
   if (!best) return null;
-  const avail = getLocationAvailability(wanted, delivery);
+  const avail = getLocationAvailability(wanted, delivery, mission);
   _nearbyScratch.location = best;
   _nearbyScratch.distSq = bestDistSq;
   _nearbyScratch.available = avail.available;

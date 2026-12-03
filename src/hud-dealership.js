@@ -13,6 +13,7 @@ export function createDealershipController({
   getWanted,
   getDelivery,
   getGarage,
+  getMission = null,
   onPurchaseSuccess,
   onModalChange,
 }) {
@@ -106,6 +107,7 @@ export function createDealershipController({
           vehicleId: id,
           colorId: chosenColor[id],
           delivery: getDelivery(),
+          mission: getMission ? getMission() : null,
         });
         if (res.ok) {
           feedbackKey = 'dealerBoughtToast';
@@ -169,6 +171,7 @@ export function createDealershipController({
         colorId: activeColor,
         wanted,
         delivery,
+        mission: getMission ? getMission() : null,
       });
       buyBtn.disabled = !check.ok;
       buyBtn.textContent = check.ok ? t(lang, 'dealerBuy') : t(lang, check.reasonKey);
@@ -203,6 +206,7 @@ export function createDealershipController({
       vehicleId: id,
       colorId: chosenColor[id],
       delivery: getDelivery(),
+      mission: getMission ? getMission() : null,
     });
     if (res.ok) {
       feedbackKey = 'dealerBoughtToast';

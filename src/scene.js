@@ -11,8 +11,10 @@ import { buildPolicePools } from './police-pools.js';
 import { TRAFFIC_CONFIG } from './traffic.js';
 import { PED_CONFIG } from './pedestrians.js';
 import { POLICE_CONFIG } from './police.js';
-import { buildDeliveryMarkers, buildLocationMarkers } from './delivery-markers.js';
+import { buildDeliveryMarkers, buildLocationMarkers, buildMissionMarkers } from './delivery-markers.js';
 import { WORLD_LOCATIONS } from './locations.js';
+import { MISSION_GIVER } from './mission-definitions.js';
+import { buildMissionRig } from './mission-rig.js';
 import { getQualitySpec } from './quality.js';
 import { createCombatFxPool } from './combat-fx.js';
 import { createBloodFxPool } from './blood-decals.js';
@@ -242,13 +244,16 @@ export async function createHarborScene(canvas) {
   scene.add(carRig.carRoot);
   const playerRig = buildPlayerRig({ charGltf, idleGltf, walkGltf, runGltf, skinTex });
   scene.add(playerRig.playerRoot);
+  const missionRig = buildMissionRig({ scene, carGltfs, paintBank, charGltf, idleGltf, walkGltf, skinTex });
   const ragdollRig = buildRagdollRigPool({
-    scene, charGltf, pedMats: agentPools.pedMats, officerMats: policePools.officerMats, playerMat: playerRig.skinMat,
+    scene, charGltf, pedMats: agentPools.pedMats, officerMats: policePools.officerMats,
+    playerMat: playerRig.skinMat, hostileMats: missionRig.hostileMats,
   });
   const combatFx = createCombatFxPool(scene);
   const bloodFx = createBloodFxPool(scene);
   const deliveryMarkers = buildDeliveryMarkers(scene);
   const locationMarkers = buildLocationMarkers(scene, WORLD_LOCATIONS);
+  const missionMarkers = buildMissionMarkers(scene, MISSION_GIVER);
   const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const harbor = await buildHarborEnvironment(
     scene,
@@ -323,7 +328,8 @@ export async function createHarborScene(canvas) {
     captureRagdollStartPose(body, kind, slotIdx) {
       const model = kind === 'player'
         ? playerRig.charModel
-        : (kind === 'police' ? policePools.getOfficerModel(slotIdx) : agentPools.getPedModel(slotIdx));
+        : (kind === 'police' ? policePools.getOfficerModel(slotIdx)
+          : (kind === 'hostile' ? missionRig.getHostileModel(slotIdx) : agentPools.getPedModel(slotIdx)));
       if (model) ragdollRig.captureStartPoseFromModel(body, model);
     },
     setNightMode, getNightMode: () => isNight,
@@ -356,11 +362,12 @@ export async function createHarborScene(canvas) {
       applyPixelRatio();
       renderer.setSize(window.innerWidth, window.innerHeight, false);
     },
-    syncFrame(car, player, traffic, pedestrians, police, camState, elapsed, dt, delivery = null, locationAvail = null, combat = null, ragdollPool = null) {
+    syncFrame(car, player, traffic, pedestrians, police, camState, elapsed, dt, delivery = null, locationAvail = null, combat = null, ragdollPool = null, mf = null) {
       carRig.sync(car, isNight);
       if (player) playerRig.sync(player, dt || 0, combat);
       agentPools.sync(traffic, pedestrians, isNight, dt || 0);
       policePools.sync(police, isNight, dt || 0);
+      if (mf) { missionRig.sync(mf.actors, mf.car, isNight, dt || 0); missionMarkers.sync(mf.mission, mf.target, elapsed, mf.dimGiver); }
       ragdollRig.sync(ragdollPool, activeQualitySpec.id);
       combatFx.step(dt || 0);
       bloodFx.step(dt || 0);
@@ -373,8 +380,9 @@ export async function createHarborScene(canvas) {
       sky.mesh.position.copy(camera.position);
       const activeSunDir = isNight ? NIGHT_PRESET.sunDir : GOLDEN_PRESET.sunDir;
       _sunOffset.copy(activeSunDir).multiplyScalar(95);
-      const focusX = player && player.visible ? player.x : car.x;
-      const focusZ = player && player.visible ? player.z : car.z;
+      const camCar = player && player.activeCarKind === 'mission' && mf?.car ? mf.car : car;
+      const focusX = player && player.visible ? player.x : camCar.x;
+      const focusZ = player && player.visible ? player.z : camCar.z;
       sunLight.target.position.set(focusX, 0, focusZ - 12);
       sunLight.position.copy(sunLight.target.position).add(_sunOffset);
       water.uniforms.uTime.value = elapsed;

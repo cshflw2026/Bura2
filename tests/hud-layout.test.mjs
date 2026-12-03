@@ -73,4 +73,10 @@ test('on-foot Aim button sits above & slightly right of move stick (>=56px, outs
   assert.ok(lh.named.moveStick.cx > lh.named.btnFire.cx);
   assert.ok(lh.named.btnAim.bottom < lh.named.moveStick.top);
   assert.ok(lh.named.btnAim.cx < lh.named.moveStick.cx, 'Mirrored Aim sits slightly left of mirrored stick center');
+
+  // Story / cutscene elements meet touch targets and avoid controls
+  assert.ok(rh.btnCutsceneSkip.width >= 44 && rh.btnCutsceneSkip.height >= 44);
+  assert.ok(rh.btnMissionAccept.height >= 44 && rh.btnMissionDecline.height >= 44);
+  assert.ok(rh.btnMissionRetry.height >= 44 && rh.btnMissionAbandon.height >= 44);
+  assert.ok(rh.subtitleBox.bottom <= rh.combatVitals.top);
 });

@@ -163,14 +163,14 @@ export function startEnterCar(player, car, camState) {
   return true;
 }
 
-export function startExitCar(player, car, camState, worldColliders, traffic = null, police = null) {
+export function startExitCar(player, car, camState, worldColliders, traffic = null, police = null, extraCar = null) {
   if (!canExitCar(player, car)) return false;
   car.speed = 0;
   car.braking = false;
   car.reversing = false;
 
   const doors = computeDoorPositions(car, player, _doorScratch);
-  const spot = findValidExitSpot(car, worldColliders, _exitScratch, traffic, police);
+  const spot = findValidExitSpot(car, worldColliders, _exitScratch, traffic, police, extraCar);
 
   player.mode = PLAYER_MODES.EXITING;
   player.visible = true;
@@ -194,7 +194,7 @@ export function startExitCar(player, car, camState, worldColliders, traffic = nu
   return true;
 }
 
-export function stepPlayerOnFoot(player, input, dt, car, worldColliders, traffic = null, police = null) {
+export function stepPlayerOnFoot(player, input, dt, car, worldColliders, traffic = null, police = null, extraCar = null) {
   const stepDt = dt > 0.05 ? 0.05 : dt < 0 ? 0 : dt;
   if (stepDt === 0) return;
 
@@ -253,14 +253,14 @@ export function stepPlayerOnFoot(player, input, dt, car, worldColliders, traffic
     player.z += Math.cos(player.heading) * player.speed * stepDt;
   }
 
-  resolvePlayerCollisions(player, car, worldColliders, traffic, police);
+  resolvePlayerCollisions(player, car, worldColliders, traffic, police, extraCar);
 
   const groundY = getGroundHeightAt(player.x, player.z) ?? 0.12;
   const yAlpha = 1 - Math.exp(-24 * stepDt);
   player.y += (groundY - player.y) * yAlpha;
 }
 
-export function stepPlayerTransition(player, dt, car, worldColliders, traffic = null, police = null) {
+export function stepPlayerTransition(player, dt, car, worldColliders, traffic = null, police = null, extraCar = null) {
   const stepDt = dt > 0.05 ? 0.05 : dt < 0 ? 0 : dt;
   player.transTime += stepDt;
   const raw = Math.min(1.0, player.transTime / PLAYER_CONFIG.transitionDuration);
@@ -295,7 +295,7 @@ export function stepPlayerTransition(player, dt, car, worldColliders, traffic = 
       player.mode = PLAYER_MODES.ON_FOOT;
       player.visible = true;
       player.speed = 0;
-      resolvePlayerCollisions(player, car, worldColliders, traffic, police);
+      resolvePlayerCollisions(player, car, worldColliders, traffic, police, extraCar);
       player.y = getGroundHeightAt(player.x, player.z) ?? 0.12;
     }
   }

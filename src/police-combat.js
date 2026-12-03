@@ -83,7 +83,7 @@ function stepDownedOfficer(officer, dt) {
   }
 }
 
-function buildOfficerShotDirection(ox, oy, oz, tx, ty, tz, rng, spreadDeg) {
+export function buildOfficerShotDirection(ox, oy, oz, tx, ty, tz, rng, spreadDeg) {
   let ax = tx - ox;
   let ay = ty - oy;
   let az = tz - oz;

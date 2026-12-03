@@ -72,7 +72,7 @@ export function resolvePlayerCarVsPolice(playerCar, police, outEvents = null, dt
  * Vehicle-to-pedestrian & vehicle-to-officer OBB pushout across player car, traffic, and police cruisers.
  * Moving hits >= 15 km/h with ragdoll callback trigger ragdoll knockdowns; slower hits keep flinch/stumble.
  */
-export function resolveCarsVsPedestrians(playerCar, traffic, pedestrians, outEvents = null, police = null, onCarRagdollHit = null) {
+export function resolveCarsVsPedestrians(playerCar, traffic, pedestrians, outEvents = null, police = null, onCarRagdollHit = null, extraCar = null, hostiles = null) {
   let flinches = 0;
   const r = PED_CONFIG.radius;
   const pSpec = playerCar ? getVehicleSpec(playerCar.vehicleId).handling : null;
@@ -172,13 +172,34 @@ export function resolveCarsVsPedestrians(playerCar, traffic, pedestrians, outEve
       }
     }
   }
+  if (onCarRagdollHit && hostiles) {
+    for (let i = 0; i < hostiles.length; i++) {
+      const h = hostiles[i];
+      if (!h.active || h.state === 'DOWNED') continue;
+      if (playerCar && pSpec && pushActorFromVehicle(h, 0.42, playerCar, pSpec) && Math.abs(playerCar.speed) >= CAR_RAGDOLL_SPEED_MS) {
+        playerCar.speed *= 0.72;
+        onCarRagdollHit('hostile', h, playerCar);
+        continue;
+      }
+      if (extraCar && extraCar.active !== false && extraCar !== playerCar &&
+          pushActorFromVehicle(h, 0.42, extraCar, getVehicleSpec(extraCar.vehicleId).handling) &&
+          Math.abs(extraCar.speed) >= CAR_RAGDOLL_SPEED_MS) {
+        extraCar.speed *= 0.72;
+        onCarRagdollHit('hostile', h, extraCar);
+      }
+    }
+  }
   return flinches;
 }
 
-function pushPlayerOutOfAllVehicles(player, r, playerCar, traffic, police) {
+function pushPlayerOutOfAllVehicles(player, r, playerCar, traffic, police, extraCar = null) {
   if (playerCar) {
     const ph = getVehicleSpec(playerCar.vehicleId).handling;
     pushActorFromVehicle(player, r, playerCar, ph);
+  }
+  if (extraCar && extraCar.active !== false && extraCar !== playerCar) {
+    const eh = getVehicleSpec(extraCar.vehicleId).handling;
+    pushActorFromVehicle(player, r, extraCar, eh);
   }
   if (traffic && traffic.pool) {
     for (let i = 0; i < traffic.pool.length; i++) {
@@ -213,7 +234,7 @@ function pushPlayerOutOfAllVehicles(player, r, playerCar, traffic, police) {
  * Push on-foot player cleanly out of all vehicles (player car, traffic, police cruisers) and pedestrians,
  * and ensure active officers stay outside all vehicle OBBs.
  */
-export function resolvePlayerVsAgents(player, traffic, pedestrians, police = null, playerCar = null) {
+export function resolvePlayerVsAgents(player, traffic, pedestrians, police = null, playerCar = null, extraCar = null) {
   const r = PLAYER_COLLISION_BOUNDS.radius;
 
   if (police && police.officers) {
@@ -239,7 +260,7 @@ export function resolvePlayerVsAgents(player, traffic, pedestrians, police = nul
   }
 
   if (!player || !player.visible) return;
-  pushPlayerOutOfAllVehicles(player, r, playerCar, traffic, police);
+  pushPlayerOutOfAllVehicles(player, r, playerCar, traffic, police, extraCar);
 
   if (pedestrians && pedestrians.pool) {
     const minD = 0.72;
@@ -276,6 +297,6 @@ export function resolvePlayerVsAgents(player, traffic, pedestrians, police = nul
       }
       clampActorWorld(p, PED_CONFIG.seaSideMinX, PED_CONFIG.townSideMaxX, PED_CONFIG.streetMinZ, PED_CONFIG.streetMaxZ);
     }
-    pushPlayerOutOfAllVehicles(player, r, playerCar, traffic, police);
+    pushPlayerOutOfAllVehicles(player, r, playerCar, traffic, police, extraCar);
   }
 }

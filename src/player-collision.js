@@ -131,7 +131,7 @@ export function pushFromBoxList(actor, boxes, r) {
   }
 }
 
-export function isSpotFree(x, z, radius, worldColliders, car, ignoreCar = false, traffic = null, police = null) {
+export function isSpotFree(x, z, radius, worldColliders, car, ignoreCar = false, traffic = null, police = null, extraCar = null) {
   if (getGroundHeightAt(x, z) === null) return false;
   if (
     x < PLAYER_COLLISION_BOUNDS.seaWallMinX ||
@@ -159,6 +159,10 @@ export function isSpotFree(x, z, radius, worldColliders, car, ignoreCar = false,
     const ch = getVehicleSpec(car.vehicleId).handling;
     if (isPointInVehicleOBB(x, z, car.x, car.z, car.heading, ch.halfW, ch.halfL, radius)) return false;
   }
+  if (extraCar && extraCar.active !== false && extraCar !== car) {
+    const eh = getVehicleSpec(extraCar.vehicleId).handling;
+    if (isPointInVehicleOBB(x, z, extraCar.x, extraCar.z, extraCar.heading, eh.halfW, eh.halfL, radius)) return false;
+  }
   if (traffic && traffic.pool) {
     for (let i = 0; i < traffic.pool.length; i++) {
       const c = traffic.pool[i];
@@ -178,12 +182,13 @@ export function isSpotFree(x, z, radius, worldColliders, car, ignoreCar = false,
   return true;
 }
 
-export function resolvePlayerCollisions(player, car, worldColliders, traffic = null, police = null) {
+export function resolvePlayerCollisions(player, car, worldColliders, traffic = null, police = null, extraCar = null) {
   const r = PLAYER_COLLISION_BOUNDS.radius;
   player.colliding = false;
   const boxes = worldColliders?.boxes;
   const circles = worldColliders?.circles;
   const carH = car ? getVehicleSpec(car.vehicleId).handling : null;
+  const extraH = extraCar && extraCar.active !== false && extraCar !== car ? getVehicleSpec(extraCar.vehicleId).handling : null;
   const copH = police ? getVehicleSpec('starter').handling : null;
 
   for (let pass = 0; pass < 2; pass++) {
@@ -191,6 +196,9 @@ export function resolvePlayerCollisions(player, car, worldColliders, traffic = n
     pushFromCircleList(player, circles, r);
     if (car && carH) {
       pushCircleOutOfOBB(player, r, car.x, car.z, car.heading, carH.halfW, carH.halfL);
+    }
+    if (extraCar && extraH) {
+      pushCircleOutOfOBB(player, r, extraCar.x, extraCar.z, extraCar.heading, extraH.halfW, extraH.halfL);
     }
     if (traffic && traffic.pool) {
       for (let i = 0; i < traffic.pool.length; i++) {
@@ -230,7 +238,7 @@ export function resolvePlayerCollisions(player, car, worldColliders, traffic = n
   }
 }
 
-export function findValidExitSpot(car, worldColliders, out = { x: 0, y: 0, z: 0, heading: 0, valid: false }, traffic = null, police = null) {
+export function findValidExitSpot(car, worldColliders, out = { x: 0, y: 0, z: 0, heading: 0, valid: false }, traffic = null, police = null, extraCar = null) {
   const sinH = Math.sin(car.heading);
   const cosH = Math.cos(car.heading);
 
@@ -239,7 +247,7 @@ export function findValidExitSpot(car, worldColliders, out = { x: 0, y: 0, z: 0,
     const lz = EXIT_CANDIDATES[i][1];
     const cx = car.x + cosH * lx + sinH * lz;
     const cz = car.z - sinH * lx + cosH * lz;
-    if (isSpotFree(cx, cz, PLAYER_COLLISION_BOUNDS.radius, worldColliders, car, false, traffic, police)) {
+    if (isSpotFree(cx, cz, PLAYER_COLLISION_BOUNDS.radius, worldColliders, car, false, traffic, police, extraCar)) {
       out.x = cx;
       out.z = cz;
       out.y = getGroundHeightAt(cx, cz) ?? 0.0;

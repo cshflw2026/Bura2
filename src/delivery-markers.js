@@ -139,3 +139,30 @@ export function buildLocationMarkers(scene, locations) {
     },
   };
 }
+
+export function buildMissionMarkers(scene, giver) {
+  const giverBeacon = createBeacon(giver ? giver.colorHex : 0xf4c542);
+  const targetBeacon = createBeacon(0xffd24a);
+  scene.add(giverBeacon.root, targetBeacon.root);
+
+  return {
+    sync(mission, target, elapsed, dimmedGiver = false) {
+      const isIdle = !mission || mission.status === 'IDLE';
+      if (isIdle && giver) {
+        giverBeacon.root.visible = true;
+        giverBeacon.root.position.set(giver.x, 0, giver.z);
+        animateBeacon(giverBeacon, elapsed, false, dimmedGiver);
+      } else {
+        giverBeacon.root.visible = false;
+      }
+
+      if (mission && mission.status === 'ACTIVE' && target && target.showBeacon !== false) {
+        targetBeacon.root.visible = true;
+        targetBeacon.root.position.set(target.x, 0, target.z);
+        animateBeacon(targetBeacon, elapsed + 0.4, true, false);
+      } else {
+        targetBeacon.root.visible = false;
+      }
+    },
+  };
+}

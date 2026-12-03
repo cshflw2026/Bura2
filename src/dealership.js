@@ -28,6 +28,7 @@ export function canPurchaseVehicle({
   colorId,
   wanted = null,
   delivery = null,
+  mission = null,
 }) {
   if (!isValidVehicleId(vehicleId) || !isValidVehicleColor(vehicleId, colorId)) {
     return { ok: false, reasonKey: 'dealerInvalidVehicle', priceCents: 0 };
@@ -37,7 +38,7 @@ export function canPurchaseVehicle({
     return { ok: false, reasonKey: 'dealerInvalidVehicle', priceCents: 0 };
   }
 
-  const avail = getLocationAvailability(wanted, delivery);
+  const avail = getLocationAvailability(wanted, delivery, mission);
   if (!avail.available) {
     return { ok: false, reasonKey: avail.reasonKey, priceCents: spec.priceCents };
   }
@@ -60,6 +61,7 @@ export function purchaseVehicle({
   vehicleId,
   colorId,
   delivery = null,
+  mission = null,
 }) {
   if (!wanted || !Array.isArray(ownedVehicles)) {
     return { ok: false, reasonKey: 'dealerInvalidVehicle', entry: null };
@@ -71,6 +73,7 @@ export function purchaseVehicle({
     colorId,
     wanted,
     delivery,
+    mission,
   });
   if (!check.ok) {
     return { ok: false, reasonKey: check.reasonKey, entry: null };

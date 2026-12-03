@@ -8,6 +8,7 @@ export function attachWindowDebugBridge({
   saveAdapter, syncSaveWarning, handleContextAction, applyTranslations,
   setPaused, dealershipUI, garageUI, getRenderCount, perfReport = null,
   getActiveRagdollsCount = () => 0,
+  mission = null, missionCar = null, cutscene = null, subtitles = null, missionLoop = null,
 }) {
   window.__LUKA_VALA__ = {
     getCar: () => car,
@@ -19,6 +20,10 @@ export function attachWindowDebugBridge({
     getCombat: () => combat,
     getDelivery: () => delivery,
     getGarage: () => garage,
+    getMission: () => mission,
+    getMissionCar: () => missionCar,
+    getCutscene: () => cutscene,
+    getSubtitles: () => subtitles,
     getMode: () => player.mode,
     getCamera: () => camState,
     getBuildingBoxes: () => world.buildingBoxes,
@@ -34,6 +39,7 @@ export function attachWindowDebugBridge({
     flushSaveNow: flushAndSync,
     simulateStorageFailure: (fail) => { saveAdapter.setSimulatedFailure(fail); syncSaveWarning(); },
     enterOrExit: handleContextAction,
+    offerMission: () => missionLoop?.offerFromGiver(),
     setNightMode: (night) => { world.setNightMode(night); applyTranslations(night); },
     setPaused,
     openDealership: () => dealershipUI.open(),

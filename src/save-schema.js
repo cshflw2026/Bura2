@@ -1,7 +1,6 @@
 /**
- * Pure versioned save schema (v5), v1/v2/v3/v4->v5 migration, strict import validation,
+ * Pure versioned save schema (v6), v1..v5->v6 migration, strict import validation,
  * and clamped simulation-time accumulation (max 50 ms per step, zero device clock reads).
- * Zero DOM, zero WebGL, zero per-frame allocations.
  */
 
 import { SAVE_SEED } from './rng.js';
@@ -10,15 +9,12 @@ import { DELIVERY_CONFIG } from './delivery.js';
 import { BLOOD_MODES, DEFAULT_BLOOD_MODE } from './blood-fx.js';
 import { DRIVE_CONTROL_SCHEMES, DEFAULT_DRIVE_CONTROL } from './input-mapper.js';
 import { STEERING_CONFIG, normalizeSteerSensitivity } from './steering.js';
-import {
-  getDefaultSelectedVehicle,
-  isValidVehicleId,
-  isValidVehicleColor,
-} from './vehicles.js';
+import { getDefaultSelectedVehicle, isValidVehicleId, isValidVehicleColor } from './vehicles.js';
 import { normalizeOwnedVehicles } from './garage.js';
+import { MISSION_ORDER } from './mission-definitions.js';
 
-export const PREVIOUS_SAVE_VERSION = 4;
-export const SAVE_SCHEMA_VERSION = 5;
+export const PREVIOUS_SAVE_VERSION = 5;
+export const SAVE_SCHEMA_VERSION = 6;
 export const MAX_TIME_STEP_MS = 50;
 
 export const VALID_LANGS = Object.freeze(['hr', 'en']);
@@ -67,6 +63,7 @@ export function createDefaultSaveData(overrides = {}) {
     },
     ownedVehicles: [{ ...starter }],
     selectedVehicle: { ...starter },
+    missions: { completedIds: [] },
   };
 }
 
@@ -119,6 +116,24 @@ function validateOwnedVehicleListStrict(rawList, allowEmptyMigration = false) {
   return { ok: true, list: out };
 }
 
+function validateMissionsBlockStrict(rawMissions, version) {
+  if (version < 6 && rawMissions === undefined) return { ok: true, completedIds: [] };
+  if (!isPlainObject(rawMissions)) return { ok: false, errorCode: 'invalid_type', detail: 'missions must be an object' };
+  const ids = rawMissions.completedIds;
+  if (!Array.isArray(ids)) return { ok: false, errorCode: 'invalid_type', detail: 'missions.completedIds must be an array' };
+  const seen = new Set();
+  const out = [];
+  for (let i = 0; i < ids.length; i++) {
+    const id = ids[i];
+    if (typeof id !== 'string' || !MISSION_ORDER.includes(id) || seen.has(id)) {
+      return { ok: false, errorCode: 'invalid_type', detail: `Invalid or duplicate completed mission id: ${id}` };
+    }
+    seen.add(id);
+    out.push(id);
+  }
+  return { ok: true, completedIds: out };
+}
+
 export function migrateSaveData(raw) {
   if (!isPlainObject(raw)) {
     return fail('invalid_structure', 'Root save payload must be an object');
@@ -140,6 +155,9 @@ export function migrateSaveData(raw) {
   }
   if (raw.version >= 3 && !('selectedVehicle' in raw)) {
     return fail('missing_field', 'Missing field: selectedVehicle');
+  }
+  if (raw.version >= 6 && !('missions' in raw)) {
+    return fail('missing_field', 'Missing field: missions');
   }
 
   if (!Number.isInteger(raw.seed) || raw.seed <= 0) return fail('invalid_type', 'seed must be a positive integer');
@@ -237,6 +255,9 @@ export function migrateSaveData(raw) {
     selectedVehicle = { vehicleId: sel.vehicleId, colorId: sel.colorId };
   }
 
+  const missionsRes = validateMissionsBlockStrict(raw.missions, raw.version);
+  if (!missionsRes.ok) return fail(missionsRes.errorCode, missionsRes.detail);
+
   return {
     ok: true,
     errorCode: '',
@@ -268,6 +289,7 @@ export function migrateSaveData(raw) {
       },
       ownedVehicles,
       selectedVehicle,
+      missions: { completedIds: missionsRes.completedIds },
     },
   };
 }
@@ -293,6 +315,7 @@ export function extractSaveSnapshot({
   settings,
   ownedVehicles = null,
   selectedVehicle = null,
+  completedMissionIds = null,
 }) {
   const base = createDefaultSaveData(settings);
   base.seed = Number.isInteger(seed) && seed > 0 ? seed : SAVE_SEED;
@@ -336,13 +359,21 @@ export function extractSaveSnapshot({
   ) {
     base.selectedVehicle = { vehicleId: selectedVehicle.vehicleId, colorId: selectedVehicle.colorId };
   }
+  if (Array.isArray(completedMissionIds)) {
+    const seenM = new Set();
+    for (let i = 0; i < completedMissionIds.length; i++) {
+      const id = completedMissionIds[i];
+      if (MISSION_ORDER.includes(id) && !seenM.has(id)) {
+        seenM.add(id);
+        base.missions.completedIds.push(id);
+      }
+    }
+  }
   return base;
 }
 
-export function applySaveToGameState(saveData, { wanted, delivery, garage = null }) {
-  if (wanted) {
-    wanted.walletCents = Math.max(0, Math.round(saveData.walletCents));
-  }
+export function applySaveToGameState(saveData, { wanted, delivery, garage = null, mission = null }) {
+  if (wanted) wanted.walletCents = Math.max(0, Math.round(saveData.walletCents));
   if (delivery) {
     const simSec = Math.max(0, saveData.playTimeMs * 0.001);
     delivery.simTime = simSec;
@@ -351,9 +382,7 @@ export function applySaveToGameState(saveData, { wanted, delivery, garage = null
     const restoredTimes = [];
     for (let i = 0; i < saveData.delivery.recentAgesSec.length; i++) {
       const age = saveData.delivery.recentAgesSec[i];
-      if (age >= 0 && age <= DELIVERY_CONFIG.diminishingWindowSec) {
-        restoredTimes.push(simSec - age);
-      }
+      if (age >= 0 && age <= DELIVERY_CONFIG.diminishingWindowSec) restoredTimes.push(simSec - age);
     }
     restoredTimes.sort((a, b) => a - b);
     delivery.completedSimTimes = restoredTimes;
@@ -362,5 +391,8 @@ export function applySaveToGameState(saveData, { wanted, delivery, garage = null
     garage.ownedVehicles = normalizeOwnedVehicles(saveData.ownedVehicles);
     const sel = saveData.selectedVehicle || getDefaultSelectedVehicle();
     garage.selectedVehicle = { vehicleId: sel.vehicleId, colorId: sel.colorId };
+  }
+  if (mission && saveData.missions) {
+    mission.completedIds = new Set(Array.isArray(saveData.missions.completedIds) ? saveData.missions.completedIds : []);
   }
 }
