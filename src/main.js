@@ -8,8 +8,10 @@ import { createCameraState, createOnFootCameraState } from './camera.js';
 import { DEFAULT_ROAD_GRAPH } from './road-graph.js';
 import { createUnstuckState, resetUnstuckState, stepUnstuckMonitor, recoverCarToNearestLane } from './unstuck.js';
 import { createHarborScene } from './scene.js';
-import { createQualityState, cycleQualityMode, setQualityMode, stepQualityHysteresis } from './quality.js';
+import { createQualityState, createResolutionScaleState, cycleQualityMode, detectTouchDevice, setQualityMode, stepQualityHysteresis, stepResolutionScale } from './quality.js';
 import { createInputController } from './touch-controls.js';
+import { cycleDriveControl } from './input-mapper.js';
+import { normalizeSteerSensitivity } from './steering.js';
 import { SAVE_SEED, createSeededRng } from './rng.js';
 import { createTrafficState, seedInitialTraffic, stepTraffic } from './traffic.js';
 import { resetIntersectionMutexState } from './traffic-mutex.js';
@@ -45,7 +47,7 @@ let currentLang = detectInitialLang();
 let paused = false;
 
 const el = collectHudElements();
-const _zeroInput = { moveX: 0, moveY: 0, sprint: false, aim: false, fire: false, reloadPressed: false, switchPressed: false, steer: 0, throttle: 0, brake: 0, lookDeltaYaw: 0, lookDeltaPitch: 0 };
+const _zeroInput = { moveX: 0, moveY: 0, sprint: false, aim: false, fire: false, reloadPressed: false, switchPressed: false, steer: 0, throttle: 0, brake: 0, steerSensitivity: 100, lookDeltaYaw: 0, lookDeltaPitch: 0 };
 const applyTranslations = (isNight) => applyHudTranslations(el, currentLang, isNight);
 const installHelper = createInstallHelper(el);
 
@@ -65,7 +67,8 @@ async function boot() {
   installHelper.updateUI();
 
   const world = await createHarborScene(el.canvas);
-  const qualityState = createQualityState(saveSettings.quality);
+  const qualityState = createQualityState(saveSettings.quality, null, { isTouchDevice: detectTouchDevice() });
+  const resScaleState = createResolutionScaleState();
   world.setQualityTier(qualityState.activeTier);
   world.setBloodMode(saveSettings.blood);
   const car = createCarState();
@@ -214,6 +217,8 @@ async function boot() {
     world.setQualityTier(setQualityMode(qualityState, saveSettings.quality).id);
     world.setBloodMode(saveSettings.blood);
     inputs?.setAimToggleMode(Boolean(saveSettings.aimToggle));
+    inputs?.setDriveControl(saveSettings.driveControl);
+    inputs?.setSteerSensitivity(saveSettings.steerSensitivity);
     resetWorldToSafeStart(false);
     if (keepVehicles) applySaveToGameState(keepVehicles, { wanted, delivery, garage });
     spawnCarAtGarage(car, garage.selectedVehicle.vehicleId, garage.selectedVehicle.colorId);
@@ -232,6 +237,8 @@ async function boot() {
     onAimModeToggle: () => { saveSettings.aimToggle = !saveSettings.aimToggle; inputs?.setAimToggleMode(saveSettings.aimToggle); flushAndSync(); },
     onAimAssistToggle: () => { saveSettings.aimAssist = saveSettings.aimAssist === false; flushAndSync(); },
     onLeftHandedToggle: () => { saveSettings.leftHanded = !saveSettings.leftHanded; syncAllHud(true); flushAndSync(); },
+    onDriveControlCycle: () => { saveSettings.driveControl = cycleDriveControl(saveSettings.driveControl); inputs?.setDriveControl(saveSettings.driveControl); syncAllHud(true); flushAndSync(); },
+    onSteerSensitivityChange: (pct) => { saveSettings.steerSensitivity = normalizeSteerSensitivity(pct); inputs?.setSteerSensitivity(saveSettings.steerSensitivity); flushAndSync(); },
     onSoundToggle: () => { saveSettings.sound = !saveSettings.sound; flushAndSync(); },
     onBloodCycle: () => { saveSettings.blood = cycleBloodMode(saveSettings.blood); world.setBloodMode(saveSettings.blood); flushAndSync(); },
     onImportSave: (data) => { playTimeMs = data.playTimeMs; applySettingsResetOrImport(data.settings, data); },
@@ -239,16 +246,11 @@ async function boot() {
     onOpenPerfReport: () => perfUI.show(),
   });
   perfUI = createPerfReportController({
-    getLang: () => currentLang,
-    getPerfState: () => perfReport,
+    getLang: () => currentLang, getPerfState: () => perfReport, onBackToSettings: () => settingsUI.showSettings(),
     getPerfMeta: () => ({
-      qualityTier: qualityState.activeTier,
-      dpr: world.getPixelRatio(),
-      drawCalls: world.renderer.info.render.calls,
-      triangles: world.renderer.info.render.triangles,
-      activeRagdolls: ragdollPool.activeCount,
+      qualityTier: qualityState.activeTier, dpr: world.getPixelRatio(), resScale: world.getResolutionScale(),
+      drawCalls: world.renderer.info.render.calls, triangles: world.renderer.info.render.triangles, activeRagdolls: ragdollPool.activeCount,
     }),
-    onBackToSettings: () => settingsUI.showSettings(),
   });
 
   function setPaused(nextPaused) {
@@ -265,6 +267,8 @@ async function boot() {
     else setPaused(!paused);
   });
   inputs.setAimToggleMode(Boolean(saveSettings.aimToggle));
+  inputs.setDriveControl(saveSettings.driveControl);
+  inputs.setSteerSensitivity(saveSettings.steerSensitivity);
   el.btnPause.addEventListener('click', () => setPaused(true));
   el.btnResume.addEventListener('click', () => setPaused(false));
   el.btnRestart.addEventListener('click', () => { resetWorldToSafeStart(true); setPaused(false); });
@@ -298,9 +302,7 @@ async function boot() {
     getActiveRagdollsCount: () => ragdollPool.activeCount,
   });
 
-  const onCarRagdollHit = (kind, target, veh) => spawnCarHitRagdoll({
-    ragdollPool, world, kind, target, veh, qualityTier: qualityState.activeTier,
-  });
+  const onCarRagdollHit = (kind, target, veh) => spawnCarHitRagdoll({ ragdollPool, world, kind, target, veh, qualityTier: qualityState.activeTier });
   let lastTime = performance.now();
   const startTime = lastTime;
   let emaFrameMs = 16.6;
@@ -352,7 +354,7 @@ async function boot() {
         onPlayerHit: (sx, sz) => combatHud.pushHitIndicator(sx - player.x, sz - player.z),
         onPersistWallet: flushAndSync,
       });
-      stepRagdollPool(ragdollPool, dt, world.worldColliders, car, traffic, police);
+      stepRagdollPool(ragdollPool, dt, world.worldColliders, car, traffic, police, qualityState.activeTier);
       stepDelivery(delivery, dt, player, car, wanted);
       const canUnstuck = stepUnstuckMonitor(unstuck, car, frameInput, dt, player.mode === PLAYER_MODES.DRIVING && !bustedLock);
       if (el.btnUnstuck && el.btnUnstuck.hidden === canUnstuck) el.btnUnstuck.hidden = !canUnstuck;
@@ -367,6 +369,7 @@ async function boot() {
     if (!modalOpen) {
       recordPerfFrame(perfReport, rawDtMs);
       if (!world.isSoftwareGl && stepQualityHysteresis(qualityState, emaFrameMs, dt)) world.setQualityTier(qualityState.activeTier);
+      if (!world.isSoftwareGl && stepResolutionScale(resScaleState, rawDtMs, dt)) world.setResolutionScale(resScaleState.scale);
     }
 
     if (isDebug && !modalOpen) {

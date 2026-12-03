@@ -1,5 +1,5 @@
 /**
- * Pure versioned save schema (v4), v1/v2/v3->v4 migration, strict import validation,
+ * Pure versioned save schema (v5), v1/v2/v3/v4->v5 migration, strict import validation,
  * and clamped simulation-time accumulation (max 50 ms per step, zero device clock reads).
  * Zero DOM, zero WebGL, zero per-frame allocations.
  */
@@ -8,6 +8,8 @@ import { SAVE_SEED } from './rng.js';
 import { WANTED_CONFIG } from './wanted.js';
 import { DELIVERY_CONFIG } from './delivery.js';
 import { BLOOD_MODES, DEFAULT_BLOOD_MODE } from './blood-fx.js';
+import { DRIVE_CONTROL_SCHEMES, DEFAULT_DRIVE_CONTROL } from './input-mapper.js';
+import { STEERING_CONFIG, normalizeSteerSensitivity } from './steering.js';
 import {
   getDefaultSelectedVehicle,
   isValidVehicleId,
@@ -15,8 +17,8 @@ import {
 } from './vehicles.js';
 import { normalizeOwnedVehicles } from './garage.js';
 
-export const PREVIOUS_SAVE_VERSION = 3;
-export const SAVE_SCHEMA_VERSION = 4;
+export const PREVIOUS_SAVE_VERSION = 4;
+export const SAVE_SCHEMA_VERSION = 5;
 export const MAX_TIME_STEP_MS = 50;
 
 export const VALID_LANGS = Object.freeze(['hr', 'en']);
@@ -36,6 +38,10 @@ export function createDefaultSaveData(overrides = {}) {
   const lang = VALID_LANGS.includes(overrides.lang) ? overrides.lang : 'hr';
   const quality = VALID_QUALITIES.includes(overrides.quality) ? overrides.quality : 'auto';
   const blood = BLOOD_MODES.includes(overrides.blood) ? overrides.blood : DEFAULT_BLOOD_MODE;
+  const driveControl = DRIVE_CONTROL_SCHEMES.includes(overrides.driveControl) ? overrides.driveControl : DEFAULT_DRIVE_CONTROL;
+  const steerSensitivity = overrides.steerSensitivity !== undefined
+    ? normalizeSteerSensitivity(overrides.steerSensitivity)
+    : STEERING_CONFIG.defaultSensitivityPct;
   const starter = getDefaultSelectedVehicle();
   return {
     version: SAVE_SCHEMA_VERSION,
@@ -52,10 +58,12 @@ export function createDefaultSaveData(overrides = {}) {
       quality,
       sound: false,
       haptics: true,
-      aimToggle: Boolean(overrides.aimToggle),
+      aimToggle: overrides.aimToggle !== undefined ? Boolean(overrides.aimToggle) : true,
       aimAssist: overrides.aimAssist !== false,
       leftHanded: Boolean(overrides.leftHanded),
       blood,
+      driveControl,
+      steerSensitivity,
     },
     ownedVehicles: [{ ...starter }],
     selectedVehicle: { ...starter },
@@ -194,6 +202,18 @@ export function migrateSaveData(raw) {
   if (st.blood !== undefined && !BLOOD_MODES.includes(st.blood)) {
     return fail('invalid_type', 'settings.blood must be off, reduced, or full');
   }
+  if (raw.version >= 5 && !DRIVE_CONTROL_SCHEMES.includes(st.driveControl)) {
+    return fail('invalid_type', 'settings.driveControl must be steer_only, steer_gas, or buttons');
+  }
+  if (st.driveControl !== undefined && !DRIVE_CONTROL_SCHEMES.includes(st.driveControl)) {
+    return fail('invalid_type', 'settings.driveControl must be steer_only, steer_gas, or buttons');
+  }
+  if (raw.version >= 5 && (typeof st.steerSensitivity !== 'number' || !Number.isFinite(st.steerSensitivity) || st.steerSensitivity < STEERING_CONFIG.minSensitivityPct || st.steerSensitivity > STEERING_CONFIG.maxSensitivityPct)) {
+    return fail('invalid_type', 'settings.steerSensitivity must be a number in [50, 150]');
+  }
+  if (st.steerSensitivity !== undefined && (typeof st.steerSensitivity !== 'number' || !Number.isFinite(st.steerSensitivity) || st.steerSensitivity < STEERING_CONFIG.minSensitivityPct || st.steerSensitivity > STEERING_CONFIG.maxSensitivityPct)) {
+    return fail('invalid_type', 'settings.steerSensitivity must be a number in [50, 150]');
+  }
 
   const starter = getDefaultSelectedVehicle();
   let ownedVehicles = [{ ...starter }];
@@ -237,10 +257,14 @@ export function migrateSaveData(raw) {
         quality: st.quality,
         sound: st.sound,
         haptics: st.haptics,
-        aimToggle: st.aimToggle === true,
+        aimToggle: st.aimToggle === undefined ? true : st.aimToggle === true,
         aimAssist: st.aimAssist !== false,
         leftHanded: st.leftHanded === true,
         blood: BLOOD_MODES.includes(st.blood) ? st.blood : DEFAULT_BLOOD_MODE,
+        driveControl: DRIVE_CONTROL_SCHEMES.includes(st.driveControl) ? st.driveControl : DEFAULT_DRIVE_CONTROL,
+        steerSensitivity: typeof st.steerSensitivity === 'number'
+          ? normalizeSteerSensitivity(st.steerSensitivity)
+          : STEERING_CONFIG.defaultSensitivityPct,
       },
       ownedVehicles,
       selectedVehicle,
@@ -300,6 +324,8 @@ export function extractSaveSnapshot({
     base.settings.aimAssist = settings.aimAssist !== false;
     base.settings.leftHanded = Boolean(settings.leftHanded);
     base.settings.blood = BLOOD_MODES.includes(settings.blood) ? settings.blood : DEFAULT_BLOOD_MODE;
+    base.settings.driveControl = DRIVE_CONTROL_SCHEMES.includes(settings.driveControl) ? settings.driveControl : DEFAULT_DRIVE_CONTROL;
+    base.settings.steerSensitivity = normalizeSteerSensitivity(settings.steerSensitivity);
   }
   base.ownedVehicles = normalizeOwnedVehicles(ownedVehicles);
   if (

@@ -129,11 +129,13 @@ export async function createHarborScene(canvas) {
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   let activeQualitySpec = getQualitySpec('high');
+  let resScale = 1.0;
   let appliedPixelRatio = 0;
 
   function applyPixelRatio() {
     const cap = isSoftwareGl ? Math.min(1.0, activeQualitySpec.dprCap) : activeQualitySpec.dprCap;
-    const target = Math.min(window.devicePixelRatio || 1, cap);
+    const base = Math.min(window.devicePixelRatio || 1, cap);
+    const target = Math.max(0.7, base * resScale);
     if (Math.abs(target - appliedPixelRatio) > 0.01) {
       appliedPixelRatio = target;
       renderer.setPixelRatio(target);
@@ -339,6 +341,15 @@ export async function createHarborScene(canvas) {
     },
     getQualityTier: () => activeQualitySpec.id,
     getPixelRatio: () => appliedPixelRatio,
+    setResolutionScale(nextScale) {
+      const clamped = Number.isFinite(nextScale) ? Math.max(0.7, Math.min(1.0, nextScale)) : 1.0;
+      if (Math.abs(clamped - resScale) > 0.005) {
+        resScale = clamped;
+        applyPixelRatio();
+      }
+      return resScale;
+    },
+    getResolutionScale: () => resScale,
     resize() {
       camera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
       camera.updateProjectionMatrix();

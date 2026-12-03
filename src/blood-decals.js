@@ -132,12 +132,14 @@ export function createBloodFxPool(scene) {
     state,
     setMode(mode) {
       currentMode = normalizeBloodMode(mode);
-      enforceBloodCaps(state, currentMode);
+      enforceBloodCaps(state, currentMode, currentQuality);
       syncMatrices();
     },
     getMode: () => currentMode,
     setQualityTier(tier) {
       currentQuality = tier || 'high';
+      enforceBloodCaps(state, currentMode, currentQuality);
+      syncMatrices();
     },
     spawnHit(x, y, z, groundY, dirX, dirZ, speedScale = 1) {
       return spawnBloodHit(state, {
@@ -148,7 +150,7 @@ export function createBloodFxPool(scene) {
       });
     },
     step(dt) {
-      stepBloodFxState(state, dt, currentMode);
+      stepBloodFxState(state, dt, currentMode, currentQuality);
       syncMatrices();
     },
     reset() {

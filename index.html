@@ -130,23 +130,40 @@
 
       <div class="hud-bottom">
         <div class="left-hud-slot">
-          <div id="foot-left-controls" class="control-cluster">
+          <div id="foot-left-controls" class="control-cluster foot-left-cluster">
+            <button id="btn-aim" class="hud-btn aim-btn foot-aim-left" type="button" aria-label="Ciljaj">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="6" />
+                <line x1="12" y1="2" x2="12" y2="6" />
+                <line x1="12" y1="18" x2="12" y2="22" />
+                <line x1="2" y1="12" x2="6" y2="12" />
+                <line x1="18" y1="12" x2="22" y2="12" />
+              </svg>
+              <span id="label-aim" class="btn-mini-label">Ciljaj</span>
+            </button>
             <div id="move-stick" class="move-stick" role="application" aria-label="Kretanje">
               <div id="move-knob" class="move-knob"></div>
             </div>
           </div>
 
-          <div id="drive-left-controls" class="control-cluster" hidden>
-            <button id="btn-left" class="hud-btn steer-btn" type="button" aria-label="Skreni lijevo">
-              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polyline points="15 18 9 12 15 6" />
-              </svg>
-            </button>
-            <button id="btn-right" class="hud-btn steer-btn" type="button" aria-label="Skreni desno">
-              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polyline points="9 18 15 12 9 6" />
-              </svg>
-            </button>
+          <div id="drive-left-controls" class="control-cluster drive-left-cluster" hidden>
+            <div id="drive-stick" class="move-stick drive-stick" role="application" aria-label="Upravljanje autom">
+              <div id="drive-stick-visual" class="stick-visual">
+                <div id="drive-knob" class="move-knob"></div>
+              </div>
+            </div>
+            <div id="drive-btn-group" class="drive-btn-group" hidden>
+              <button id="btn-left" class="hud-btn steer-btn" type="button" aria-label="Skreni lijevo">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="15 18 9 12 15 6" />
+                </svg>
+              </button>
+              <button id="btn-right" class="hud-btn steer-btn" type="button" aria-label="Skreni desno">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="9 18 15 12 9 6" />
+                </svg>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -172,15 +189,15 @@
               <span id="weapon-name" class="weapon-name">Vala 9</span>
               <span id="weapon-ammo" class="weapon-ammo">12 / 60</span>
             </div>
-            <div class="foot-action-grid">
-              <button id="btn-reload" class="hud-btn combat-sm-btn area-reload" type="button" aria-label="Napun.">
+            <div class="foot-top-row">
+              <button id="btn-reload" class="hud-btn combat-sm-btn" type="button" aria-label="Napun.">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M21 12a9 9 0 1 1-3-6.7L21 8" />
                   <polyline points="21 3 21 8 16 8" />
                 </svg>
                 <span id="label-reload" class="btn-mini-label">Napun.</span>
               </button>
-              <button id="btn-weapon" class="hud-btn combat-sm-btn area-weapon" type="button" aria-label="Oružje">
+              <button id="btn-weapon" class="hud-btn combat-sm-btn" type="button" aria-label="Oružje">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <polyline points="17 2 21 6 17 10" />
                   <path d="M3 6h18" />
@@ -189,24 +206,16 @@
                 </svg>
                 <span id="label-weapon" class="btn-mini-label">Oružje</span>
               </button>
-              <button id="btn-sprint" class="hud-btn sprint-btn area-sprint" type="button" aria-label="Trči">
+            </div>
+            <div class="foot-main-row">
+              <button id="btn-sprint" class="hud-btn sprint-btn" type="button" aria-label="Trči">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <polyline points="13 17 18 12 13 7" />
                   <polyline points="6 17 11 12 6 7" />
                 </svg>
                 <span id="label-sprint" class="pedal-label">Trči</span>
               </button>
-              <button id="btn-aim" class="hud-btn aim-btn area-aim" type="button" aria-label="Ciljaj">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
-                  <circle cx="12" cy="12" r="6" />
-                  <line x1="12" y1="2" x2="12" y2="6" />
-                  <line x1="12" y1="18" x2="12" y2="22" />
-                  <line x1="2" y1="12" x2="6" y2="12" />
-                  <line x1="18" y1="12" x2="22" y2="12" />
-                </svg>
-                <span id="label-aim" class="btn-mini-label">Ciljaj</span>
-              </button>
-              <button id="btn-fire" class="hud-btn fire-btn area-fire" type="button" aria-label="Pucaj">
+              <button id="btn-fire" class="hud-btn fire-btn" type="button" aria-label="Pucaj">
                 <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
                   <circle cx="12" cy="12" r="8" />
                   <circle cx="12" cy="12" r="2.2" fill="currentColor" />
@@ -255,9 +264,16 @@
             <button id="btn-sound" class="menu-btn" type="button">Zvuk: Isključen</button>
           </div>
           <div class="menu-row menu-row-3">
-            <button id="btn-aim-mode" class="menu-btn" type="button">Ciljanje: Drži</button>
+            <button id="btn-aim-mode" class="menu-btn" type="button">Ciljanje: Dodir</button>
             <button id="btn-aim-assist" class="menu-btn" type="button">Pomoć ciljanja: Uklj.</button>
             <button id="btn-left-handed" class="menu-btn" type="button">Raspored: Desnoruki</button>
+          </div>
+          <div class="menu-row menu-row-3">
+            <button id="btn-drive-control" class="menu-btn" type="button">Upravljanje autom: Joystick</button>
+            <div id="steer-sens-box" class="menu-slider-box">
+              <label id="label-steer-sens" class="menu-slider-label" for="range-steer-sens">Osjetljivost upravljanja: 100%</label>
+              <input id="range-steer-sens" class="menu-slider" type="range" min="50" max="150" step="5" value="100" />
+            </div>
           </div>
           <div class="menu-row menu-row-3">
             <button id="btn-blood" class="menu-btn" type="button">Krv: Smanjeno</button>
@@ -287,6 +303,7 @@
             <div class="perf-row"><span id="perf-lbl-p95" class="perf-label">95. percentil</span><span id="perf-val-p95" class="perf-val">0.0 ms</span></div>
             <div class="perf-row"><span id="perf-lbl-p99" class="perf-label">99. percentil</span><span id="perf-val-p99" class="perf-val">0.0 ms</span></div>
             <div class="perf-row"><span id="perf-lbl-worst" class="perf-label">Najgori okvir</span><span id="perf-val-worst" class="perf-val">0.0 ms</span></div>
+            <div class="perf-row"><span id="perf-lbl-over33" class="perf-label">Okviri > 33 ms</span><span id="perf-val-over33" class="perf-val">0.0%</span></div>
             <div class="perf-row"><span id="perf-lbl-quality" class="perf-label">Kvaliteta</span><span id="perf-val-quality" class="perf-val">-</span></div>
             <div class="perf-row"><span id="perf-lbl-dpr" class="perf-label">DPR</span><span id="perf-val-dpr" class="perf-val">1.00</span></div>
             <div class="perf-row"><span id="perf-lbl-draws" class="perf-label">Pozivi crtanja</span><span id="perf-val-draws" class="perf-val">0</span></div>

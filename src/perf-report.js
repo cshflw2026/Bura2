@@ -54,8 +54,10 @@ export function createPerfSummaryScratch() {
     p95Ms: 0,
     p99Ms: 0,
     worstMs: 0,
+    over33Pct: 0,
     qualityTier: 'high',
     dpr: 1,
+    resScale: 1,
     drawCalls: 0,
     triangles: 0,
     activeRagdolls: 0,
@@ -69,6 +71,7 @@ export function computePerfReport(state, meta = null, out = createPerfSummaryScr
 
   let n = 0;
   let sum = 0;
+  let over33 = 0;
   let oldestEnd = total;
   let oldestFrame = 0;
 
@@ -79,6 +82,7 @@ export function computePerfReport(state, meta = null, out = createPerfSummaryScr
     const v = state.frameMsBuf[idx];
     state.scratchSort[n] = v;
     sum += v;
+    if (v > 33.0) over33 += 1;
     oldestEnd = endT;
     oldestFrame = v;
     n += 1;
@@ -96,6 +100,7 @@ export function computePerfReport(state, meta = null, out = createPerfSummaryScr
     out.p95Ms = percentileFromSorted(slice, n, 0.95);
     out.p99Ms = percentileFromSorted(slice, n, 0.99);
     out.worstMs = slice[n - 1];
+    out.over33Pct = (over33 * 100) / n;
   } else {
     out.windowSec = 0;
     out.avgMs = 0;
@@ -103,10 +108,12 @@ export function computePerfReport(state, meta = null, out = createPerfSummaryScr
     out.p95Ms = 0;
     out.p99Ms = 0;
     out.worstMs = 0;
+    out.over33Pct = 0;
   }
 
   out.qualityTier = meta?.qualityTier || 'high';
   out.dpr = Number.isFinite(meta?.dpr) ? meta.dpr : 1;
+  out.resScale = Number.isFinite(meta?.resScale) ? meta.resScale : 1;
   out.drawCalls = Number.isFinite(meta?.drawCalls) ? meta.drawCalls : 0;
   out.triangles = Number.isFinite(meta?.triangles) ? meta.triangles : 0;
   out.activeRagdolls = Number.isFinite(meta?.activeRagdolls) ? meta.activeRagdolls : 0;
@@ -115,14 +122,16 @@ export function computePerfReport(state, meta = null, out = createPerfSummaryScr
 
 export function formatPerfReportText(summary, labels) {
   const s = summary || createPerfSummaryScratch();
+  const over33Lbl = labels.over33 || '>33 ms';
   return [
     labels.title,
     `${labels.avg}: ${s.avgMs.toFixed(2)} ms (${s.fps.toFixed(1)} FPS)`,
     `${labels.p95}: ${s.p95Ms.toFixed(2)} ms`,
     `${labels.p99}: ${s.p99Ms.toFixed(2)} ms`,
     `${labels.worst}: ${s.worstMs.toFixed(2)} ms`,
+    `${over33Lbl}: ${s.over33Pct.toFixed(1)}%`,
     `${labels.quality}: ${labels.qualityValue}`,
-    `${labels.dpr}: ${s.dpr.toFixed(2)}`,
+    `${labels.dpr}: ${s.dpr.toFixed(2)} (${Math.round(s.resScale * 100)}%)`,
     `${labels.draws}: ${Math.round(s.drawCalls)}`,
     `${labels.tris}: ${Math.round(s.triangles)}`,
     `${labels.ragdolls}: ${Math.round(s.activeRagdolls)}`,

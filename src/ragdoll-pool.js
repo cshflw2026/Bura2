@@ -24,7 +24,12 @@ import {
 } from './ragdoll-collision.js';
 
 export const RAGDOLL_POOL_SIZE = 12;
+export const RAGDOLL_TIER_CAPS = Object.freeze({ low: 6, medium: 8, high: 12 });
 export const RAGDOLL_SOLVER_BUDGET_MS = 1.5;
+
+export function getRagdollPoolLimit(qualityTier = 'high') {
+  return RAGDOLL_TIER_CAPS[qualityTier] || RAGDOLL_POOL_SIZE;
+}
 
 function shouldWakeFromVehicleList(x, z, list) {
   if (!list) return false;
@@ -116,9 +121,25 @@ function recountPool(pool) {
   pool.sleepingCount = sleeping;
 }
 
-export function acquireRagdollSlot(pool, preferredKind = 'ped') {
+export function enforceRagdollPoolCap(pool, qualityTier = 'high') {
+  if (!pool) return 0;
+  const cap = getRagdollPoolLimit(qualityTier);
   const bodies = pool.bodies;
-  for (let i = 0; i < bodies.length; i++) {
+  for (let i = cap; i < bodies.length; i++) {
+    if (bodies[i].active) {
+      bodies[i].active = false;
+      bodies[i].sleeping = false;
+      bodies[i].hasStartPose = false;
+    }
+  }
+  recountPool(pool);
+  return pool.activeCount;
+}
+
+export function acquireRagdollSlot(pool, preferredKind = 'ped', qualityTier = 'high') {
+  const bodies = pool.bodies;
+  const limit = Math.min(bodies.length, getRagdollPoolLimit(qualityTier));
+  for (let i = 0; i < limit; i++) {
     if (!bodies[i].active) return bodies[i];
   }
 
@@ -127,7 +148,7 @@ export function acquireRagdollSlot(pool, preferredKind = 'ped') {
   let bestActiveNonPlayer = null;
   let bestActiveAny = null;
 
-  for (let i = 0; i < bodies.length; i++) {
+  for (let i = 0; i < limit; i++) {
     const b = bodies[i];
     const isPlayer = b.kind === 'player' && preferredKind !== 'player';
     if (b.sleeping) {
@@ -151,7 +172,7 @@ export function acquireRagdollSlot(pool, preferredKind = 'ped') {
 }
 
 export function spawnRagdollFromTransform(pool, opts) {
-  const body = acquireRagdollSlot(pool, opts.kind || 'ped');
+  const body = acquireRagdollSlot(pool, opts.kind || 'ped', opts.qualityTier || 'high');
   const groundH = getGraphGroundHeightAt(pool._colContext.graph, opts.x, opts.z);
   const y = Number.isFinite(opts.y) ? opts.y : (groundH === null ? 0.0 : groundH);
 
@@ -251,12 +272,13 @@ function runPoolSubstep(pool, fixedDt) {
   }
 }
 
-export function stepRagdollPool(pool, rawDt, worldColliders = null, playerCar = null, traffic = null, police = null) {
+export function stepRagdollPool(pool, rawDt, worldColliders = null, playerCar = null, traffic = null, police = null, qualityTier = 'high') {
   if (!pool || !Number.isFinite(rawDt) || rawDt <= 0) {
     if (pool) pool.lastSolverMs = 0;
     return 0;
   }
 
+  enforceRagdollPoolCap(pool, qualityTier);
   const dt = Math.min(RAGDOLL_PHYSICS_CONFIG.maxAccumulatorSec, rawDt);
   const startMs = performance.now();
   pool.lastBudgetDeferred = false;

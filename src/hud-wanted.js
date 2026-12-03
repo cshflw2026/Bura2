@@ -47,6 +47,8 @@ export function collectHudElements() {
     healthValue: byId('health-value'), armorFill: byId('armor-fill'),
     btnContext: byId('btn-context'), labelContext: byId('label-context'),
     btnUnstuck: byId('btn-unstuck'), labelUnstuck: byId('label-unstuck'),
+    driveStick: byId('drive-stick'), driveStickVisual: byId('drive-stick-visual'),
+    driveKnob: byId('drive-knob'), driveBtnGroup: byId('drive-btn-group'),
     btnLeft: byId('btn-left'), btnRight: byId('btn-right'),
     btnGas: byId('btn-gas'), btnBrake: byId('btn-brake'),
     labelGas: byId('label-gas'), labelBrake: byId('label-brake'),
@@ -83,6 +85,7 @@ export function applyHudTranslations(el, lang, isNight) {
   if (el.labelWeapon) el.labelWeapon.textContent = t(lang, 'weaponSwitchBtn');
   if (el.btnUnstuck) el.btnUnstuck.setAttribute('aria-label', t(lang, 'unstuck'));
   if (el.labelUnstuck) el.labelUnstuck.textContent = t(lang, 'unstuck');
+  if (el.driveStick) el.driveStick.setAttribute('aria-label', t(lang, 'driveStickLabel'));
   el.btnLeft.setAttribute('aria-label', t(lang, 'steerLeft'));
   el.btnRight.setAttribute('aria-label', t(lang, 'steerRight'));
   el.btnGas.setAttribute('aria-label', t(lang, 'gas'));

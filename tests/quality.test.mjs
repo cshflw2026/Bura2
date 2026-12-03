@@ -8,6 +8,8 @@ import {
   setQualityMode,
   cycleQualityMode,
   stepQualityHysteresis,
+  createResolutionScaleState,
+  stepResolutionScale,
 } from '../src/quality.js';
 
 test('quality tiers expose expected DPR cap, shadow map size, and prop draw distance', () => {
@@ -31,24 +33,20 @@ test('auto quality steps down after >24ms sustained for 1s and steps up after <1
   const q = createQualityState('auto', 'high');
   assert.equal(q.activeTier, 'high');
 
-  // 0.9s above 24ms should NOT trigger downgrade yet
   for (let i = 0; i < 18; i++) {
     assert.equal(stepQualityHysteresis(q, 28, 0.05), false);
   }
   assert.equal(q.activeTier, 'high');
 
-  // Reaching 1.0s steps down high -> medium
   assert.equal(stepQualityHysteresis(q, 28, 0.05), false);
   assert.equal(stepQualityHysteresis(q, 28, 0.05), true);
   assert.equal(q.activeTier, 'medium');
 
-  // During 10s cooldown even severe slowdowns must NOT downgrade again
   for (let i = 0; i < 199; i++) {
     assert.equal(stepQualityHysteresis(q, 35, 0.05), false);
   }
   assert.equal(q.activeTier, 'medium');
 
-  // Finish cooldown (0.05s left -> 200th step finishes cooldown), then 1s sustained >24ms -> low
   assert.equal(stepQualityHysteresis(q, 35, 0.05), false);
   let downgraded = false;
   for (let i = 0; i < 22; i++) {
@@ -57,19 +55,16 @@ test('auto quality steps down after >24ms sustained for 1s and steps up after <1
   assert.equal(downgraded, true);
   assert.equal(q.activeTier, 'low');
 
-  // Clear 10s cooldown with fast frames, then test 5s <14ms step up
   for (let i = 0; i < 200; i++) {
     assert.equal(stepQualityHysteresis(q, 10, 0.05), false);
   }
   assert.equal(q.activeTier, 'low');
 
-  // 4.9s <14ms should not upgrade yet
   for (let i = 0; i < 98; i++) {
     assert.equal(stepQualityHysteresis(q, 10, 0.05), false);
   }
   assert.equal(q.activeTier, 'low');
 
-  // Next steps reach 5.0s -> upgrades low -> medium
   let upgraded = false;
   for (let i = 0; i < 4; i++) {
     if (stepQualityHysteresis(q, 10, 0.05)) upgraded = true;
@@ -78,11 +73,84 @@ test('auto quality steps down after >24ms sustained for 1s and steps up after <1
   assert.equal(q.activeTier, 'medium');
 });
 
+test('touch auto quality starts at medium, recovers in 10s, never exceeds medium, while manual high unlocks high', () => {
+  const q = createQualityState('auto', null, { isTouchDevice: true });
+  assert.equal(q.activeTier, 'medium');
+
+  // Even 30s of ultra-fast 8ms frames must NEVER upgrade auto above medium on touch
+  for (let i = 0; i < 600; i++) {
+    assert.equal(stepQualityHysteresis(q, 8, 0.05), false);
+  }
+  assert.equal(q.activeTier, 'medium');
+
+  // Slowdown drops medium -> low after 1s
+  for (let i = 0; i < 22; i++) stepQualityHysteresis(q, 30, 0.05);
+  assert.equal(q.activeTier, 'low');
+
+  // Clear 10s cooldown, then verify 5s is NOT enough on touch (needs 10s)
+  for (let i = 0; i < 200; i++) stepQualityHysteresis(q, 10, 0.05);
+  for (let i = 0; i < 195; i++) { // 9.75s < 10s
+    assert.equal(stepQualityHysteresis(q, 10, 0.05), false);
+  }
+  assert.equal(q.activeTier, 'low');
+
+  let upgradedAt10s = false;
+  for (let i = 0; i < 10; i++) {
+    if (stepQualityHysteresis(q, 10, 0.05)) upgradedAt10s = true;
+  }
+  assert.equal(upgradedAt10s, true);
+  assert.equal(q.activeTier, 'medium');
+
+  // User explicitly selecting high overrides cap
+  setQualityMode(q, 'high');
+  assert.equal(q.activeTier, 'high');
+});
+
+test('dynamic resolution scaling stays in [0.7, 1.0], ignores noise, and obeys >=3s cooldown', () => {
+  const drs = createResolutionScaleState();
+  assert.equal(drs.scale, 1.0);
+
+  // Synthetic noisy pattern does not trigger drops
+  const noise = [12, 26, 17, 25, 14, 19, 24, 15, 18];
+  let noiseChanges = 0;
+  for (let i = 0; i < 1200; i++) {
+    if (stepResolutionScale(drs, noise[i % noise.length], 1 / 60)) noiseChanges += 1;
+  }
+  assert.equal(noiseChanges, 0);
+  assert.equal(drs.scale, 1.0);
+
+  // Sustained slow frames drop smoothly down to floor 0.7 with >=3s cooldown between steps
+  let simTime = 0;
+  let lastChange = -999;
+  for (let i = 0; i < 600; i++) { // 30s at 30ms
+    const dt = 0.05;
+    simTime += dt;
+    if (stepResolutionScale(drs, 30, dt)) {
+      if (lastChange >= 0) {
+        assert.ok(simTime - lastChange >= 3.0 - 1e-6, `DRS changed too fast: ${simTime - lastChange}s`);
+      }
+      lastChange = simTime;
+    }
+    assert.ok(drs.scale >= 0.7 && drs.scale <= 1.0);
+  }
+  assert.equal(drs.scale, 0.7);
+
+  // Sustained fast frames recover back toward 1.0 respecting cooldown
+  for (let i = 0; i < 1200; i++) {
+    const dt = 0.05;
+    simTime += dt;
+    if (stepResolutionScale(drs, 10, dt)) {
+      assert.ok(simTime - lastChange >= 3.0 - 1e-6);
+      lastChange = simTime;
+    }
+  }
+  assert.equal(drs.scale, 1.0);
+});
+
 test('auto quality hysteresis never oscillates on synthetic noise or boundary chatter', () => {
   const q = createQualityState('auto', 'medium');
   let changes = 0;
 
-  // 60 seconds of synthetic noisy frame times alternating across thresholds & deadband
   const pattern = [11, 27, 19, 25, 13, 24.5, 13.5, 18, 29, 12, 20, 15];
   for (let i = 0; i < 3600; i++) {
     const ms = pattern[i % pattern.length];
@@ -90,14 +158,12 @@ test('auto quality hysteresis never oscillates on synthetic noise or boundary ch
   }
   assert.equal(changes, 0, `Expected zero oscillation changes on noisy pattern, got ${changes}`);
 
-  // Also test boundary chatter right around 24ms and 14ms with step-down + recovery cooldown
   let simTime = 0;
   let lastChangeAt = -999;
   const q2 = createQualityState('auto', 'high');
   for (let step = 0; step < 3600; step++) {
     const dt = 0.05;
     simTime += dt;
-    // Burst of 1.5s slow frames every 6s (cannot oscillate faster than cooldownSec=10s)
     const cycle = simTime % 18;
     const ms = cycle < 2.0 ? 28 : cycle < 8.0 ? 11 : 19;
     if (stepQualityHysteresis(q2, ms, dt)) {
@@ -111,7 +177,6 @@ test('auto quality hysteresis never oscillates on synthetic noise or boundary ch
     }
   }
 
-  // Manual lock ignores frame times
   setQualityMode(q2, 'low');
   for (let i = 0; i < 200; i++) {
     assert.equal(stepQualityHysteresis(q2, 8, 0.05), false);

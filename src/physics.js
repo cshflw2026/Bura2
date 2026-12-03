@@ -5,6 +5,7 @@
 
 import { DEFAULT_ROAD_GRAPH, clampPointToPolyList } from './road-graph.js';
 import { getVehicleSpec, getDefaultSelectedVehicle } from './vehicles.js';
+import { stepCarSteering } from './steering.js';
 
 export const WORLD_BOUNDS = {
   roadMinX: -4.1,
@@ -96,9 +97,7 @@ export function stepCarPhysics(car, input, dt, obstacles) {
   if (stepDt === 0) return;
 
   const h = getVehicleSpec(car.vehicleId).handling;
-  const targetSteer = input.steer * h.maxSteer;
-  const steerBlend = 1 - Math.exp(-h.steerSpeed * stepDt);
-  car.steerAngle += (targetSteer - car.steerAngle) * steerBlend;
+  const effectiveSteer = stepCarSteering(car, input.steer, h, stepDt, input.steerSensitivity);
 
   const prevSpeed = car.speed;
   let accel = 0;
@@ -144,9 +143,6 @@ export function stepCarPhysics(car, input, dt, obstacles) {
   if (car.speed > h.maxForwardSpeed) car.speed = h.maxForwardSpeed;
   if (car.speed < h.maxReverseSpeed) car.speed = h.maxReverseSpeed;
 
-  const speedRatio = Math.abs(car.speed) / h.maxForwardSpeed;
-  const speedAtten = Math.max(0.18, Math.min(0.55, 0.35 / h.grip));
-  const effectiveSteer = car.steerAngle * (1.0 - speedAtten * speedRatio);
   if (Math.abs(car.speed) > 0.08) {
     const angularVel = (car.speed / h.wheelbase) * Math.tan(effectiveSteer);
     car.heading += angularVel * stepDt;

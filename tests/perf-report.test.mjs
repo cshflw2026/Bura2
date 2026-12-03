@@ -19,6 +19,7 @@ test('perf report computes exact average, FPS, p95, p99, and worst frame ms on s
   const rep = computePerfReport(state, {
     qualityTier: 'medium',
     dpr: 1.25,
+    resScale: 0.85,
     drawCalls: 112,
     triangles: 98400,
     activeRagdolls: 5,
@@ -30,8 +31,10 @@ test('perf report computes exact average, FPS, p95, p99, and worst frame ms on s
   assert.equal(rep.p95Ms, 95);
   assert.equal(rep.p99Ms, 99);
   assert.equal(rep.worstMs, 100);
+  assert.equal(rep.over33Pct, 67);
   assert.equal(rep.qualityTier, 'medium');
   assert.equal(rep.dpr, 1.25);
+  assert.equal(rep.resScale, 0.85);
   assert.equal(rep.drawCalls, 112);
   assert.equal(rep.triangles, 98400);
   assert.equal(rep.activeRagdolls, 5);
@@ -42,6 +45,7 @@ test('perf report computes exact average, FPS, p95, p99, and worst frame ms on s
     p95: '95. percentil',
     p99: '99. percentil',
     worst: 'Najgori okvir',
+    over33: 'Okviri > 33 ms',
     quality: 'Kvaliteta',
     qualityValue: 'Srednja',
     dpr: 'DPR',
@@ -52,6 +56,8 @@ test('perf report computes exact average, FPS, p95, p99, and worst frame ms on s
   assert.match(text, /95\.00 ms/);
   assert.match(text, /99\.00 ms/);
   assert.match(text, /100\.00 ms/);
+  assert.match(text, /Okviri > 33 ms: 67\.0%/);
+  assert.match(text, /85%/);
   assert.match(text, /Aktivni ragdollovi: 5/);
 });
 

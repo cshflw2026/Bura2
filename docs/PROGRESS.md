@@ -250,7 +250,20 @@ Measured over 120 steps (`dt = 1/60 s`, `starter` unless noted; position `(x, z)
   - Passed `10,800`-step (3-minute) chaotic stress test (`0` `NaN`s, `<= 12` ragdolls, `0` below-ground/inside-building particles, blood caps enforced, `12`-ragdoll solver avg `<= 1.5 ms`), full `npm test` (`102/102`), `npm run validate`, `compile_applet`, and `lint_applet`.
 - **Sandbox limitation**: Real-phone hardware FPS & live headless Chromium screenshots (`scripts/capture-screens.mjs`, `playwright` not installed) remain unverified in browser.
 
-
-
-
-
+## Touch Controls, Vehicle Joystick & Mobile Performance Safety (Steps 1–7)
+- **Step 1–2 — On-Foot Left-Side Aim & Tap Default (`src/hud-layout.js`, `src/touch-controls.js`, `src/i18n.js`, `src/save-schema.js`, `index.html`, `styles/app.css`, `tests/hud-layout.test.mjs`)**:
+  - Added pure `computeHudLayout()` verifying `>= 44×44 px` touch targets, safe-area inset clearance, zero overlaps, and Aim outside the move stick drag radius across 4 phone sizes (`568×320`, `667×375`, `844×390`, `915×412`) + left-handed mirroring.
+  - Moved `#btn-aim` (`56×56 px`) into `#foot-left-controls` (`left: 90px; bottom: 112px`) above and slightly right of `#move-stick`; reorganized right-side on-foot cluster into `.foot-top-row` (`Napuni`, `Oružje`, `Trči`) and `.foot-main-row` (`Uđi/Garaža/Autosalon`, `Pucaj`), and defaulted Aim mode to **TOGGLE** (`aimToggle: true`, `"Ciljanje: Dodir"` / `"Aim: Tap"`).
+- **Step 3 — Vehicle Analog Steering Model (`src/steering.js`, `src/physics.js`, `tests/steering.test.mjs`)**:
+  - Added pure steering response: `8%` deadzone, monotonic odd-symmetric `x^1.5` curve, `50–150%` sensitivity scaling (default `100%`), speed scaling from `100%` at standstill to `35%` at top speed, rise rate `<= 6.0/s` capped by `handling.steerSpeed`, return-to-center `10.0/s` (`< 0.5 s` release), and light lateral stability assist while preserving all 5 cars' rated speeds, acceleration, and grip (`tests/vehicles.test.mjs`).
+- **Step 4–5 — Multi-Touch Input Mapper, Vehicle Joystick & Settings UI (`src/input-mapper.js`, `src/touch-controls.js`, `src/hud-settings.js`, `src/hud-wanted.js`, `src/main.js`, `index.html`, `styles/app.css`, `tests/input-mapper.test.mjs`)**:
+  - Extracted pure 16-slot `pointerId` tracker (`input-mapper.js`) supporting floating `moveStick` & `driveStick`, 3 driving control schemes (`steer_only` default: left `#drive-stick` + right `Gas`/`Kočnica`; `steer_gas`: left stick steer+throttle/reverse + right `Kočnica`; `buttons`: classic `◀`/`▶`), and clean pointer isolation across Aim + Move + Fire, Drive Stick + Gas/Brake, pause, blur, and Enter/Exit transitions.
+  - Added `"Upravljanje autom"` (`#btn-drive-control`) and Steering Sensitivity slider (`50–150%`, `#input-steer-sens`) in a compact non-scrolling Settings modal (`844×390`).
+- **Step 6 — Save Schema v5 (`src/save-schema.js`, `tests/save.test.mjs`, `scripts/capture-screens.mjs`)**:
+  - Bumped `SAVE_SCHEMA_VERSION = 5` (`settings.aimToggle` default `true`, `settings.driveControl` default `'steer_only'`, `settings.steerSensitivity` default `100`), migrating v1/v2/v3/v4 saves and rejecting invalid `driveControl` or out-of-range sensitivity on import.
+- **Step 7 — Mobile Performance Safety & 3-Minute Stress Check (`src/quality.js`, `src/scene.js`, `src/ragdoll-pool.js`, `src/blood-fx.js`, `src/blood-decals.js`, `src/perf-report.js`, `src/hud-perf.js`, `src/main.js`, `sw.js`, `tests/quality.test.mjs`, `tests/perf-report.test.mjs`, `tests/input-perf-stress.test.mjs`)**:
+  - Touch devices start Auto quality at `'medium'`, require `10 s` `< 14 ms` before stepping up, and never auto-exceed `'medium'` (manual `'high'` still unlocks High).
+  - Scaled ragdoll pool caps (`low: 6`, `medium: 8`, `high: 12`) and blood particle/decal caps (`low` reduced `10/4` & full `24/10`; `medium` reduced `16/6` & full `40/16`; `high` reduced `24/8` & full `64/24`).
+  - Added Dynamic Resolution Scaling (`0.70–1.00`, `1.0 s` down / `4.0 s` up / `3.0 s` cooldown) and `Okviri > 33 ms` (`Frames > 33 ms`) + resolution scale `%` in Performance Report.
+  - Updated `sw.js` precache manifest; verified `116/116` `npm test` (including 10,800-step 3-minute stress simulation), `npm run validate` (all `src/*.js` < 400 lines, max `394`), `npm run build`, `compile_applet`, and `lint_applet`.
+- **Sandbox limitation**: Real-phone hardware touch feel/FPS and Playwright Chromium screenshots (`scripts/capture-screens.mjs`, `playwright` not installed) remain unverified in browser.

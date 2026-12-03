@@ -54,14 +54,20 @@ export function getBloodBudget(mode, qualityTier = 'high') {
   if (m === 'off') {
     return { mode: 'off', maxParticles: 0, maxDecals: 0, perHitParticles: 0, decalLifetimeSec: 0, fadeSec: 0 };
   }
+  let maxParticles = spec.maxParticles;
+  let maxDecals = spec.maxDecals;
   let perHit = spec.perHitParticles;
-  if (m === 'full' && qualityTier === 'low') perHit = 5;
-  else if (m === 'full' && qualityTier === 'medium') perHit = 6;
-  else if (m === 'reduced' && qualityTier === 'low') perHit = 2;
+  if (m === 'full') {
+    if (qualityTier === 'low') { maxParticles = 24; maxDecals = 10; perHit = 5; }
+    else if (qualityTier === 'medium') { maxParticles = 40; maxDecals = 16; perHit = 6; }
+  } else if (m === 'reduced') {
+    if (qualityTier === 'low') { maxParticles = 10; maxDecals = 4; perHit = 2; }
+    else if (qualityTier === 'medium') { maxParticles = 16; maxDecals = 6; perHit = 3; }
+  }
   return {
     mode: m,
-    maxParticles: spec.maxParticles,
-    maxDecals: spec.maxDecals,
+    maxParticles,
+    maxDecals,
     perHitParticles: perHit,
     decalLifetimeSec: spec.decalLifetimeSec,
     fadeSec: spec.fadeSec,
@@ -144,8 +150,8 @@ function trimPoolToCap(pool, cap) {
   return activeCount;
 }
 
-export function enforceBloodCaps(state, mode = DEFAULT_BLOOD_MODE) {
-  const spec = BLOOD_CAPS[normalizeBloodMode(mode)];
+export function enforceBloodCaps(state, mode = DEFAULT_BLOOD_MODE, qualityTier = 'high') {
+  const spec = getBloodBudget(mode, qualityTier);
   state.activeParticles = trimPoolToCap(state.particles, spec.maxParticles);
   state.activeDecals = trimPoolToCap(state.decals, spec.maxDecals);
 }
@@ -163,7 +169,7 @@ export function spawnBloodHit(state, {
 }) {
   if (!state) return { spawnedParticles: 0, spawnedDecal: false, neutralDust: true };
   const budget = getBloodBudget(mode, qualityTier);
-  enforceBloodCaps(state, budget.mode);
+  enforceBloodCaps(state, budget.mode, qualityTier);
 
   if (budget.mode === 'off') {
     return { spawnedParticles: 0, spawnedDecal: false, neutralDust: true };
@@ -219,17 +225,17 @@ export function spawnBloodHit(state, {
     spawnedDecal = true;
   }
 
-  enforceBloodCaps(state, budget.mode);
+  enforceBloodCaps(state, budget.mode, qualityTier);
   return { spawnedParticles, spawnedDecal, neutralDust: false };
 }
 
-export function stepBloodFxState(state, dt, mode = DEFAULT_BLOOD_MODE) {
+export function stepBloodFxState(state, dt, mode = DEFAULT_BLOOD_MODE, qualityTier = 'high') {
   if (!state) return;
   const stepDt = Number.isFinite(dt) && dt > 0 ? Math.min(0.05, dt) : 0;
-  const budget = getBloodBudget(mode);
+  const budget = getBloodBudget(mode, qualityTier);
 
   if (budget.mode === 'off') {
-    enforceBloodCaps(state, 'off');
+    enforceBloodCaps(state, 'off', qualityTier);
     return;
   }
 

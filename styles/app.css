@@ -617,38 +617,59 @@ body {
 .weapon-name { color: var(--accent-gold); }
 .weapon-ammo { color: var(--text-light); }
 
-.foot-action-grid {
-  display: grid;
-  grid-template-columns: 46px 46px 54px;
-  grid-template-rows: 46px 74px;
-  grid-template-areas:
-    "reload weapon sprint"
-    "aim fire fire";
-  align-items: end;
-  justify-items: center;
-  gap: 8px;
+.foot-left-cluster {
+  position: relative;
+  width: 146px;
+  height: 168px;
 }
 
-.hud.is-left-handed .foot-action-grid {
-  grid-template-columns: 54px 46px 46px;
-  grid-template-areas:
-    "sprint weapon reload"
-    "fire fire aim";
+.foot-left-cluster .move-stick {
+  position: absolute;
+  left: 0;
+  bottom: 0;
 }
 
-.area-reload { grid-area: reload; }
-.area-weapon { grid-area: weapon; }
-.area-sprint { grid-area: sprint; }
-.area-aim { grid-area: aim; justify-self: end; }
-.area-fire { grid-area: fire; justify-self: end; }
-.hud.is-left-handed .area-aim { justify-self: start; }
-.hud.is-left-handed .area-fire { justify-self: start; }
+.hud.is-left-handed .foot-left-cluster .move-stick {
+  left: auto;
+  right: 0;
+}
+
+.foot-aim-left {
+  position: absolute;
+  left: 90px;
+  bottom: 112px;
+}
+
+.hud.is-left-handed .foot-aim-left {
+  left: auto;
+  right: 90px;
+}
+
+.foot-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+.foot-main-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+.hud.is-left-handed .foot-top-row,
+.hud.is-left-handed .foot-main-row {
+  flex-direction: row-reverse;
+  justify-content: flex-start;
+}
 
 .combat-sm-btn {
-  min-width: 46px;
-  min-height: 46px;
-  width: 46px;
-  height: 46px;
+  min-width: 48px;
+  min-height: 48px;
+  width: 48px;
+  height: 48px;
   border-radius: 13px;
   flex-direction: column;
   gap: 1px;
@@ -662,8 +683,8 @@ body {
 }
 
 .aim-btn {
-  width: 54px;
-  height: 54px;
+  width: 56px;
+  height: 56px;
   border-radius: 50%;
   flex-direction: column;
   gap: 2px;
@@ -696,6 +717,28 @@ body {
   border-color: rgba(235, 179, 118, 0.72);
 }
 
+.drive-btn-group {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.drive-btn-group[hidden],
+.drive-stick[hidden] {
+  display: none;
+}
+
+.stick-visual {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  border: 1px dashed rgba(255, 240, 214, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
 .move-knob {
   width: 44px;
   height: 44px;
@@ -707,8 +750,8 @@ body {
 }
 
 .sprint-btn {
-  width: 54px;
-  height: 54px;
+  width: 56px;
+  height: 56px;
   border-radius: 50%;
   flex-direction: column;
   gap: 1px;
@@ -785,7 +828,7 @@ body {
   width: min(440px, 92vw);
   max-height: 92vh;
   overflow-y: auto;
-  padding: 14px 16px;
+  padding: 12px 14px;
   border-radius: 18px;
   background: var(--surface-panel);
   border: 1px solid var(--border-subtle);
@@ -797,21 +840,46 @@ body {
 .pause-view {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 .pause-view[hidden] { display: none; }
 .menu-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  gap: 7px;
 }
 .menu-row-3 {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
-.pause-title { margin: 0 0 2px; font-size: 19px; font-weight: 700; text-align: center; }
+.menu-slider-box {
+  grid-column: span 2;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.06);
+}
+.menu-slider-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-light);
+  white-space: nowrap;
+}
+.menu-slider {
+  flex: 1 1 auto;
+  min-width: 110px;
+  height: 28px;
+  accent-color: var(--accent-gold);
+  cursor: pointer;
+}
+.pause-title { margin: 0 0 2px; font-size: 18px; font-weight: 700; text-align: center; }
 .menu-btn {
   min-height: 44px;
-  padding: 8px 10px;
+  padding: 6px 10px;
   border-radius: 12px;
   border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.07);

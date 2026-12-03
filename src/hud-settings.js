@@ -23,6 +23,8 @@ export function createSettingsController({
   onAimModeToggle,
   onAimAssistToggle,
   onLeftHandedToggle,
+  onDriveControlCycle = null,
+  onSteerSensitivityChange = null,
   onSoundToggle,
   onBloodCycle = null,
   onImportSave,
@@ -40,6 +42,9 @@ export function createSettingsController({
     btnAimMode: byId('btn-aim-mode'),
     btnAimAssist: byId('btn-aim-assist'),
     btnLeftHanded: byId('btn-left-handed'),
+    btnDriveControl: byId('btn-drive-control'),
+    labelSteerSens: byId('label-steer-sens'),
+    rangeSteerSens: byId('range-steer-sens'),
     btnSound: byId('btn-sound'),
     btnBlood: byId('btn-blood'),
     btnExport: byId('btn-export'),
@@ -54,6 +59,12 @@ export function createSettingsController({
     feedback: byId('settings-feedback'),
     btnBack: byId('btn-settings-back'),
   };
+
+  function driveControlLabelKey(c) {
+    if (c === 'steer_gas') return 'driveControlSteerGas';
+    if (c === 'buttons') return 'driveControlButtons';
+    return 'driveControlSteerOnly';
+  }
 
   function bloodLabelKey(b) {
     if (b === 'off') return 'bloodOff';
@@ -85,6 +96,10 @@ export function createSettingsController({
     if (dom.btnAimMode) dom.btnAimMode.textContent = t(lang, st.aimToggle ? 'aimModeToggle' : 'aimModeHold');
     if (dom.btnAimAssist) dom.btnAimAssist.textContent = t(lang, st.aimAssist !== false ? 'aimAssistOn' : 'aimAssistOff');
     if (dom.btnLeftHanded) dom.btnLeftHanded.textContent = t(lang, st.leftHanded ? 'leftHandedOn' : 'leftHandedOff');
+    if (dom.btnDriveControl) dom.btnDriveControl.textContent = t(lang, driveControlLabelKey(st.driveControl));
+    const sens = Number.isFinite(st.steerSensitivity) ? Math.round(st.steerSensitivity) : 100;
+    if (dom.labelSteerSens) dom.labelSteerSens.textContent = `${t(lang, 'steerSensLabel')}: ${sens}%`;
+    if (dom.rangeSteerSens) dom.rangeSteerSens.value = String(sens);
     if (dom.btnSound) dom.btnSound.textContent = t(lang, st.sound ? 'soundToggleOn' : 'soundToggleOff');
     if (dom.btnBlood) dom.btnBlood.textContent = t(lang, bloodLabelKey(st.blood));
     if (dom.btnExport) dom.btnExport.textContent = t(lang, 'exportSave');
@@ -172,6 +187,17 @@ export function createSettingsController({
 
   dom.btnLeftHanded?.addEventListener('click', () => {
     if (onLeftHandedToggle) onLeftHandedToggle();
+    syncUI();
+  });
+
+  dom.btnDriveControl?.addEventListener('click', () => {
+    onDriveControlCycle?.();
+    syncUI();
+  });
+
+  dom.rangeSteerSens?.addEventListener('input', () => {
+    const val = Number(dom.rangeSteerSens.value);
+    onSteerSensitivityChange?.(val);
     syncUI();
   });
 

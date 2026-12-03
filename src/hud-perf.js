@@ -47,6 +47,8 @@ export function createPerfReportController({
     valP99: byId('perf-val-p99'),
     lblWorst: byId('perf-lbl-worst'),
     valWorst: byId('perf-val-worst'),
+    lblOver33: byId('perf-lbl-over33'),
+    valOver33: byId('perf-val-over33'),
     lblQuality: byId('perf-lbl-quality'),
     valQuality: byId('perf-val-quality'),
     lblDpr: byId('perf-lbl-dpr'),
@@ -83,6 +85,7 @@ export function createPerfReportController({
     if (dom.lblP95) dom.lblP95.textContent = t(lang, 'perfP95Label');
     if (dom.lblP99) dom.lblP99.textContent = t(lang, 'perfP99Label');
     if (dom.lblWorst) dom.lblWorst.textContent = t(lang, 'perfWorstLabel');
+    if (dom.lblOver33) dom.lblOver33.textContent = t(lang, 'perfOver33Label');
     if (dom.lblQuality) dom.lblQuality.textContent = t(lang, 'perfQualityLabel');
     if (dom.lblDpr) dom.lblDpr.textContent = t(lang, 'perfDprLabel');
     if (dom.lblDraws) dom.lblDraws.textContent = t(lang, 'perfDrawsLabel');
@@ -94,8 +97,9 @@ export function createPerfReportController({
     if (dom.valP95) dom.valP95.textContent = `${summary.p95Ms.toFixed(1)} ms`;
     if (dom.valP99) dom.valP99.textContent = `${summary.p99Ms.toFixed(1)} ms`;
     if (dom.valWorst) dom.valWorst.textContent = `${summary.worstMs.toFixed(1)} ms`;
+    if (dom.valOver33) dom.valOver33.textContent = `${summary.over33Pct.toFixed(1)}%`;
     if (dom.valQuality) dom.valQuality.textContent = qText;
-    if (dom.valDpr) dom.valDpr.textContent = summary.dpr.toFixed(2);
+    if (dom.valDpr) dom.valDpr.textContent = `${summary.dpr.toFixed(2)} (${Math.round(summary.resScale * 100)}%)`;
     if (dom.valDraws) dom.valDraws.textContent = String(Math.round(summary.drawCalls));
     if (dom.valTris) dom.valTris.textContent = String(Math.round(summary.triangles));
     if (dom.valRagdolls) dom.valRagdolls.textContent = String(Math.round(summary.activeRagdolls));
@@ -117,6 +121,7 @@ export function createPerfReportController({
       p95: t(lang, 'perfP95Label'),
       p99: t(lang, 'perfP99Label'),
       worst: t(lang, 'perfWorstLabel'),
+      over33: t(lang, 'perfOver33Label'),
       quality: t(lang, 'perfQualityLabel'),
       qualityValue: qualityTierLabel(lang, summary.qualityTier),
       dpr: t(lang, 'perfDprLabel'),
