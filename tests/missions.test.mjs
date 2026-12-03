@@ -50,7 +50,7 @@ function makeTestDictForMissions() {
     add(`m2CutIntro${i}`, 'Kratka uvodna rečenica.');
     add(`m2CutConf${i}`, 'Kratka napeta rečenica.');
   }
-  for (let i = 1; i <= 2; i++) {
+  for (let i = 1; i <= 3; i++) {
     add(`m1CutOutro${i}`, 'Kratki završetak.');
     add(`m2CutOutro${i}`, 'Kratki završetak.');
   }
@@ -143,29 +143,54 @@ test('every step reaches COMPLETED and FAILED cleanly without skipping or repeat
   }
 });
 
-test('vehicle abandon fail condition (>80 m for 20 s) and checkpoint retry without wallet restore', () => {
+test('vehicle abandon fail condition (>60m warn for 40s, >150m immediate), GOTO-step immunity, and checkpoint retry without wallet restore', () => {
   const rt = createMissionRuntime();
   let walletCents = 50000;
   offerMission(rt, MISSION_2);
   acceptMission(rt);
-  // Advance to step 4 (GET_IN_VEHICLE) which has checkpoint 2
-  for (let i = 0; i < 4; i++) {
+  // Step 1 (m2_goto_cafe, GOTO on foot): even > 250 m away for 60 s NEVER warns or fails
+  completeMissionStep(rt, MISSION_2.steps[0].type, 0);
+  assert.equal(rt.missionDef.steps[rt.stepIndex].type, STEP_TYPES.GOTO);
+  for (let i = 0; i < 1200; i++) {
+    stepMissionSimulation(rt, 0.05, {
+      hasMissionVehicle: true,
+      playerInMissionVehicle: false,
+      distToMissionVehicle: 250,
+    });
+  }
+  assert.equal(rt.status, MISSION_STATES.ACTIVE);
+  assert.equal(rt.vehicleAbandonWarning, false);
+
+  // Advance to step 4 (GET_IN_VEHICLE) which requires vehicle & has checkpoint 2
+  for (let i = 1; i < 4; i++) {
     completeMissionStep(rt, MISSION_2.steps[i].type, i);
   }
   assert.equal(rt.checkpointStepIndex, 4);
 
-  // Abandon car >80 m for 20 s during step 4
+  // Beyond 60m (100m): warns & counts down 40s without failing prematurely
   for (let i = 0; i < 400; i++) {
     stepMissionSimulation(rt, 0.05, {
       hasMissionVehicle: true,
       playerInMissionVehicle: false,
-      distToMissionVehicle: VEHICLE_ABANDON_DIST + 5,
+      distToMissionVehicle: 100,
+    });
+  }
+  assert.equal(rt.status, MISSION_STATES.ACTIVE);
+  assert.equal(rt.vehicleAbandonWarning, true);
+  assert.ok(rt.vehicleAbandonRemainingSec <= 20.1 && rt.vehicleAbandonRemainingSec >= 19.9);
+
+  // Remaining 20s beyond 60m completes 40s total -> VEHICLE_ABANDONED
+  for (let i = 0; i < 410; i++) {
+    stepMissionSimulation(rt, 0.05, {
+      hasMissionVehicle: true,
+      playerInMissionVehicle: false,
+      distToMissionVehicle: 100,
     });
     if (rt.status === MISSION_STATES.FAILED) break;
   }
   assert.equal(rt.status, MISSION_STATES.FAILED);
   assert.equal(rt.failReason, FAIL_REASONS.VEHICLE_ABANDONED);
-  assert.ok(VEHICLE_ABANDON_SEC === 20);
+  assert.ok(VEHICLE_ABANDON_SEC === 40 && VEHICLE_ABANDON_DIST === 150);
 
   // Simulate wasted fine applied separately before retry
   walletCents = Math.max(0, walletCents - 10000);
@@ -177,6 +202,16 @@ test('vehicle abandon fail condition (>80 m for 20 s) and checkpoint retry witho
   assert.equal(retry.checkpoint.vehicle.z, -134.0);
   assert.equal('walletCents' in retry.checkpoint, false);
   assert.equal(walletCents, 40000);
+
+  // Beyond 150m on a vehicle step fails immediately
+  finishMissionRetry(rt);
+  stepMissionSimulation(rt, 0.05, {
+    hasMissionVehicle: true,
+    playerInMissionVehicle: false,
+    distToMissionVehicle: VEHICLE_ABANDON_DIST + 5,
+  });
+  assert.equal(rt.status, MISSION_STATES.FAILED);
+  assert.equal(rt.failReason, FAIL_REASONS.VEHICLE_ABANDONED);
 });
 
 test('10,000-event random fuzz test never skips/repeats steps or breaks invariants', () => {

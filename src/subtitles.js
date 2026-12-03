@@ -60,6 +60,7 @@ export function createSubtitleState() {
     active: null, // { id, speakerKey, speakerName, speakerColor, text, durationSec }
     elapsedSec: 0,
     opacity: 0,
+    visible: false,
     lines: [],
   };
 }
@@ -70,6 +71,7 @@ export function clearSubtitles(state) {
   state.active = null;
   state.elapsedSec = 0;
   state.opacity = 0;
+  state.visible = false;
   state.lines.length = 0;
 }
 
@@ -116,10 +118,12 @@ export function stepSubtitles(state, dt) {
       state.active = null;
       state.elapsedSec = 0;
       state.opacity = 0;
+      state.visible = false;
       state.lines.length = 0;
       return false;
     }
   }
   state.opacity = computeSubtitleOpacity(state.elapsedSec, state.active.durationSec);
+  state.visible = state.opacity > 0.005;
   return true;
 }

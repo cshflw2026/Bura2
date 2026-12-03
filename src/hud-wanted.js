@@ -20,6 +20,7 @@ import { stepPolice, resetPoliceState } from './police.js';
 import { stepPoliceShootback } from './police-combat.js';
 import { completeWastedRespawn, PLAYER_COMBAT_CONFIG } from './combat.js';
 import { DELIVERY_STATES, resetDeliveryToIdle } from './delivery.js';
+import { stepGarageHideout } from './locations.js';
 import { releasePlayerRagdolls } from './ragdoll-pool.js';
 import { triggerPlayerWastedRagdoll } from './ragdoll-triggers.js';
 
@@ -108,6 +109,7 @@ export function createLawHudController(el) {
   let postBustFineCents = 0;
   let postWastedToastTimer = 0;
   let postWastedFineCents = 0;
+  let hideoutToastTimer = 0;
 
   return {
     reset() {
@@ -115,6 +117,7 @@ export function createLawHudController(el) {
       postBustFineCents = 0;
       postWastedToastTimer = 0;
       postWastedFineCents = 0;
+      hideoutToastTimer = 0;
       lastKey = '';
       if (el.bustedFade) el.bustedFade.style.opacity = '0';
       if (el.lawToast) el.lawToast.hidden = true;
@@ -132,9 +135,15 @@ export function createLawHudController(el) {
       lastKey = '';
     },
 
+    showHideoutToast() {
+      hideoutToastTimer = 2.6;
+      lastKey = '';
+    },
+
     tickToast(dt) {
       if (postBustToastTimer > 0) postBustToastTimer = Math.max(0, postBustToastTimer - dt);
       if (postWastedToastTimer > 0) postWastedToastTimer = Math.max(0, postWastedToastTimer - dt);
+      if (hideoutToastTimer > 0) hideoutToastTimer = Math.max(0, hideoutToastTimer - dt);
     },
 
     sync(wanted, lang, force = false, combat = null) {
@@ -159,6 +168,9 @@ export function createLawHudController(el) {
       } else if (postBustToastTimer > 0) {
         toastMode = 'busted';
         toastText = `${t(lang, 'bustedTitle')} · ${t(lang, 'finePrefix')} ${formatWalletCents(postBustFineCents, lang)}`;
+      } else if (hideoutToastTimer > 0) {
+        toastMode = 'escaped';
+        toastText = t(lang, 'hideoutClearedToast');
       } else if (wanted.status === WANTED_STATES.ESCAPED) {
         toastMode = 'escaped';
         toastText = t(lang, 'escapedTitle');
@@ -199,7 +211,7 @@ export function createLawHudController(el) {
 export function stepLawSystem({
   dt, wanted, crimes, police, player, car, pedestrians, traffic,
   world, camState, inputs, lawHud, refreshHudMode,
-  combat = null, combatHud = null, delivery = null, garage = null,
+  combat = null, combatHud = null, delivery = null, garage = null, mission = null,
   policeObs = null, ragdollPool = null, qualityTier = 'high',
   onPlayerHit = null, onPersistWallet = null,
 }) {
@@ -208,6 +220,14 @@ export function stepLawSystem({
   const obs = policeObs || stepPolice(police, dt, wanted, player, car, world.worldColliders, traffic, camState, pedestrians);
   if (combat && combat.wasted) obs.bustTriggered = false;
   stepWanted(wanted, dt, obs);
+  if (!combat || !combat.wasted) {
+    const hideRes = stepGarageHideout(wanted, player, car, mission);
+    if (hideRes.triggered) {
+      lawHud.showHideoutToast();
+      resetPoliceState(police);
+      onPersistWallet?.();
+    }
+  }
   let lastHitX = null;
   let lastHitZ = null;
   stepPoliceShootback({

@@ -11,6 +11,7 @@ export const CRIME_TYPES = Object.freeze({
   SPEEDING_NEAR_POLICE: 'SPEEDING_NEAR_POLICE',
   CRASH_POLICE: 'CRASH_POLICE',
   SHOOT_PEDESTRIAN: 'SHOOT_PEDESTRIAN',
+  SHOOT_HOSTILE: 'SHOOT_HOSTILE',
   SHOOT_POLICE: 'SHOOT_POLICE',
 });
 
@@ -20,6 +21,7 @@ export const CRIME_SEVERITY = Object.freeze({
   [CRIME_TYPES.SPEEDING_NEAR_POLICE]: 1,
   [CRIME_TYPES.CRASH_POLICE]: 2,
   [CRIME_TYPES.SHOOT_PEDESTRIAN]: 1,
+  [CRIME_TYPES.SHOOT_HOSTILE]: 1,
   [CRIME_TYPES.SHOOT_POLICE]: 2,
 });
 
@@ -46,6 +48,7 @@ export function createCrimeDetectorState() {
     pedCooldown: 0,
     shotPedCooldown: 0,
     shotPoliceCooldown: 0,
+    hostileWantedGranted: false,
     lastTriggeredType: null,
     lastWitnessed: false,
     impactEvents: {
@@ -294,6 +297,16 @@ export function reportPlayerShotCrime(
   pedestrians, police, buildingBoxes
 ) {
   if (!crimeState || !wantedState) return null;
+  if (hit && hit.hitType === 'hostile') {
+    if (!crimeState.hostileWantedGranted && wantedState.level < 1) {
+      if (tryCommitCrime(crimeState, wantedState, CRIME_TYPES.SHOOT_HOSTILE, hit.hitX, hit.hitZ, pedestrians, police, buildingBoxes, -1, false) > 0) {
+        crimeState.hostileWantedGranted = true;
+        return CRIME_TYPES.SHOOT_HOSTILE;
+      }
+    }
+    return null;
+  }
+
   if (isShotTargetingPolice(ox, oy, oz, dx, dy, dz, maxRange, hit, police, buildingBoxes)) {
     if (crimeState.shotPoliceCooldown <= 0) {
       crimeState.shotPoliceCooldown = CRIME_CONFIG.shotPoliceCooldownSec;

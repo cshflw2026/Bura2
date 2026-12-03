@@ -11,7 +11,7 @@ import { createTrafficState, seedInitialTraffic, stepTraffic } from '../src/traf
 import { createPedestrianState, seedInitialPedestrians, stepPedestrians } from '../src/pedestrians.js';
 import { createPoliceState, stepPolice } from '../src/police.js';
 import { createWantedState, WANTED_STATES, stepWanted, triggerBusted, completeBustedRespawn } from '../src/wanted.js';
-import { createCrimeDetectorState } from '../src/crimes.js';
+import { createCrimeDetectorState, reportPlayerShotCrime } from '../src/crimes.js';
 import { createDeliveryState, stepDelivery } from '../src/delivery.js';
 import { createCombatState, completeWastedRespawn } from '../src/combat.js';
 import { createUnstuckState, stepUnstuckMonitor } from '../src/unstuck.js';
@@ -71,7 +71,7 @@ function createBotHarness() {
   const loop = createMissionLoopController({
     mission, missionCar, missionActors, cutscene, subtitles,
     player, car, police, wanted, combat, delivery, world, camState, traffic, unstuck,
-    ragdollPool, inputs: { clear() {} }, lawHud, combatHud, missionHud, cutsceneOverlay,
+    ragdollPool, inputs: { clear() {} }, lawHud, combatHud, missionHud, cutsceneOverlay, crimes,
     getLang: () => 'hr', isReducedMotion: () => false,
     onPersist() {}, onModalChange() {}, refreshHudMode() {},
   });
@@ -138,6 +138,9 @@ test('scripted bot completes Mission 1 and Mission 2 end-to-end with checkpoint 
   h.player.visible = true;
   h.player.x = h.missionCar.x + 120;
   advanceTicks(h.loop, dt, Math.ceil(20.5 / dt));
+  assert.equal(h.mission.status, MISSION_STATES.ACTIVE);
+  assert.equal(h.mission.vehicleAbandonWarning, true);
+  advanceTicks(h.loop, dt, Math.ceil(20.5 / dt));
   assert.equal(h.mission.status, MISSION_STATES.FAILED);
   assert.equal(h.mission.failReason, 'vehicle_abandoned');
 
@@ -156,7 +159,7 @@ test('scripted bot completes Mission 1 and Mission 2 end-to-end with checkpoint 
   h.missionCar.z = MISSION_1.steps[4].target.z;
   h.loop.step(dt, false);
   assert.equal(h.mission.stepIndex, 5);
-  advanceTicks(h.loop, dt, 700);
+  advanceTicks(h.loop, dt, 750);
   assert.equal(h.mission.status, MISSION_STATES.IDLE);
   assert.equal(h.mission.completedIds.has('mission_1'), true);
   assert.equal(h.wanted.walletCents, 42000 + 25000);
@@ -267,7 +270,7 @@ test('scripted bot completes Mission 1 and Mission 2 end-to-end with checkpoint 
   h.missionCar.z = MISSION_2.steps[6].target.z;
   h.loop.step(dt, false);
   assert.equal(h.mission.stepIndex, 7);
-  advanceTicks(h.loop, dt, 650);
+  advanceTicks(h.loop, dt, 760);
   assert.equal(h.mission.status, MISSION_STATES.IDLE);
   assert.equal(h.mission.completedIds.has('mission_2'), true);
   assert.equal(h.wanted.walletCents, walletAfterWasted - bustedFine + 45000);
@@ -371,4 +374,75 @@ test('3-minute (10,800-step) chaos simulation across missions, traffic, police, 
   assert.equal(h.missionActors.hostiles.length, initHostilesLen);
   assert.equal(h.ragdollPool.bodies.length, initRagdollLen);
   assert.ok(elapsedMs < 3500, `10,800 chaos steps took ${elapsedMs.toFixed(1)} ms (expected < 3500 ms)`);
+});
+
+test('Mission 2 on-foot walk to cafe never fails abandon and ambush + escape never exceeds wanted level 2', () => {
+  const h = createBotHarness();
+  const dt = 1 / 60;
+  h.player.x = MISSION_GIVER.x;
+  h.player.z = MISSION_GIVER.z;
+  assert.equal(h.loop.offerFromGiver(), true);
+  assert.equal(h.loop.acceptOffered(), true);
+  // Mission 1 first -> skip/complete quickly OR set cursor by accepting Mission 2 directly:
+  h.loop.abandonCurrent();
+  h.mission.completedIds.add('mission_1');
+  assert.equal(h.loop.offerFromGiver(), true);
+  assert.equal(h.loop.acceptOffered(), true);
+  assert.equal(h.mission.missionId, 'mission_2');
+
+  // Finish m2_intro cutscene -> now on step 1 m2_goto_cafe (GOTO on foot)
+  advanceTicks(h.loop, dt, 1200);
+  assert.equal(h.mission.stepIndex, 1);
+
+  // Run > 170 m away from getaway car on foot -> must NOT abandon
+  h.player.x = MISSION_2.steps[1].target.x;
+  h.player.z = MISSION_2.steps[1].target.z;
+  const distFromCar = Math.hypot(h.player.x - h.missionCar.x, h.player.z - h.missionCar.z);
+  assert.ok(distFromCar > 160);
+  h.loop.step(dt, false);
+  assert.equal(h.mission.stepIndex, 2); // confrontation cutscene starts
+
+  // Watch confrontation -> enter step 3 ELIMINATE
+  advanceTicks(h.loop, dt, 1050);
+  assert.equal(h.mission.stepIndex, 3);
+
+  // Place a witness pedestrian nearby looking straight at the café
+  h.pedestrians.pool[0].active = true;
+  h.pedestrians.pool[0].state = 'ACTIVE';
+  h.pedestrians.pool[0].x = 6.5;
+  h.pedestrians.pool[0].z = -132.0;
+  h.pedestrians.pool[0].heading = Math.PI;
+  // Also place a police officer in aim direction behind hostile 0 to ensure hostile hit doesn't trigger SHOOT_POLICE
+  h.police.officers[0].active = true;
+  h.police.officers[0].state = 'ACTIVE';
+  h.police.officers[0].x = 6.5;
+  h.police.officers[0].z = -130.0;
+
+  // Shoot all 3 hostile men repeatedly (multiple shots per hostile)
+  for (let i = 0; i < h.missionActors.hostiles.length; i++) {
+    const e = h.missionActors.hostiles[i];
+    if (!e.active) continue;
+    for (let k = 0; k < 3; k++) {
+      reportPlayerShotCrime(
+        h.crimes, h.wanted,
+        { hitType: 'hostile', hitX: e.x, hitY: 1.0, hitZ: e.z },
+        h.player.x, 1.4, h.player.z, 0, 0, 1, 80,
+        h.pedestrians, h.police, h.world.buildingBoxes
+      );
+    }
+    assert.ok(h.wanted.level <= 1, `Shooting hostiles added more than 1 star: ${h.wanted.level}`);
+    applyHostileShotDamage(e, 200, h.player.x, h.player.z);
+  }
+  const levelBeforeComplete = h.wanted.level;
+  h.loop.step(dt, false);
+  assert.equal(h.mission.stepIndex, 4);
+  assert.equal(h.wanted.level, levelBeforeComplete, 'Completing ELIMINATE step must never add an extra star');
+
+  // Enter getaway car -> step 5 LOSE_WANTED -> wanted level must remain <= 2
+  h.player.mode = PLAYER_MODES.DRIVING;
+  h.player.activeCarKind = 'mission';
+  h.player.visible = false;
+  h.loop.step(dt, false);
+  assert.equal(h.mission.stepIndex, 5);
+  assert.ok(h.wanted.level >= 1 && h.wanted.level <= 2, `Expected wanted <= 2 in escape, got ${h.wanted.level}`);
 });

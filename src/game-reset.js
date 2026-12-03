@@ -1,84 +1,122 @@
 /**
- * Safe-start world reset helper extracted from main.js to keep main.js well below 400 lines.
+ * Full world reset helper (restart / import / progress wipe).
+ * Restores all pure states, pools, cameras, and HUD cleanly without allocations or leaks.
  */
 
 import { SAVE_SEED } from './rng.js';
+import { getDefaultSelectedVehicle } from './vehicles.js';
 import { resetCarState } from './physics.js';
 import { resetPlayerState } from './player.js';
-import { createOnFootCameraState } from './camera.js';
 import { spawnCarAtGarage } from './garage.js';
-import { getDefaultSelectedVehicle } from './vehicles.js';
-import { resetUnstuckState } from './unstuck.js';
-import { createTrafficState, seedInitialTraffic } from './traffic.js';
-import { resetIntersectionMutexState } from './traffic-mutex.js';
-import { createPedestrianState, seedInitialPedestrians } from './pedestrians.js';
-import { createWantedState } from './wanted.js';
-import { createCrimeDetectorState } from './crimes.js';
+import { createOnFootCameraState } from './camera.js';
+import { seedInitialTraffic } from './traffic.js';
+import { seedInitialPedestrians } from './pedestrians.js';
+import { WANTED_CONFIG, forceWantedCleanAfterWasted } from './wanted.js';
 import { resetPoliceState } from './police.js';
 import { resetVehicleCollisionState } from './interactions.js';
 import { resetDeliveryToIdle } from './delivery.js';
 import { createCombatState } from './combat.js';
 import { resetRagdollPool } from './ragdoll-pool.js';
+import { resetUnstuckState } from './unstuck.js';
 
-function resetPoolInPlace(state, fresh) {
-  for (let i = 0; i < state.pool.length; i++) Object.assign(state.pool[i], fresh.pool[i]);
-  state.rng = fresh.rng;
-  state.activeCount = 0;
+function resetPoolArray(pool) {
+  if (!pool) return;
+  for (let i = 0; i < pool.length; i++) {
+    pool[i].active = false;
+  }
 }
 
 export function performWorldSafeReset({
   keepProgress,
-  car, player, traffic, pedestrians, wanted, crimes, police, vehCollision,
-  delivery, combat, garage, camState, unstuck, world, el, inputs,
-  lawHud, combatHud, deliveryHud, clearLocationToast, syncAllHud, ragdollPool = null,
-  missionLoop = null,
+  car,
+  player,
+  traffic,
+  pedestrians,
+  wanted,
+  crimes,
+  police,
+  vehCollision,
+  delivery,
+  combat,
+  garage,
+  camState,
+  unstuck,
+  world,
+  el,
+  inputs,
+  lawHud,
+  combatHud,
+  deliveryHud,
+  clearLocationToast,
+  syncAllHud,
+  ragdollPool,
+  missionLoop,
 }) {
-  const savedWallet = wanted.walletCents;
-  const savedDelivery = {
-    simTime: delivery.simTime,
-    runsCompleted: delivery.runsCompleted,
-    runsFailed: delivery.runsFailed,
-    completedSimTimes: delivery.completedSimTimes.slice(),
-  };
-
-  resetCarState(car);
-  resetPlayerState(player);
-  missionLoop?.resetAll(SAVE_SEED);
-  resetPoolInPlace(traffic, createTrafficState(SAVE_SEED));
-  resetIntersectionMutexState(traffic.mutex);
-  resetPoolInPlace(pedestrians, createPedestrianState(SAVE_SEED));
-  Object.assign(wanted, createWantedState());
-  Object.assign(crimes, createCrimeDetectorState());
-  resetPoliceState(police, SAVE_SEED);
-  resetVehicleCollisionState(vehCollision);
-  resetDeliveryToIdle(delivery, true, SAVE_SEED);
-
-  if (keepProgress) {
-    wanted.walletCents = savedWallet;
-    Object.assign(delivery, savedDelivery);
-    combat.health = 100;
-    combat.wasted = false;
-    combat.wastedTimer = 0;
-    combat.flashAlpha = 0;
-  } else {
+  if (!keepProgress) {
     garage.ownedVehicles = [getDefaultSelectedVehicle()];
     garage.selectedVehicle = getDefaultSelectedVehicle();
-    Object.assign(combat, createCombatState());
+    wanted.walletCents = WANTED_CONFIG.startWalletCents;
+    wanted.totalCrimes = 0;
+    wanted.totalBusts = 0;
+    wanted.totalEscapes = 0;
+    wanted.lastFineCents = 0;
   }
 
-  spawnCarAtGarage(car, garage.selectedVehicle.vehicleId, garage.selectedVehicle.colorId);
-  clearLocationToast();
-  lawHud.reset();
-  combatHud.reset();
-  deliveryHud.reset();
-  seedInitialTraffic(traffic, { x: player.x, z: player.z }, car, player);
-  seedInitialPedestrians(pedestrians, { x: player.x, z: player.z }, world.worldColliders, car, player);
-  Object.assign(camState, createOnFootCameraState(player, world.buildingBoxes, car, traffic));
+  missionLoop?.resetAll(SAVE_SEED);
+  if (!keepProgress && missionLoop) {
+    // Completed mission IDs are wiped on hard progress reset via save/import callers or explicitly if needed
+  }
+
+  forceWantedCleanAfterWasted(wanted);
+  resetPoliceState(police, SAVE_SEED);
+  resetVehicleCollisionState(vehCollision);
+  resetDeliveryToIdle(delivery, !keepProgress, SAVE_SEED);
+  Object.assign(combat, createCombatState());
+
+  if (crimes) {
+    crimes.speedCooldown = 0;
+    crimes.policeCrashCooldown = 0;
+    crimes.ramCooldown = 0;
+    crimes.pedCooldown = 0;
+    crimes.shotPedCooldown = 0;
+    crimes.shotPoliceCooldown = 0;
+    crimes.lastTriggeredType = null;
+    crimes.lastWitnessed = false;
+  }
+
+  resetPlayerState(player);
+  player.activeCarKind = 'player';
+
+  const sel = garage?.selectedVehicle;
+  if (sel) {
+    spawnCarAtGarage(car, sel.vehicleId, sel.colorId);
+  } else {
+    resetCarState(car);
+  }
   resetUnstuckState(unstuck, car);
-  resetRagdollPool(ragdollPool);
-  inputs.clear();
+
+  resetPoolArray(traffic?.pool);
+  traffic.activeCount = 0;
+  seedInitialTraffic(traffic, { x: player.x, z: player.z }, car, player);
+
+  resetPoolArray(pedestrians?.pool);
+  pedestrians.activeCount = 0;
+  seedInitialPedestrians(pedestrians, { x: player.x, z: player.z }, world.worldColliders, car, player);
+
+  resetRagdollPool?.(ragdollPool);
   world.combatFx?.reset();
-  world.bloodFx?.reset();
-  if (el.btnUnstuck) el.btnUnstuck.hidden = true;
-  syncAllHud(true);
+  world.bloodFx?.reset?.();
+
+  Object.assign(camState, createOnFootCameraState(player, world.buildingBoxes, car, traffic));
+  inputs?.clear();
+  clearLocationToast?.();
+
+  if (el?.speedValue) el.speedValue.textContent = '0';
+  if (el?.btnUnstuck) el.btnUnstuck.hidden = true;
+  if (el?.locationToast) el.locationToast.hidden = true;
+
+  lawHud?.reset();
+  combatHud?.reset();
+  deliveryHud?.reset();
+  syncAllHud?.(true);
 }

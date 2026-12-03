@@ -42,18 +42,18 @@ test('wanted state machine enforces only legal transitions and rejects illegal o
 
 test('wanted cooldowns transition WANTED -> SEARCHING -> ESCAPED -> CLEAN and resight returns to WANTED', () => {
   const s = createWantedState();
-  registerWitnessedCrime(s, 2); // level 2
+  registerWitnessedCrime(s, 2, 0, 0); // level 2
   assert.equal(s.status, WANTED_STATES.WANTED);
   assert.equal(s.level, 2);
 
-  // Unseen while close (< 60m) must NOT start SEARCHING
-  for (let i = 0; i < 400; i++) {
+  // Unseen while close (<= 40m) must NOT start SEARCHING
+  for (let i = 0; i < 200; i++) {
     stepWanted(s, 0.05, { seenByPolice: false, allPoliceBeyondEscapeDist: false });
   }
   assert.equal(s.status, WANTED_STATES.WANTED);
 
-  // Unseen AND > 60m for 15s -> SEARCHING
-  for (let i = 0; i < 300; i++) {
+  // Unseen AND > 40m for 6s -> SEARCHING
+  for (let i = 0; i < 121; i++) {
     stepWanted(s, 0.05, { seenByPolice: false, allPoliceBeyondEscapeDist: true });
   }
   assert.equal(s.status, WANTED_STATES.SEARCHING);
@@ -64,20 +64,20 @@ test('wanted cooldowns transition WANTED -> SEARCHING -> ESCAPED -> CLEAN and re
   assert.equal(s.status, WANTED_STATES.WANTED);
   assert.equal(s.level, 2);
 
-  // Escape completely: 15s unseen >60m -> SEARCHING, 10s -> 1 star, 10s -> ESCAPED, ~2.6s -> CLEAN
-  for (let i = 0; i < 300; i++) {
+  // Escape completely: 6s unseen >40m -> SEARCHING, 6s -> 1 star (inside circle), 3s -> ESCAPED (outside circle), ~2.6s -> CLEAN
+  for (let i = 0; i < 121; i++) {
     stepWanted(s, 0.05, { seenByPolice: false, allPoliceBeyondEscapeDist: true });
   }
   assert.equal(s.status, WANTED_STATES.SEARCHING);
 
-  for (let i = 0; i < 200; i++) {
-    stepWanted(s, 0.05, { seenByPolice: false, allPoliceBeyondEscapeDist: true });
+  for (let i = 0; i < 121; i++) {
+    stepWanted(s, 0.05, { seenByPolice: false, allPoliceBeyondEscapeDist: true, outsideSearchCircle: false });
   }
   assert.equal(s.status, WANTED_STATES.SEARCHING);
   assert.equal(s.level, 1);
 
-  for (let i = 0; i < 200; i++) {
-    stepWanted(s, 0.05, { seenByPolice: false, allPoliceBeyondEscapeDist: true });
+  for (let i = 0; i < 61; i++) {
+    stepWanted(s, 0.05, { seenByPolice: false, allPoliceBeyondEscapeDist: true, outsideSearchCircle: true });
   }
   assert.equal(s.status, WANTED_STATES.ESCAPED);
   assert.equal(s.level, 0);

@@ -111,6 +111,7 @@ async function boot() {
   seedInitialPedestrians(pedestrians, { x: player.x, z: player.z }, world.worldColliders, car, player);
   const camState = createOnFootCameraState(player, world.buildingBoxes, car, traffic);
   if (params.get('mode') === 'night') { world.setNightMode(true); applyTranslations(true); }
+  world.setLang?.(currentLang);
 
   let inputs = null;
   let lastUiKey = '';
@@ -182,7 +183,7 @@ async function boot() {
   missionLoop = createMissionLoopController({
     mission, missionCar, missionActors, cutscene, subtitles, player, car, police, wanted, combat, delivery,
     world, camState, traffic, unstuck, ragdollPool, inputs: { clear: () => inputs?.clear() },
-    lawHud, combatHud, missionHud, cutsceneOverlay, getLang: () => currentLang,
+    lawHud, combatHud, missionHud, cutsceneOverlay, crimes, getLang: () => currentLang,
     isReducedMotion, onPersist: flushAndSync, onModalChange: syncModalVisibility, refreshHudMode,
   });
 
@@ -207,8 +208,8 @@ async function boot() {
       mission, target, refPos: player.mode === PLAYER_MODES.DRIVING ? activeCar : player,
       camState, lang: currentLang, cutsceneActive: missionLoop.isCutscenePlaying(), dt, force,
     });
-    cutsceneOverlay.sync({ cutscene, subtitles, lang: currentLang, mission, dt, force });
-    minimap.sync(player, activeCar, camState, delivery, police, avail, mission, mission.status !== 'IDLE' ? target : null);
+    cutsceneOverlay.sync({ cutsceneRuntime: cutscene, subtitleState: subtitles, lang: currentLang, modalOpen: isAnyModalOpen(), dt, force });
+    minimap.sync(player, activeCar, camState, delivery, police, avail, mission, mission.status !== 'IDLE' ? target : null, wanted);
     return avail;
   }
 
@@ -239,7 +240,7 @@ async function boot() {
     onLanguageToggle: () => {
       currentLang = currentLang === 'hr' ? 'en' : 'hr'; saveSettings.lang = currentLang;
       try { localStorage.setItem('lukavala_lang', currentLang); } catch { /* ignore */ }
-      applyTranslations(world.getNightMode()); dealershipUI.syncUI(); garageUI.syncUI(); minimap.setLang(currentLang); syncAllHud(true); flushAndSync();
+      applyTranslations(world.getNightMode()); world.setLang?.(currentLang); dealershipUI.syncUI(); garageUI.syncUI(); minimap.setLang(currentLang); syncAllHud(true); flushAndSync();
     },
     onQualityCycle: () => { saveSettings.quality = cycleQualityMode(saveSettings.quality); world.setQualityTier(setQualityMode(qualityState, saveSettings.quality).id); flushAndSync(); },
     onAimModeToggle: () => { saveSettings.aimToggle = !saveSettings.aimToggle; inputs?.setAimToggleMode(saveSettings.aimToggle); flushAndSync(); },
@@ -340,7 +341,7 @@ async function boot() {
     const inCutscene = missionLoop.isCutscenePlaying();
     if (!modalOpen && inCutscene) {
       missionLoop.step(dt, false);
-      cutsceneOverlay.sync({ cutscene, subtitles, lang: currentLang, mission, dt });
+      cutsceneOverlay.sync({ cutsceneRuntime: cutscene, subtitleState: subtitles, lang: currentLang, modalOpen: false, dt });
       syncModalVisibility();
     } else if (!modalOpen) {
       playTimeMs = advancePlayTimeMs(playTimeMs, rawDtMs);
@@ -360,7 +361,7 @@ async function boot() {
       stepAutosave(now, playTimeMs, wanted, delivery);
     }
 
-    world.syncFrame(car, player, traffic, pedestrians, police, camState, elapsed, modalOpen ? 0 : dt, delivery, getLocationAvailability(wanted, delivery, mission), combat, ragdollPool, missionLoop.getFramePacket());
+    world.syncFrame(car, player, traffic, pedestrians, police, camState, elapsed, modalOpen ? 0 : dt, delivery, getLocationAvailability(wanted, delivery, mission), combat, ragdollPool, missionLoop.getFramePacket(), modalOpen || inCutscene);
     world.render();
     renderCount += 1;
     emaFrameMs = emaFrameMs * 0.9 + rawDtMs * 0.1;

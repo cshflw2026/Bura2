@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createFootShadowTexture } from './player-rig.js';
 import { cloneSkinnedHierarchy } from './agent-pools.js';
 import { createWeaponSocketForCharacter, applyProceduralArmRaise } from './combat-fx.js';
+import { createAnimSpeedState, computeAnimFromSpeed, applyAnimToActions } from './animation-speed.js';
 
 function createPoliceCruiserMaterial(sourceImg) {
   const canvas = document.createElement('canvas');
@@ -276,6 +277,7 @@ export function buildPolicePools({
     officerSlots.push({
       root, model, shadow, weaponRig, meshes, fadeMat, mixer,
       idleAction, walkAction, runAction,
+      animState: createAnimSpeedState(),
       appliedVariant: i % officerMats.length, appliedFade: false,
     });
   }
@@ -283,7 +285,7 @@ export function buildPolicePools({
   return {
     officerMats,
     getOfficerModel(idx) { return officerSlots[idx]?.model || null; },
-    sync(police, isNight, dt) {
+    sync(police, isNight, dt, frozen = false) {
       headlightMat.emissiveIntensity = isNight ? 3.2 : 1.5;
       tailDimMat.emissiveIntensity = isNight ? 0.95 : 0.45;
       if (!police) return;
@@ -359,19 +361,10 @@ export function buildPolicePools({
         s.model.rotation.x = downed ? Math.PI * 0.5 : 0;
         s.shadow.visible = !downed || (o.opacity ?? 1) > 0.25;
 
-        const speed = downed ? 0 : o.animSpeed;
-        if (speed <= 0.12) {
-          s.idleAction.setEffectiveWeight(1); s.walkAction.setEffectiveWeight(0); s.runAction.setEffectiveWeight(0);
-        } else if (speed <= 2.4) {
-          const w = Math.min(1, (speed - 0.12) / 1.5);
-          s.idleAction.setEffectiveWeight(1 - w); s.walkAction.setEffectiveWeight(w); s.runAction.setEffectiveWeight(0);
-          s.walkAction.setEffectiveTimeScale(0.8 + 0.35 * w);
-        } else {
-          const w = Math.min(1, (speed - 2.4) / 2.1);
-          s.idleAction.setEffectiveWeight(0); s.walkAction.setEffectiveWeight(1 - w); s.runAction.setEffectiveWeight(w);
-          s.runAction.setEffectiveTimeScale(0.95 + 0.25 * w);
-        }
-        s.mixer.update(dt);
+        const freeze = Boolean(frozen) || !dt || downed;
+        const speed = freeze ? 0 : o.animSpeed;
+        computeAnimFromSpeed(s.animState, speed, freeze);
+        applyAnimToActions(s.animState, s.idleAction, s.walkAction, s.runAction, s.mixer, dt, freeze);
         if (s.weaponRig) applyProceduralArmRaise(s.weaponRig, s.model, downed ? 0 : (o.armRaiseT || 0), 0);
       }
     },

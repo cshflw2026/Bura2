@@ -31,24 +31,11 @@ const _hostileShotScratch = createRayHitScratch();
 
 function createHostileSlot(id) {
   return {
-    id,
-    entityId: `ambush_${id}`,
-    active: false,
-    variant: id % 3,
-    x: 0,
-    y: 0.12,
-    z: 0,
-    heading: 0,
-    speed: 0,
-    animSpeed: 0,
-    hp: HOSTILE_COMBAT_CONFIG.maxHp,
-    maxHp: HOSTILE_COMBAT_CONFIG.maxHp,
-    state: 'ACTIVE',
-    downedTimer: 0,
-    opacity: 1,
-    fireCooldown: 0.5 + id * 0.25,
-    armRaiseT: 0,
-    ragdollActive: false,
+    id, entityId: `ambush_${id}`, active: false, variant: id % 3,
+    x: 0, y: 0.12, z: 0, heading: 0, speed: 0, animSpeed: 0,
+    hp: HOSTILE_COMBAT_CONFIG.maxHp, maxHp: HOSTILE_COMBAT_CONFIG.maxHp,
+    state: 'ACTIVE', downedTimer: 0, opacity: 1,
+    fireCooldown: 0.5 + id * 0.25, armRaiseT: 0, ragdollActive: false,
   };
 }
 
@@ -290,6 +277,8 @@ export function stepHostileShootback({
     const hasLoS = dist <= HOSTILE_COMBAT_CONFIG.range &&
       hasCombatLineOfSight(h.x, hy + 1.38, h.z, player.x, py + 1.25, player.z, buildingBoxes);
 
+    h._preX = h.x;
+    h._preZ = h.z;
     if (!hasLoS || dist > HOSTILE_COMBAT_CONFIG.standoffDist) {
       const moveSpd = HOSTILE_COMBAT_CONFIG.moveSpeed;
       const nx = dist > 0.01 ? toPx / dist : 0;
@@ -297,10 +286,8 @@ export function stepHostileShootback({
       h.x += nx * moveSpd * stepDt;
       h.z += nz * moveSpd * stepDt;
       h.speed = moveSpd;
-      h.animSpeed = moveSpd;
     } else {
       h.speed = 0;
-      h.animSpeed = 0;
     }
 
     pushFromBoxList(h, buildingBoxes, HOSTILE_COMBAT_CONFIG.radius);
@@ -312,6 +299,7 @@ export function stepHostileShootback({
         if (traffic.pool[t].active) pushHostileOutOfVeh(h, traffic.pool[t]);
       }
     }
+    h.animSpeed = h.speed <= 0 ? 0 : h.speed;
     h.y = getGroundHeightAt(h.x, h.z) ?? 0.12;
 
     if (!hasLoS) {
@@ -390,6 +378,10 @@ export function stepHostileShootback({
         a.x -= (pdx / pd) * push;
         a.z -= (pdz / pd) * push;
       }
+    }
+    if (Number.isFinite(a._preX)) {
+      const net = stepDt > 1e-4 ? Math.hypot(a.x - a._preX, a.z - a._preZ) / stepDt : 0;
+      a.animSpeed = Math.min(a.animSpeed, net);
     }
   }
 

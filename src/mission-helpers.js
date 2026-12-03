@@ -268,7 +268,7 @@ export function stepWorldSimulationFrame({
   resolvePlayerVsAgents(player, traffic, pedestrians, police, activeCar, extraCar);
   const lawOutcome = stepLawSystem({
     dt, wanted, crimes, police, player, car: activeCar, pedestrians, traffic, world, camState, inputs, lawHud, refreshHudMode,
-    combat, combatHud, delivery, garage, policeObs, ragdollPool, qualityTier,
+    combat, combatHud, delivery, garage, mission, policeObs, ragdollPool, qualityTier,
     onPlayerHit: (sx, sz) => combatHud.pushHitIndicator(sx - player.x, sz - player.z), onPersistWallet,
   });
   if (lawOutcome) missionLoop.notifyLawOutcome(lawOutcome);

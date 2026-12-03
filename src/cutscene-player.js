@@ -1,6 +1,7 @@
 /**
  * Cutscene Letterbox, Skip Button, and Subtitle Overlay Controller.
- * Binds pre-existing DOM elements in index.html and syncs only on state transitions.
+ * Binds pre-existing DOM elements in index.html and drives letterbox + subtitle visibility
+ * directly from pure cutsceneRuntime.letterboxProgress and subtitle presentation state.
  */
 
 import { t } from './i18n.js';
@@ -10,6 +11,8 @@ import { splitSubtitleLines } from './subtitles.js';
 
 export function createCutsceneOverlayController({ onSkip } = {}) {
   const overlay = document.getElementById('cutscene-overlay');
+  const topBar = overlay?.querySelector('.letterbox-top') || null;
+  const botBar = overlay?.querySelector('.letterbox-bottom') || null;
   const btnSkip = document.getElementById('btn-cutscene-skip');
   const subBox = document.getElementById('subtitle-box');
   const subSpeaker = document.getElementById('subtitle-speaker');
@@ -20,6 +23,7 @@ export function createCutsceneOverlayController({ onSkip } = {}) {
   let lastCutKey = '';
   let lastSubKey = '';
   let lastOpacityStr = '';
+  let lastBarStr = '';
   let hideTimer = 0;
 
   return {
@@ -27,11 +31,14 @@ export function createCutsceneOverlayController({ onSkip } = {}) {
       lastCutKey = '';
       lastSubKey = '';
       lastOpacityStr = '';
+      lastBarStr = '';
       hideTimer = 0;
       if (overlay) {
         overlay.classList.remove('is-active');
         overlay.hidden = true;
       }
+      if (topBar) topBar.style.transform = 'translateY(-100%)';
+      if (botBar) botBar.style.transform = 'translateY(100%)';
       if (btnSkip) btnSkip.hidden = true;
       if (subBox) {
         subBox.hidden = true;
@@ -39,12 +46,17 @@ export function createCutsceneOverlayController({ onSkip } = {}) {
       }
     },
 
-    sync({ cutsceneRuntime, subtitleState, lang, modalOpen = false, dt = 0 }) {
+    sync(opts = {}) {
+      const cutsceneRuntime = opts.cutsceneRuntime || opts.cutscene || null;
+      const subtitleState = opts.subtitleState || opts.subtitles || null;
+      const lang = opts.lang || 'hr';
+      const modalOpen = Boolean(opts.modalOpen);
+      const dt = opts.dt || 0;
       const playing = Boolean(cutsceneRuntime && cutsceneRuntime.status === CUTSCENE_STATES.PLAYING && !modalOpen);
       const canSkip = playing && Boolean(cutsceneRuntime.canSkip);
       const cutKey = `${playing ? 1 : 0}|${canSkip ? 1 : 0}|${lang}`;
 
-      if (cutKey !== lastCutKey) {
+      if (cutKey !== lastCutKey || opts.force) {
         lastCutKey = cutKey;
         if (overlay) {
           if (playing) {
@@ -65,9 +77,18 @@ export function createCutsceneOverlayController({ onSkip } = {}) {
         }
       }
 
+      const targetProg = playing ? Math.max(0, Math.min(1, cutsceneRuntime.letterboxProgress || 0)) : 0;
+      const barStr = targetProg.toFixed(2);
+      if (barStr !== lastBarStr || opts.force) {
+        lastBarStr = barStr;
+        const pct = (1 - targetProg) * 100;
+        if (topBar) topBar.style.transform = `translateY(-${pct.toFixed(1)}%)`;
+        if (botBar) botBar.style.transform = `translateY(${pct.toFixed(1)}%)`;
+      }
+
       if (!playing && overlay && !overlay.hidden) {
-        hideTimer = Math.max(0, hideTimer - (dt || 0));
-        if (hideTimer <= 0) overlay.hidden = true;
+        hideTimer = Math.max(0, hideTimer - dt);
+        if (hideTimer <= 0 || targetProg <= 0) overlay.hidden = true;
       }
 
       // Resolve active subtitle source: cutscene subtitle takes priority over radio SPEAK queue
@@ -92,7 +113,7 @@ export function createCutsceneOverlayController({ onSkip } = {}) {
       const subKey = showSub ? `${speakerKey}|${textStr}|${lang}` : 'hidden';
 
       if (subBox) {
-        if (subKey !== lastSubKey) {
+        if (subKey !== lastSubKey || opts.force) {
           lastSubKey = subKey;
           subBox.hidden = !showSub;
           if (showSub) {
@@ -105,7 +126,7 @@ export function createCutsceneOverlayController({ onSkip } = {}) {
           }
         }
         const opStr = showSub ? opacity.toFixed(2) : '0';
-        if (opStr !== lastOpacityStr) {
+        if (opStr !== lastOpacityStr || opts.force) {
           lastOpacityStr = opStr;
           subBox.style.opacity = opStr;
         }

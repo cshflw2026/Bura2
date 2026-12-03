@@ -66,7 +66,7 @@ export function createMissionLoopController({
   cutscene = createCutsceneRuntime(),
   subtitles = createSubtitleState(),
   player, car, police, wanted, combat, delivery, world, camState, traffic, unstuck,
-  ragdollPool, inputs, lawHud, combatHud, missionHud, cutsceneOverlay,
+  ragdollPool, inputs, lawHud, combatHud, missionHud, cutsceneOverlay, crimes = null,
   getLang, isReducedMotion = () => false, onPersist, onModalChange, refreshHudMode,
 }) {
   let activeStepEntered = -1;
@@ -129,13 +129,17 @@ export function createMissionLoopController({
 
     if (step.type === STEP_TYPES.ELIMINATE && Array.isArray(step.enemies)) {
       missionActors.cast.owner.active = false;
+      if (crimes) crimes.hostileWantedGranted = false;
       spawnMissionHostiles(missionActors, step.enemies);
       hostilesSpawnedForStep = stepIdx;
     } else if (step.type === STEP_TYPES.LOSE_WANTED && wantedArmedForStep !== stepIdx) {
       wantedArmedForStep = stepIdx;
       wanted.status = WANTED_STATES.WANTED;
-      wanted.level = Math.max(wanted.level || 0, step.triggerWantedLevel || 2);
+      wanted.level = Math.min(2, Math.max(wanted.level || 0, step.triggerWantedLevel || 2));
       if (wanted.level > wanted.peakLevel) wanted.peakLevel = wanted.level;
+      const inCar = player.mode === PLAYER_MODES.DRIVING && missionCar.active;
+      wanted.lastKnownX = inCar ? missionCar.x : player.x;
+      wanted.lastKnownZ = inCar ? missionCar.z : player.z;
       wanted.unseenTimer = 0;
       wanted.searchTimer = 0;
       wanted.outcomeTimer = 0;
@@ -145,6 +149,7 @@ export function createMissionLoopController({
   function startSelectedMission(def) {
     if (!def || !acceptMission(mission)) return false;
     clearStepGuards();
+    if (crimes) crimes.hostileWantedGranted = false;
     if (delivery.status !== DELIVERY_STATES.IDLE) resetDeliveryToIdle(delivery, false);
     if (def.initialCheckpoint?.vehicle) setupMissionVehicle(missionCar, def.initialCheckpoint.vehicle);
     if (def.id === 'mission_1') {
@@ -168,7 +173,15 @@ export function createMissionLoopController({
     return true;
   }
 
-  const resolveTargetPoint = () => resolveMissionTargetPoint(mission, missionCar, missionActors);
+  const _carWarnTarget = { x: 0, z: 0, kind: 'car' };
+  const resolveTargetPoint = () => {
+    if (mission.status === MISSION_STATES.ACTIVE && mission.vehicleAbandonWarning && missionCar.active) {
+      _carWarnTarget.x = missionCar.x;
+      _carWarnTarget.z = missionCar.z;
+      return _carWarnTarget;
+    }
+    return resolveMissionTargetPoint(mission, missionCar, missionActors);
+  };
 
   function syncHudNow() {
     const lang = getLang();
@@ -377,6 +390,7 @@ export function createMissionLoopController({
       mission,
       target: resolveTargetPoint(),
       dimGiver: wanted.status !== WANTED_STATES.CLEAN || delivery.status !== DELIVERY_STATES.IDLE,
+      cutscene,
     }),
   };
 }

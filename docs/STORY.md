@@ -29,13 +29,13 @@
 - **Giver**: Mara Vuković (`(-6.8, 36.0)` waterfront promenade)
 - **Reward**: `25000` cents (`250,00 €`, paid once on first completion)
 - **Summary**: Mara pulls Dino aside at the fish market to move a sealed, suspiciously heavy crate in a borrowed sedan to a warehouse across town (`>= 350 m` by road), while a coastal patrol cruiser sweeps the route and Toni chimes in over the radio with dry advice about keeping clean.
-- **Mechanics**: Intro cutscene (`2–4` shots), `GET_IN_VEHICLE` (mission sedan), `GOTO` crate pickup, `DRIVE_TO` inland warehouse with active patrol witness check + `SPEAK` radio subtitles, outro cutscene.
+- **Mechanics**: `3`-shot intro & outro cutscenes (establishing dolly, over-the-shoulder, and close-up framing with animated cast acting), `GET_IN_VEHICLE` (mission sedan), `GOTO` crate pickup, `DRIVE_TO` inland warehouse with active patrol witness check + `SPEAK` radio subtitles.
 
 ### 2. *Dug za sidro* (Anchor Debt) — **[IMPLEMENTED]**
 - **Giver**: Mara Vuković
 - **Reward**: `45000` cents (`450,00 €`, paid once on first completion)
-- **Summary**: Mara sends Dino north to a waterfront café to collect an overdue harbor fee from the owner. Instead of cash, three of Viktor Brajković's enforcers step out to make an example of Dino. Dino fights through the ambush, grabs the getaway car, shakes a 2-star patrol response, and drops the recovered ledger off at Mara's inland lockup.
-- **Mechanics**: Intro cutscene, `GOTO` café, Checkpoint 1, confrontation `CUTSCENE`, `ELIMINATE` 3 armed ambushers, Checkpoint 2, `GET_IN_VEHICLE` getaway car, `LOSE_WANTED` (2 stars), Checkpoint 3, `DRIVE_TO` drop-off, outro cutscene.
+- **Summary**: Mara sends Dino north to waterfront café **Kafić Sidro** (set with outdoor tables, chairs, parasols, harbor crates, and a localized signboard) to collect an overdue harbor fee from the owner. Instead of cash, three of Viktor Brajković's enforcers step out to make an example of Dino. Dino fights through the ambush (`<= 2` wanted stars max), grabs the getaway car, shakes the 2-star patrol response, and drops the recovered ledger off at Mara's inland lockup.
+- **Mechanics**: `3`-shot intro cutscene, on-foot or driven `GOTO` north café (no vehicle-abandon penalty), Checkpoint 1, `3`-shot confrontation `CUTSCENE`, `ELIMINATE` 3 armed ambushers (`1` star witnessed max), Checkpoint 2, `GET_IN_VEHICLE` getaway car, `LOSE_WANTED` (`<= 2` stars), Checkpoint 3, `DRIVE_TO` drop-off, `3`-shot outro cutscene.
 
 ### 3. *Kamion s ribom* (Fish Truck) — *[OUTLINE ONLY]*
 - **Summary**: Viktor tries to hijack Mara's morning cold-storage delivery. Dino drives interference and blocks pursuing sedans through the inland avenues until the truck reaches the harbor pier intact.

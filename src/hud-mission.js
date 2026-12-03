@@ -145,8 +145,11 @@ export function createMissionHudController({ onAccept, onDecline, onRetry, onAba
       const step = mission && mission.status === MISSION_STATES.ACTIVE && !cutsceneActive
         ? getCurrentMissionStep(mission)
         : null;
+      const warnSec = step && mission.vehicleAbandonWarning
+        ? Math.max(0, Math.ceil(mission.vehicleAbandonRemainingSec || 0))
+        : -1;
       const trackerKey = step
-        ? `${mission.missionDef.titleKey}|${step.objectiveKey}|${lang}`
+        ? `${mission.missionDef.titleKey}|${step.objectiveKey}|${warnSec}|${lang}`
         : 'hidden';
       if (force || trackerKey !== lastTrackerKey) {
         lastTrackerKey = trackerKey;
@@ -154,7 +157,12 @@ export function createMissionHudController({ onAccept, onDecline, onRetry, onAba
         if (step) {
           tracker.setAttribute('aria-label', t(lang, 'missionLabel'));
           if (titleEl) titleEl.textContent = t(lang, mission.missionDef.titleKey);
-          if (objEl) objEl.textContent = t(lang, step.objectiveKey);
+          if (objEl) {
+            objEl.textContent = warnSec >= 0
+              ? `${t(lang, 'missionVehicleWarn')} (${warnSec} ${t(lang, 'secondsUnit')})`
+              : t(lang, step.objectiveKey);
+            objEl.style.color = warnSec >= 0 ? '#ffd166' : '';
+          }
         }
       }
 

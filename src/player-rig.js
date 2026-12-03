@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { createWeaponSocketForCharacter, applyProceduralArmRaise } from './combat-fx.js';
+import { createAnimSpeedState, computeAnimFromSpeed, applyAnimToActions } from './animation-speed.js';
+import { applyCutsceneActing } from './cutscene-props.js';
 
 export function createFootShadowTexture() {
   const canvas = document.createElement('canvas');
@@ -87,42 +89,31 @@ export function buildPlayerRig({
   runAction.setEffectiveWeight(0);
 
   const weaponRig = createWeaponSocketForCharacter(charModel);
+  const animState = createAnimSpeedState();
 
   return {
     playerRoot,
     charModel,
     skinMat,
-    sync(player, dt, combat = null) {
+    sync(player, dt, combat = null, frozen = false, cutsceneRuntime = null) {
       playerRoot.visible = player.visible && !player.ragdollActive;
       if (!playerRoot.visible) return;
 
       playerRoot.position.set(player.x, player.y, player.z);
       playerRoot.rotation.y = player.heading;
 
-      const speed = player.speed;
-      if (speed <= 0.12) {
-        idleAction.setEffectiveWeight(1);
-        walkAction.setEffectiveWeight(0);
-        runAction.setEffectiveWeight(0);
-      } else if (speed <= walkSpeed) {
-        const w = Math.min(1, (speed - 0.12) / Math.max(0.1, walkSpeed - 0.12));
-        idleAction.setEffectiveWeight(1 - w);
-        walkAction.setEffectiveWeight(w);
-        runAction.setEffectiveWeight(0);
-        walkAction.setEffectiveTimeScale(0.75 + 0.35 * w);
-      } else {
-        const w = Math.min(1, (speed - walkSpeed) / Math.max(0.1, runSpeed - walkSpeed));
-        idleAction.setEffectiveWeight(0);
-        walkAction.setEffectiveWeight(1 - w);
-        runAction.setEffectiveWeight(w);
-        runAction.setEffectiveTimeScale(0.9 + 0.25 * w);
-      }
-
-      mixer.update(dt);
+      const freeze = Boolean(frozen) || !dt || Boolean(combat?.wasted);
+      const speed = freeze ? 0 : (player.animSpeed ?? player.speed);
+      computeAnimFromSpeed(animState, speed, freeze);
+      applyAnimToActions(animState, idleAction, walkAction, runAction, mixer, dt, freeze);
+      const isCutPlaying = Boolean(cutsceneRuntime && cutsceneRuntime.status === 'PLAYING');
+      applyCutsceneActing(charModel, 'dino', cutsceneRuntime, dt, isCutPlaying && !freeze);
       if (combat) {
-        weaponRig.socket.visible = !combat.wasted;
+        weaponRig.socket.visible = !combat.wasted && !isCutPlaying;
         weaponRig.setWeapon(combat.equippedId);
-        applyProceduralArmRaise(weaponRig, charModel, combat.armRaiseT || 0, player.camPitch || 0);
+        if (!isCutPlaying) {
+          applyProceduralArmRaise(weaponRig, charModel, combat.armRaiseT || 0, player.camPitch || 0);
+        }
       }
     },
   };

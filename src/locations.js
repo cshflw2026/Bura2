@@ -4,7 +4,7 @@
  * Zero DOM, zero WebGL, zero allocations.
  */
 
-import { WANTED_STATES } from './wanted.js';
+import { WANTED_STATES, tryClearWantedAtHideout } from './wanted.js';
 import { DELIVERY_STATES } from './delivery.js';
 
 export const WORLD_LOCATIONS = Object.freeze([
@@ -24,6 +24,7 @@ export const WORLD_LOCATIONS = Object.freeze([
     y: 0.12,
     z: 89.0,
     triggerRadius: 3.4,
+    carRadius: 4.5,
     colorHex: 0xf08c3a,
     mapColor: '#f08c3a',
     letter: 'G',
@@ -93,4 +94,35 @@ export function findNearbyLocation(player, wanted, delivery, mission = null) {
   _nearbyScratch.available = avail.available;
   _nearbyScratch.reasonKey = avail.reasonKey;
   return _nearbyScratch;
+}
+
+const _hideoutRes = { triggered: false, blockedReasonKey: '' };
+
+export function stepGarageHideout(wanted, player, activeCar, mission = null) {
+  _hideoutRes.triggered = false;
+  _hideoutRes.blockedReasonKey = '';
+  if (!wanted || (wanted.status !== WANTED_STATES.SEARCHING && wanted.status !== WANTED_STATES.WANTED)) {
+    return _hideoutRes;
+  }
+  const garage = getLocationById('garage');
+  if (!garage) return _hideoutRes;
+  const inCar = Boolean(player && (player.mode === 'DRIVING' || player.mode === 'ENTERING'));
+  const px = inCar && activeCar ? activeCar.x : (player ? player.x : 0);
+  const pz = inCar && activeCar ? activeCar.z : (player ? player.z : 0);
+  const rad = inCar ? (garage.carRadius || 4.5) : garage.triggerRadius;
+  const dx = px - garage.x;
+  const dz = pz - garage.z;
+  if (dx * dx + dz * dz > rad * rad) return _hideoutRes;
+
+  const inMission = Boolean(mission && mission.status && mission.status !== 'IDLE' && mission.status !== 'COMPLETED');
+  if (inMission) {
+    _hideoutRes.blockedReasonKey = 'locationBlockedMission';
+    return _hideoutRes;
+  }
+  if (wanted.status === WANTED_STATES.WANTED) {
+    _hideoutRes.blockedReasonKey = 'hideoutBlockedWanted';
+    return _hideoutRes;
+  }
+  _hideoutRes.triggered = tryClearWantedAtHideout(wanted);
+  return _hideoutRes;
 }

@@ -15,6 +15,7 @@ import { buildDeliveryMarkers, buildLocationMarkers, buildMissionMarkers } from 
 import { WORLD_LOCATIONS } from './locations.js';
 import { MISSION_GIVER } from './mission-definitions.js';
 import { buildMissionRig } from './mission-rig.js';
+import { buildCutsceneProps } from './cutscene-props.js';
 import { getQualitySpec } from './quality.js';
 import { createCombatFxPool } from './combat-fx.js';
 import { createBloodFxPool } from './blood-decals.js';
@@ -136,8 +137,7 @@ export async function createHarborScene(canvas) {
 
   function applyPixelRatio() {
     const cap = isSoftwareGl ? Math.min(1.0, activeQualitySpec.dprCap) : activeQualitySpec.dprCap;
-    const base = Math.min(window.devicePixelRatio || 1, cap);
-    const target = Math.max(0.7, base * resScale);
+    const target = Math.max(0.7, Math.min(window.devicePixelRatio || 1, cap) * resScale);
     if (Math.abs(target - appliedPixelRatio) > 0.01) {
       appliedPixelRatio = target;
       renderer.setPixelRatio(target);
@@ -164,18 +164,10 @@ export async function createHarborScene(canvas) {
 
   const sky = createSkyDome();
   scene.add(sky.mesh);
-
-  const hemiLight = new THREE.HemisphereLight(
-    GOLDEN_PRESET.hemiSky,
-    GOLDEN_PRESET.hemiGround,
-    GOLDEN_PRESET.hemiIntensity
-  );
-  scene.add(hemiLight);
-
+  const hemiLight = new THREE.HemisphereLight(GOLDEN_PRESET.hemiSky, GOLDEN_PRESET.hemiGround, GOLDEN_PRESET.hemiIntensity);
   const sunLight = new THREE.DirectionalLight(GOLDEN_PRESET.sunColor, GOLDEN_PRESET.sunIntensity);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.width = 2048;
-  sunLight.shadow.mapSize.height = 2048;
+  sunLight.shadow.mapSize.set(2048, 2048);
   sunLight.shadow.camera.near = 5;
   sunLight.shadow.camera.far = 220;
   sunLight.shadow.camera.left = -58;
@@ -185,7 +177,7 @@ export async function createHarborScene(canvas) {
   sunLight.shadow.bias = -0.0005;
   sunLight.shadow.normalBias = 0.025;
   sunLight.shadow.radius = 2.5;
-  scene.add(sunLight, sunLight.target);
+  scene.add(hemiLight, sunLight, sunLight.target);
 
   const water = createAdriaticWater(-10.2);
   scene.add(water.mesh);
@@ -244,7 +236,7 @@ export async function createHarborScene(canvas) {
   scene.add(carRig.carRoot);
   const playerRig = buildPlayerRig({ charGltf, idleGltf, walkGltf, runGltf, skinTex });
   scene.add(playerRig.playerRoot);
-  const missionRig = buildMissionRig({ scene, carGltfs, paintBank, charGltf, idleGltf, walkGltf, skinTex });
+  const missionRig = buildMissionRig({ scene, carGltfs, paintBank, charGltf, idleGltf, walkGltf, runGltf, skinTex });
   const ragdollRig = buildRagdollRigPool({
     scene, charGltf, pedMats: agentPools.pedMats, officerMats: policePools.officerMats,
     playerMat: playerRig.skinMat, hostileMats: missionRig.hostileMats,
@@ -260,6 +252,8 @@ export async function createHarborScene(canvas) {
     { bSubA, bSubB, bSubC, bSubD, bComA, bComD, bComF, palmDetShort, palmDetTall, palmSimple, pineTallA, pineTallB, lampGltf, planterGltf, rockAGltf },
     maxAniso, GOLDEN_PRESET.lampEmissive
   );
+  const cutsceneProps = buildCutsceneProps(scene);
+  if (harbor.worldColliders?.circles && cutsceneProps.propColliders) harbor.worldColliders.circles.push(...cutsceneProps.propColliders);
 
   let isNight = false;
 
@@ -301,20 +295,13 @@ export async function createHarborScene(canvas) {
 
   function afterDraw(cb) {
     const gl = renderer.getContext();
-    if (!gl || typeof gl.fenceSync !== 'function') {
-      window.setTimeout(cb, 80);
-      return;
-    }
+    if (!gl || typeof gl.fenceSync !== 'function') { window.setTimeout(cb, 80); return; }
     const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     gl.flush();
     const poll = () => {
       const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
-      if (state === gl.UNSIGNALED) {
-        window.setTimeout(poll, 5);
-      } else {
-        if (sync) gl.deleteSync(sync);
-        window.setTimeout(cb, 80);
-      }
+      if (state === gl.UNSIGNALED) window.setTimeout(poll, 5);
+      else { if (sync) gl.deleteSync(sync); window.setTimeout(cb, 80); }
     };
     window.setTimeout(poll, 5);
   }
@@ -333,6 +320,7 @@ export async function createHarborScene(canvas) {
       if (model) ragdollRig.captureStartPoseFromModel(body, model);
     },
     setNightMode, getNightMode: () => isNight,
+    setLang: (lang) => cutsceneProps.setLang(lang),
     setQualityTier(tierId) {
       const next = getQualitySpec(tierId);
       const shadowChanged = sunLight.shadow.mapSize.width !== next.shadowMapSize;
@@ -362,12 +350,15 @@ export async function createHarborScene(canvas) {
       applyPixelRatio();
       renderer.setSize(window.innerWidth, window.innerHeight, false);
     },
-    syncFrame(car, player, traffic, pedestrians, police, camState, elapsed, dt, delivery = null, locationAvail = null, combat = null, ragdollPool = null, mf = null) {
+    syncFrame(car, player, traffic, pedestrians, police, camState, elapsed, dt, delivery = null, locationAvail = null, combat = null, ragdollPool = null, mf = null, worldFrozen = false) {
+      const modalFreeze = (dt || 0) === 0;
+      const agentFreeze = Boolean(worldFrozen) || modalFreeze;
+      const cutRt = mf?.cutscene || null;
       carRig.sync(car, isNight);
-      if (player) playerRig.sync(player, dt || 0, combat);
-      agentPools.sync(traffic, pedestrians, isNight, dt || 0);
-      policePools.sync(police, isNight, dt || 0);
-      if (mf) { missionRig.sync(mf.actors, mf.car, isNight, dt || 0); missionMarkers.sync(mf.mission, mf.target, elapsed, mf.dimGiver); }
+      if (player) playerRig.sync(player, dt || 0, combat, modalFreeze, cutRt);
+      agentPools.sync(traffic, pedestrians, isNight, dt || 0, agentFreeze, cutRt);
+      policePools.sync(police, isNight, dt || 0, agentFreeze);
+      if (mf) { missionRig.sync(mf.actors, mf.car, isNight, dt || 0, agentFreeze, cutRt); missionMarkers.sync(mf.mission, mf.target, elapsed, mf.dimGiver); }
       ragdollRig.sync(ragdollPool, activeQualitySpec.id);
       combatFx.step(dt || 0);
       bloodFx.step(dt || 0);

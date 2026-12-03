@@ -85,6 +85,7 @@ export function createPlayerState() {
     z: PLAYER_START.z,
     heading: PLAYER_START.heading,
     speed: 0,
+    animSpeed: 0,
     camYaw: PLAYER_START.heading,
     camPitch: 0.14,
     colliding: false,
@@ -116,6 +117,7 @@ export function resetPlayerState(player) {
   player.heading = PLAYER_START.heading;
   player.ragdollActive = false;
   player.speed = 0;
+  player.animSpeed = 0;
   player.camYaw = PLAYER_START.heading;
   player.camPitch = 0.14;
   player.colliding = false;
@@ -245,6 +247,8 @@ export function stepPlayerOnFoot(player, input, dt, car, worldColliders, traffic
     player.heading = wrapAngle(player.heading + aimDiff * aimTurnAlpha);
   }
 
+  const prevX = player.x;
+  const prevZ = player.z;
   if (aiming) {
     player.x += moveDirX * player.speed * stepDt;
     player.z += moveDirZ * player.speed * stepDt;
@@ -254,6 +258,8 @@ export function stepPlayerOnFoot(player, input, dt, car, worldColliders, traffic
   }
 
   resolvePlayerCollisions(player, car, worldColliders, traffic, police, extraCar);
+  const actualSpeed = stepDt > 1e-4 ? Math.hypot(player.x - prevX, player.z - prevZ) / stepDt : 0;
+  player.animSpeed = player.speed <= 0 ? 0 : Math.min(player.speed, actualSpeed);
 
   const groundY = getGroundHeightAt(player.x, player.z) ?? 0.12;
   const yAlpha = 1 - Math.exp(-24 * stepDt);
@@ -299,5 +305,6 @@ export function stepPlayerTransition(player, dt, car, worldColliders, traffic = 
       player.y = getGroundHeightAt(player.x, player.z) ?? 0.12;
     }
   }
+  player.animSpeed = player.speed;
   return smoothstep01(raw);
 }

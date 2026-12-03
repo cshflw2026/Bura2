@@ -69,7 +69,7 @@ function createPedestrian(slotIndex) {
   return {
     id: slotIndex, active: false, state: PED_STATES.WALK, side: slotIndex % 2,
     polyIdx: 0, walkAxis: 'z', laneCoord: -6.8, dirZ: -1, dirSign: -1,
-    x: 0, y: 0.12, z: 0, heading: 0, speed: 0, walkSpeed: 1.45,
+    x: 0, y: 0.12, z: 0, heading: 0, speed: 0, animSpeed: 0, walkSpeed: 1.45,
     stateTimer: 0, flinchLean: 0, hitCooldown: 0,
     crossAxis: 'x', crossZ: 0, crossTargetX: 0, crossTargetZ: 0,
     crossMinX: 0, crossMaxX: 0, crossMinZ: 0, crossMaxZ: 0,
@@ -136,6 +136,7 @@ function spawnPedestrian(peds, slot, focusX, focusZ, worldColliders, playerCar, 
   slot.heading = pick.axis === 'z' ? (dirSign > 0 ? 0 : Math.PI) : (dirSign > 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
   slot.walkSpeed = peds.rng.range(PED_CONFIG.walkMinSpeed, PED_CONFIG.walkMaxSpeed);
   slot.speed = slot.state === PED_STATES.WALK ? slot.walkSpeed : 0;
+  slot.animSpeed = slot.speed;
   slot.stateTimer = peds.rng.range(2.2, 6.5);
   slot.flinchLean = 0; slot.hitCooldown = 0;
   slot.variant = peds.rng.int(0, PED_CONFIG.variantCount - 1);
@@ -210,6 +211,7 @@ export function triggerPedestrianFlinch(p, awayFromX, awayFromZ, force = false) 
   p.stateTimer = 0.72;
   p.hitCooldown = 1.4;
   p.speed = 0;
+  p.animSpeed = 0;
   p.flinchLean = 0.42;
   const dx = p.x - awayFromX;
   const dz = p.z - awayFromZ;
@@ -226,6 +228,7 @@ export function triggerPedestrianFlinch(p, awayFromX, awayFromZ, force = false) 
 function updateSinglePedestrian(peds, p, stepDt, focusX, focusZ, worldColliders, playerCar, player, traffic) {
   if (p.state === PED_STATES.DOWNED) {
     p.speed = 0;
+    p.animSpeed = 0;
     p.flinchLean = 0;
     p.downedTimer -= stepDt;
     p.opacity = p.downedTimer < 1.0 ? Math.max(0, p.downedTimer) : 1.0;
@@ -329,6 +332,8 @@ function updateSinglePedestrian(peds, p, stepDt, focusX, focusZ, worldColliders,
     }
   }
 
+  const prevX = p.x;
+  const prevZ = p.z;
   const hDiff = wrapAngle(desiredHeading - p.heading);
   p.heading = wrapAngle(p.heading + hDiff * Math.min(1, stepDt * 8.0));
   p.speed += (targetSpeed - p.speed) * Math.min(1, stepDt * 8.5);
@@ -336,6 +341,10 @@ function updateSinglePedestrian(peds, p, stepDt, focusX, focusZ, worldColliders,
   p.z += Math.cos(p.heading) * p.speed * stepDt;
 
   pushOutOfWorldAndSidewalk(p, peds.graph, worldColliders);
+  const actualSpeed = stepDt > 1e-4 ? Math.hypot(p.x - prevX, p.z - prevZ) / stepDt : 0;
+  p.animSpeed = (targetSpeed <= 0 || p.state === PED_STATES.DOWNED || p.state === PED_STATES.FLINCH)
+    ? 0
+    : Math.min(p.speed, actualSpeed);
   p.y = getGroundHeightAt(p.x, p.z) ?? 0.12;
   p.side = p.x < 0 ? 0 : 1;
   p.isLodFar = Math.hypot(p.x - focusX, p.z - focusZ) > PED_CONFIG.lodDistance;

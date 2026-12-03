@@ -1,17 +1,54 @@
 import * as THREE from 'three';
-import { createFootShadowTexture } from './player-rig.js';
 import { TRAFFIC_VEHICLE_IDS, VEHICLE_CATALOG, getVehicleSpec } from './vehicles.js';
+import { createFootShadowTexture } from './player-rig.js';
+import { createAnimSpeedState, computeAnimFromSpeed, applyAnimToActions } from './animation-speed.js';
+import { isHiddenForCutscene } from './cutscenes.js';
 
 const PED_PALETTES = [
-  { shirt: [58, 126, 178], pants: [204, 188, 156], hair: [58, 38, 26], skin: [242, 192, 160] },
-  { shirt: [232, 224, 206], pants: [46, 68, 102], hair: [178, 128, 66], skin: [246, 204, 176] },
-  { shirt: [92, 134, 86], pants: [76, 78, 84], hair: [34, 28, 26], skin: [188, 134, 98] },
-  { shirt: [218, 154, 56], pants: [42, 58, 84], hair: [92, 52, 32], skin: [232, 176, 140] },
-  { shirt: [174, 72, 66], pants: [214, 206, 192], hair: [148, 142, 134], skin: [238, 194, 166] },
-  { shirt: [46, 144, 138], pants: [66, 62, 58], hair: [44, 30, 22], skin: [152, 102, 72] },
+  { shirt: [198, 72, 62], pants: [46, 60, 82], hair: [42, 28, 20], skin: [242, 192, 160] },
+  { shirt: [54, 148, 142], pants: [56, 52, 48], hair: [148, 102, 54], skin: [244, 200, 172] },
+  { shirt: [218, 176, 86], pants: [42, 58, 86], hair: [28, 24, 24], skin: [188, 134, 96] },
+  { shirt: [226, 220, 206], pants: [54, 68, 92], hair: [118, 80, 48], skin: [236, 184, 148] },
+  { shirt: [84, 128, 78], pants: [44, 42, 40], hair: [26, 22, 22], skin: [218, 162, 126] },
+  { shirt: [112, 94, 152], pants: [36, 44, 58], hair: [132, 128, 124], skin: [232, 178, 142] },
 ];
 
-function createPedestrianVariantMaterial(sourceImg, pal) {
+export function cloneSkinnedHierarchy(sourceRoot) {
+  const cloneRoot = sourceRoot.clone(true);
+  const cloneBySource = new Map();
+  const cloneByName = new Map();
+
+  function mapNodes(srcNode, dstNode) {
+    cloneBySource.set(srcNode, dstNode);
+    if (dstNode.name) cloneByName.set(dstNode.name, dstNode);
+    const len = Math.min(srcNode.children.length, dstNode.children.length);
+    for (let i = 0; i < len; i++) {
+      mapNodes(srcNode.children[i], dstNode.children[i]);
+    }
+  }
+  mapNodes(sourceRoot, cloneRoot);
+
+  function bindSkinned(srcNode, dstNode) {
+    if (dstNode.isSkinnedMesh && srcNode.isSkinnedMesh && srcNode.skeleton) {
+      const origBones = srcNode.skeleton.bones;
+      const newBones = new Array(origBones.length);
+      for (let i = 0; i < origBones.length; i++) {
+        const ob = origBones[i];
+        newBones[i] = cloneBySource.get(ob) || cloneByName.get(ob.name) || ob;
+      }
+      dstNode.bind(new THREE.Skeleton(newBones, srcNode.skeleton.boneInverses), dstNode.bindMatrix);
+    }
+    const len = Math.min(srcNode.children.length, dstNode.children.length);
+    for (let i = 0; i < len; i++) {
+      bindSkinned(srcNode.children[i], dstNode.children[i]);
+    }
+  }
+  bindSkinned(sourceRoot, cloneRoot);
+
+  return cloneRoot;
+}
+
+function createPedPaletteMaterial(sourceImg, pal) {
   const w = sourceImg.width || 512;
   const h = sourceImg.height || 512;
   const canvas = document.createElement('canvas');
@@ -30,28 +67,23 @@ function createPedestrianVariantMaterial(sourceImg, pal) {
       const r = d[i];
       const g = d[i + 1];
       const b = d[i + 2];
-
       const inFaceBox = nx > 0.22 && nx < 0.42 && ny > 0.15 && ny < 0.32;
+
       if (ny < 0.48 && !inFaceBox && r < 95 && g < 60 && b < 50) {
         d[i] = pal.hair[0];
         d[i + 1] = pal.hair[1];
         d[i + 2] = pal.hair[2];
-      } else if (ny >= 0.48 && nx > 0.58) {
-        if (b > r + 15 && g > r + 10) {
-          const luma = (0.3 * r + 0.59 * g + 0.11 * b) / 80;
-          d[i] = Math.min(255, Math.round(pal.pants[0] * luma));
-          d[i + 1] = Math.min(255, Math.round(pal.pants[1] * luma));
-          d[i + 2] = Math.min(255, Math.round(pal.pants[2] * luma));
-        }
+      } else if (ny >= 0.48 && nx > 0.58 && b > r + 15 && g > r + 10) {
+        const luma = (0.3 * r + 0.59 * g + 0.11 * b) / 80;
+        d[i] = Math.min(255, Math.round(pal.pants[0] * luma));
+        d[i + 1] = Math.min(255, Math.round(pal.pants[1] * luma));
+        d[i + 2] = Math.min(255, Math.round(pal.pants[2] * luma));
       } else if (ny >= 0.48 && nx < 0.60) {
-        if (r > 180 && g < 145) {
-          d[i] = pal.shirt[0];
-          d[i + 1] = pal.shirt[1];
-          d[i + 2] = pal.shirt[2];
-        } else if (r > 195 && g > 195 && b > 195 && nx < 0.50) {
-          d[i] = Math.min(255, Math.round(pal.shirt[0] * 0.88));
-          d[i + 1] = Math.min(255, Math.round(pal.shirt[1] * 0.88));
-          d[i + 2] = Math.min(255, Math.round(pal.shirt[2] * 0.88));
+        if ((r > 180 && g < 145) || (r > 195 && g > 195 && b > 195 && nx < 0.50)) {
+          const factor = r > 195 && g > 195 ? 0.88 : 1.0;
+          d[i] = Math.min(255, Math.round(pal.shirt[0] * factor));
+          d[i + 1] = Math.min(255, Math.round(pal.shirt[1] * factor));
+          d[i + 2] = Math.min(255, Math.round(pal.shirt[2] * factor));
         }
       } else if (!inFaceBox && r > 185 && g > 110 && g < 185 && b > 70 && b < 155) {
         const shade = (0.3 * r + 0.59 * g + 0.11 * b) / 182;
@@ -62,7 +94,6 @@ function createPedestrianVariantMaterial(sourceImg, pal) {
     }
   }
   ctx.putImageData(imgData, 0, 0);
-
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.flipY = false;
@@ -70,68 +101,81 @@ function createPedestrianVariantMaterial(sourceImg, pal) {
   return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.74, metalness: 0.04 });
 }
 
-export function cloneSkinnedHierarchy(source) {
-  const sourceLookup = new Map();
-  const skinnedMeshes = [];
-
-  function cloneNode(src) {
-    const dst = src.clone(false);
-    sourceLookup.set(src, dst);
-    if (src.isSkinnedMesh) skinnedMeshes.push([src, dst]);
-    for (let i = 0; i < src.children.length; i++) {
-      dst.add(cloneNode(src.children[i]));
-    }
-    return dst;
-  }
-
-  const root = cloneNode(source);
-  for (let i = 0; i < skinnedMeshes.length; i++) {
-    const [srcMesh, dstMesh] = skinnedMeshes[i];
-    const clonedBones = [];
-    for (let b = 0; b < srcMesh.skeleton.bones.length; b++) {
-      clonedBones.push(sourceLookup.get(srcMesh.skeleton.bones[b]));
-    }
-    dstMesh.bind(new THREE.Skeleton(clonedBones, srcMesh.skeleton.boneInverses), dstMesh.bindMatrix);
-  }
-  return root;
-}
-
-function buildTrafficVariantModel(gltf, spec, lampGeo, headlightMat, tailDimMat) {
-  const model = gltf.scene.clone(true);
-  model.scale.setScalar(spec.scale);
-  model.visible = false;
-
-  const meshes = [];
-  const bodyMeshes = [];
-  model.traverse((obj) => {
-    if (!obj.isMesh) return;
-    obj.castShadow = true;
-    obj.receiveShadow = true;
-    meshes.push(obj);
-    if (obj.name === 'body' || obj.name === 'spoiler' || /wheel/i.test(obj.name)) {
-      bodyMeshes.push(obj);
-    }
+function buildTrafficSlot({ scene, carGltfs, lampGeo, headlightMat, tailDimMat, shadowGeo, shadowMat }) {
+  const root = new THREE.Group();
+  root.visible = false;
+  const subRigs = {};
+  const fadeMat = new THREE.MeshStandardMaterial({
+    roughness: 0.27,
+    metalness: 0.33,
+    envMapIntensity: 1.08,
+    transparent: true,
+    opacity: 1,
   });
 
-  const wheels = [
-    model.getObjectByName('wheel-front-left'),
-    model.getObjectByName('wheel-front-right'),
-    model.getObjectByName('wheel-back-left'),
-    model.getObjectByName('wheel-back-right'),
-  ];
+  for (let i = 0; i < TRAFFIC_VEHICLE_IDS.length; i++) {
+    const id = TRAFFIC_VEHICLE_IDS[i];
+    const spec = VEHICLE_CATALOG[id];
+    const gltf = carGltfs[id];
+    const model = gltf.scene.clone(true);
+    model.scale.setScalar(spec.scale);
+    model.visible = false;
 
-  const r = spec.rig;
-  const hlL = new THREE.Mesh(lampGeo, headlightMat);
-  const hlR = new THREE.Mesh(lampGeo, headlightMat);
-  const tlL = new THREE.Mesh(lampGeo, tailDimMat);
-  const tlR = new THREE.Mesh(lampGeo, tailDimMat);
-  hlL.position.set(r.hlX, r.hlY, r.hlZ);
-  hlR.position.set(-r.hlX, r.hlY, r.hlZ);
-  tlL.position.set(r.tlX, r.tlY, r.tlZ);
-  tlR.position.set(-r.tlX, r.tlY, r.tlZ);
-  model.add(hlL, hlR, tlL, tlR);
+    const bodyMeshes = [];
+    model.traverse((obj) => {
+      if (obj.isMesh) {
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+        if (obj.name === 'body' || obj.name === 'spoiler' || /wheel/i.test(obj.name)) {
+          bodyMeshes.push(obj);
+        }
+      }
+    });
 
-  return { model, meshes, bodyMeshes, wheels, tlL, tlR };
+    const r = spec.rig;
+    const hlL = new THREE.Mesh(lampGeo, headlightMat);
+    const hlR = new THREE.Mesh(lampGeo, headlightMat);
+    const tlL = new THREE.Mesh(lampGeo, tailDimMat);
+    const tlR = new THREE.Mesh(lampGeo, tailDimMat);
+    hlL.position.set(r.hlX, r.hlY, r.hlZ);
+    hlR.position.set(-r.hlX, r.hlY, r.hlZ);
+    tlL.position.set(r.tlX, r.tlY, r.tlZ);
+    tlR.position.set(-r.tlX, r.tlY, r.tlZ);
+    model.add(hlL, hlR, tlL, tlR);
+    root.add(model);
+
+    subRigs[id] = {
+      model,
+      bodyMeshes,
+      tlL,
+      tlR,
+      wheels: [
+        model.getObjectByName('wheel-front-left'),
+        model.getObjectByName('wheel-front-right'),
+        model.getObjectByName('wheel-back-left'),
+        model.getObjectByName('wheel-back-right'),
+      ],
+    };
+  }
+
+  const shadow = new THREE.Mesh(shadowGeo, shadowMat);
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.018;
+  root.add(shadow);
+  scene.add(root);
+
+  return {
+    root,
+    shadow,
+    subRigs,
+    fadeMat,
+    activeId: '',
+    activeColor: '',
+    activeSub: null,
+    appliedFade: false,
+    appliedBrake: false,
+    lastMatKey: '',
+  };
 }
 
 export function buildAgentPools({
@@ -146,67 +190,34 @@ export function buildAgentPools({
   trafficCount,
   pedCount,
 }) {
-  const pedMats = skinTex?.image
-    ? PED_PALETTES.map((pal) => createPedestrianVariantMaterial(skinTex.image, pal))
-    : [new THREE.MeshStandardMaterial({ map: skinTex, roughness: 0.74, metalness: 0.04 })];
-
-  const headlightMat = new THREE.MeshStandardMaterial({
-    color: 0xfff6dd,
-    emissive: 0xffe4a8,
-    emissiveIntensity: 1.15,
-    roughness: 0.2,
-  });
-  const tailDimMat = new THREE.MeshStandardMaterial({
-    color: 0x771111,
-    emissive: 0xcc1818,
-    emissiveIntensity: 0.35,
-    roughness: 0.25,
-  });
-  const tailBrakeMat = new THREE.MeshStandardMaterial({
-    color: 0x991414,
-    emissive: 0xff2222,
-    emissiveIntensity: 2.8,
-    roughness: 0.22,
-  });
+  const headlightMat = new THREE.MeshStandardMaterial({ color: 0xfff5dc, emissive: 0xffdf9e, emissiveIntensity: 0.4, roughness: 0.2 });
+  const tailDimMat = new THREE.MeshStandardMaterial({ color: 0x771111, emissive: 0xcc1818, emissiveIntensity: 0.4, roughness: 0.25 });
+  const tailBrakeMat = new THREE.MeshStandardMaterial({ color: 0x991414, emissive: 0xff2222, emissiveIntensity: 2.8, roughness: 0.22 });
   const lampGeo = new THREE.BoxGeometry(0.22, 0.1, 0.06);
 
-  const carSlots = [];
-  for (let i = 0; i < trafficCount; i++) {
-    const root = new THREE.Group();
-    root.visible = false;
-    const modelsByType = {};
-    for (let t = 0; t < TRAFFIC_VEHICLE_IDS.length; t++) {
-      const vId = TRAFFIC_VEHICLE_IDS[t];
-      const sub = buildTrafficVariantModel(carGltfs[vId], VEHICLE_CATALOG[vId], lampGeo, headlightMat, tailDimMat);
-      root.add(sub.model);
-      modelsByType[vId] = sub;
-    }
-    scene.add(root);
-
-    carSlots.push({
-      root,
-      modelsByType,
-      fadeMat: new THREE.MeshStandardMaterial({ roughness: 0.27, metalness: 0.33, envMapIntensity: 1.08, transparent: true, opacity: 1 }),
-      activeSub: null,
-      appliedVehicleId: '',
-      appliedColorId: '',
-      appliedFade: false,
-      appliedBrake: false,
-      appliedLodFar: false,
-    });
-  }
-
-  const idleClip = THREE.AnimationClip.findByName(idleGltf.animations, 'Idle') || idleGltf.animations[0];
-  const walkClip = THREE.AnimationClip.findByName(walkGltf.animations, 'Walk') || walkGltf.animations[0];
-  const runClip = THREE.AnimationClip.findByName(runGltf.animations, 'Run') || runGltf.animations[0];
-  const footShadowGeo = new THREE.PlaneGeometry(1.05, 1.05);
-  const footShadowMat = new THREE.MeshBasicMaterial({
-    map: createFootShadowTexture(),
+  const footShadowTex = createFootShadowTexture();
+  const carShadowGeo = new THREE.PlaneGeometry(2.3, 4.4);
+  const shadowMat = new THREE.MeshBasicMaterial({
+    map: footShadowTex,
     transparent: true,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -1,
   });
+
+  const trafficSlots = [];
+  for (let i = 0; i < trafficCount; i++) {
+    trafficSlots.push(buildTrafficSlot({ scene, carGltfs, lampGeo, headlightMat, tailDimMat, shadowGeo: carShadowGeo, shadowMat }));
+  }
+
+  const pedMats = skinTex?.image
+    ? PED_PALETTES.map((pal) => createPedPaletteMaterial(skinTex.image, pal))
+    : [new THREE.MeshStandardMaterial({ map: skinTex, roughness: 0.74, metalness: 0.04 })];
+
+  const idleClip = THREE.AnimationClip.findByName(idleGltf.animations, 'Idle') || idleGltf.animations[0];
+  const walkClip = THREE.AnimationClip.findByName(walkGltf.animations, 'Walk') || walkGltf.animations[0];
+  const runClip = THREE.AnimationClip.findByName(runGltf.animations, 'Run') || runGltf.animations[0];
+  const pedShadowGeo = new THREE.PlaneGeometry(1.05, 1.05);
 
   const pedSlots = [];
   for (let i = 0; i < pedCount; i++) {
@@ -214,17 +225,19 @@ export function buildAgentPools({
     root.visible = false;
     const model = cloneSkinnedHierarchy(charGltf.scene);
     model.scale.setScalar(0.47);
+
     const meshes = [];
     model.traverse((obj) => {
       if (obj.isMesh || obj.isSkinnedMesh) {
         obj.castShadow = true;
         obj.receiveShadow = true;
         obj.frustumCulled = false;
+        obj.material = pedMats[i % pedMats.length];
         meshes.push(obj);
       }
     });
 
-    const shadow = new THREE.Mesh(footShadowGeo, footShadowMat);
+    const shadow = new THREE.Mesh(pedShadowGeo, shadowMat);
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.y = 0.015;
     root.add(shadow, model);
@@ -241,152 +254,129 @@ export function buildAgentPools({
     walkAction.setEffectiveWeight(0);
     runAction.setEffectiveWeight(0);
 
-    const fadeMat = new THREE.MeshStandardMaterial({
-      map: pedMats[0].map, roughness: 0.74, metalness: 0.04, transparent: true, opacity: 1,
-    });
     pedSlots.push({
       root,
       model,
       shadow,
       meshes,
-      fadeMat,
       mixer,
       idleAction,
       walkAction,
       runAction,
-      appliedVariant: -1,
+      animState: createAnimSpeedState(),
+      fadeMat: new THREE.MeshStandardMaterial({ map: pedMats[0].map, roughness: 0.74, metalness: 0.04, transparent: true, opacity: 1 }),
+      appliedVariant: i % pedMats.length,
       appliedFade: false,
-      appliedLodFar: false,
     });
   }
 
   return {
     pedMats,
-    getPedModel(idx) { return pedSlots[idx]?.model || null; },
-    sync(traffic, pedestrians, isNight, dt) {
-      headlightMat.emissiveIntensity = isNight ? 3.0 : 1.15;
-      tailDimMat.emissiveIntensity = isNight ? 0.9 : 0.35;
+    getPedModel(idx) {
+      return pedSlots[idx]?.model || null;
+    },
+    sync(traffic, pedestrians, isNight, dt, frozen = false, cutsceneRuntime = null) {
+      headlightMat.emissiveIntensity = isNight ? 3.0 : 0.4;
+      tailDimMat.emissiveIntensity = isNight ? 0.95 : 0.4;
 
       if (traffic && traffic.pool) {
-        for (let i = 0; i < traffic.pool.length; i++) {
+        for (let i = 0; i < traffic.pool.length && i < trafficSlots.length; i++) {
           const c = traffic.pool[i];
-          const s = carSlots[i];
-          s.root.visible = c.active;
-          if (!c.active) continue;
+          const s = trafficSlots[i];
+          const cutHide = cutsceneRuntime ? isHiddenForCutscene(c.x, c.z, cutsceneRuntime) : false;
+          s.root.visible = c.active && !cutHide;
+          if (!s.root.visible) continue;
 
-          s.root.position.set(c.x, c.y, c.z);
-          s.root.rotation.y = c.heading;
-
-          const vId = c.vehicleId && s.modelsByType[c.vehicleId] ? c.vehicleId : 'sedan';
-          const cId = c.colorId || getVehicleSpec(vId).colors[0].id;
-          if (s.appliedVehicleId !== vId) {
+          const spec = getVehicleSpec(c.vehicleId);
+          if (s.activeId !== spec.id || !s.activeSub) {
             if (s.activeSub) s.activeSub.model.visible = false;
-            s.appliedVehicleId = vId;
-            s.activeSub = s.modelsByType[vId];
-            s.appliedColorId = '';
+            s.activeId = spec.id;
+            s.activeSub = s.subRigs[spec.id] || s.subRigs.hatchback;
+            s.activeSub.model.visible = true;
             s.appliedFade = false;
-            s.appliedBrake = !c.braking;
-            s.appliedLodFar = !c.isLodFar;
+            s.appliedBrake = false;
+            s.lastMatKey = '';
+            s.shadow.scale.set(spec.rig.shadowW / 2.3, spec.rig.shadowL / 4.4, 1);
           }
 
-          const sub = s.activeSub;
           const blinkHide = (c.deadlockBlinkTimer || 0) > 0 && (c.deadlockBlinkPhase || 0) >= 0.5;
-          sub.model.visible = !blinkHide;
+          s.activeSub.model.visible = !blinkHide;
 
           const op = c.camOpacity !== undefined ? c.camOpacity : 1.0;
           const fading = op < 0.995;
-          if (s.appliedColorId !== cId || s.appliedFade !== fading) {
-            s.appliedColorId = cId;
+          const matKey = `${spec.id}:${c.colorId}`;
+          if (s.appliedFade !== fading || s.lastMatKey !== matKey) {
             s.appliedFade = fading;
-            const baseMat = paintBank.get(vId, cId);
+            s.lastMatKey = matKey;
+            const baseMat = paintBank.get(spec.id, c.colorId);
             if (fading) {
               const prevMap = s.fadeMat.map;
               s.fadeMat.map = baseMat.map || null;
               s.fadeMat.color.copy(baseMat.color);
               if (Boolean(prevMap) !== Boolean(s.fadeMat.map)) s.fadeMat.needsUpdate = true;
             }
-            const mat = fading ? s.fadeMat : baseMat;
-            for (let m = 0; m < sub.bodyMeshes.length; m++) sub.bodyMeshes[m].material = mat;
+            const targetMat = fading ? s.fadeMat : baseMat;
+            for (let m = 0; m < s.activeSub.bodyMeshes.length; m++) {
+              s.activeSub.bodyMeshes[m].material = targetMat;
+            }
           }
           if (fading) s.fadeMat.opacity = Math.max(0.2, Math.min(1.0, op));
 
           if (s.appliedBrake !== c.braking) {
             s.appliedBrake = c.braking;
-            const tailMat = c.braking ? tailBrakeMat : tailDimMat;
-            sub.tlL.material = tailMat;
-            sub.tlR.material = tailMat;
+            const tMat = c.braking ? tailBrakeMat : tailDimMat;
+            s.activeSub.tlL.material = tMat;
+            s.activeSub.tlR.material = tMat;
           }
 
-          if (s.appliedLodFar !== c.isLodFar) {
-            s.appliedLodFar = c.isLodFar;
-            for (let m = 0; m < sub.meshes.length; m++) {
-              sub.meshes[m].castShadow = !c.isLodFar;
-            }
-          }
+          s.root.position.set(c.x, c.y || 0, c.z);
+          s.root.rotation.y = c.heading;
+          s.shadow.visible = !c.isLodFar;
 
           if (!c.isLodFar) {
-            for (let w = 0; w < sub.wheels.length; w++) {
-              if (sub.wheels[w]) sub.wheels[w].rotation.x = c.wheelSpin;
+            for (let w = 0; w < s.activeSub.wheels.length; w++) {
+              if (s.activeSub.wheels[w]) s.activeSub.wheels[w].rotation.x = c.wheelSpin;
             }
           }
         }
       }
 
       if (pedestrians && pedestrians.pool) {
-        for (let i = 0; i < pedestrians.pool.length; i++) {
+        for (let i = 0; i < pedestrians.pool.length && i < pedSlots.length; i++) {
           const p = pedestrians.pool[i];
           const s = pedSlots[i];
-          s.root.visible = p.active && !p.ragdollActive;
+          const cutHide = cutsceneRuntime ? isHiddenForCutscene(p.x, p.z, cutsceneRuntime) : false;
+          s.root.visible = p.active && !p.ragdollActive && !cutHide;
           if (!s.root.visible) continue;
 
           const downed = p.state === 'DOWNED';
-          const fading = downed && p.opacity < 0.995;
-          s.root.position.set(p.x, downed ? p.y + 0.16 : p.y, p.z);
-          s.root.rotation.y = p.heading;
-          s.model.rotation.x = downed ? Math.PI * 0.5 : -p.flinchLean;
-          s.shadow.visible = !downed || p.opacity > 0.25;
-
-          if (s.appliedVariant !== p.variant || s.appliedFade !== fading) {
-            s.appliedVariant = p.variant;
+          const fading = downed && (p.opacity ?? 1) < 0.995;
+          const v = (p.variant || 0) % pedMats.length;
+          if (s.appliedVariant !== v || s.appliedFade !== fading) {
+            s.appliedVariant = v;
             s.appliedFade = fading;
-            const baseMat = pedMats[p.variant % pedMats.length];
-            if (fading) s.fadeMat.map = baseMat.map;
+            const baseMat = pedMats[v];
+            if (fading) {
+              s.fadeMat.map = baseMat.map;
+              s.fadeMat.needsUpdate = true;
+            }
             const mat = fading ? s.fadeMat : baseMat;
             for (let m = 0; m < s.meshes.length; m++) {
               s.meshes[m].material = mat;
             }
           }
-          if (fading) s.fadeMat.opacity = Math.max(0, p.opacity);
+          if (fading) s.fadeMat.opacity = Math.max(0, p.opacity ?? 1);
 
-          const wantShadow = !p.isLodFar && !downed;
-          if (s.appliedLodFar !== !wantShadow) {
-            s.appliedLodFar = !wantShadow;
-            for (let m = 0; m < s.meshes.length; m++) {
-              s.meshes[m].castShadow = wantShadow;
-            }
-          }
+          s.root.position.set(p.x, downed ? p.y + 0.16 : p.y, p.z);
+          s.root.rotation.y = p.heading;
+          s.model.rotation.x = downed ? Math.PI * 0.5 : -(p.flinchLean || 0);
+          s.shadow.visible = !p.isLodFar && (!downed || (p.opacity ?? 1) > 0.25);
 
-          if (p.isLodFar) continue;
-
-          const speed = downed ? 0 : p.speed;
-          if (speed <= 0.12) {
-            s.idleAction.setEffectiveWeight(1);
-            s.walkAction.setEffectiveWeight(0);
-            s.runAction.setEffectiveWeight(0);
-          } else if (speed <= 2.4) {
-            const w = Math.min(1, (speed - 0.12) / 1.5);
-            s.idleAction.setEffectiveWeight(1 - w);
-            s.walkAction.setEffectiveWeight(w);
-            s.runAction.setEffectiveWeight(0);
-            s.walkAction.setEffectiveTimeScale(0.75 + 0.35 * w);
-          } else {
-            const w = Math.min(1, (speed - 2.4) / 2.1);
-            s.idleAction.setEffectiveWeight(0);
-            s.walkAction.setEffectiveWeight(1 - w);
-            s.runAction.setEffectiveWeight(w);
-            s.runAction.setEffectiveTimeScale(0.9 + 0.25 * w);
-          }
-          s.mixer.update(dt);
+          const freeze = Boolean(frozen) || !dt || downed;
+          const speed = freeze ? 0 : (p.animSpeed ?? p.speed);
+          computeAnimFromSpeed(s.animState, speed, freeze);
+          const mixerDt = freeze ? 0 : (p.isLodFar ? 0 : dt);
+          applyAnimToActions(s.animState, s.idleAction, s.walkAction, s.runAction, s.mixer, mixerDt, freeze);
         }
       }
     },

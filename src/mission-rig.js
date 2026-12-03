@@ -3,6 +3,8 @@ import { getVehicleSpec, getVehicleColorSpec } from './vehicles.js';
 import { createFootShadowTexture } from './player-rig.js';
 import { cloneSkinnedHierarchy } from './agent-pools.js';
 import { createWeaponSocketForCharacter, applyProceduralArmRaise } from './combat-fx.js';
+import { createAnimSpeedState, computeAnimFromSpeed, applyAnimToActions } from './animation-speed.js';
+import { applyCutsceneActing } from './cutscene-props.js';
 
 const HOSTILE_PALETTES = [
   { shirt: [122, 38, 42], pants: [36, 38, 44], hair: [28, 22, 20], skin: [226, 174, 138] },
@@ -66,7 +68,7 @@ function createCharacterPaletteMaterial(sourceImg, pal) {
   return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.74, metalness: 0.04 });
 }
 
-function buildHumanSlot({ scene, charGltf, idleClip, walkClip, shadowGeo, shadowMat, mat, hasWeapon }) {
+function buildHumanSlot({ scene, charGltf, idleClip, walkClip, runClip, shadowGeo, shadowMat, mat, hasWeapon }) {
   const root = new THREE.Group();
   root.visible = false;
   const model = cloneSkinnedHierarchy(charGltf.scene);
@@ -90,10 +92,13 @@ function buildHumanSlot({ scene, charGltf, idleClip, walkClip, shadowGeo, shadow
   const mixer = new THREE.AnimationMixer(model);
   const idleAction = mixer.clipAction(idleClip);
   const walkAction = mixer.clipAction(walkClip);
+  const runAction = runClip ? mixer.clipAction(runClip) : null;
   idleAction.play();
   walkAction.play();
+  if (runAction) runAction.play();
   idleAction.setEffectiveWeight(1);
   walkAction.setEffectiveWeight(0);
+  if (runAction) runAction.setEffectiveWeight(0);
 
   let weaponRig = null;
   if (hasWeapon) {
@@ -102,7 +107,8 @@ function buildHumanSlot({ scene, charGltf, idleClip, walkClip, shadowGeo, shadow
   }
 
   return {
-    root, model, shadow, meshes, mixer, idleAction, walkAction, weaponRig,
+    root, model, shadow, meshes, mixer, idleAction, walkAction, runAction, weaponRig,
+    animState: createAnimSpeedState(),
     fadeMat: new THREE.MeshStandardMaterial({ map: mat.map, roughness: 0.74, metalness: 0.04, transparent: true, opacity: 1 }),
     appliedVariant: -1,
     appliedFade: false,
@@ -209,7 +215,7 @@ function buildMissionCarVisual(scene, carGltfs, paintBank) {
   };
 }
 
-export function buildMissionRig({ scene, carGltfs, paintBank, charGltf, idleGltf, walkGltf, skinTex }) {
+export function buildMissionRig({ scene, carGltfs, paintBank, charGltf, idleGltf, walkGltf, runGltf, skinTex }) {
   const hostileMats = skinTex?.image
     ? HOSTILE_PALETTES.map((p) => createCharacterPaletteMaterial(skinTex.image, p))
     : [new THREE.MeshStandardMaterial({ map: skinTex, roughness: 0.74, metalness: 0.04 })];
@@ -218,6 +224,7 @@ export function buildMissionRig({ scene, carGltfs, paintBank, charGltf, idleGltf
 
   const idleClip = THREE.AnimationClip.findByName(idleGltf.animations, 'Idle') || idleGltf.animations[0];
   const walkClip = THREE.AnimationClip.findByName(walkGltf.animations, 'Walk') || walkGltf.animations[0];
+  const runClip = runGltf ? (THREE.AnimationClip.findByName(runGltf.animations, 'Run') || runGltf.animations[0]) : walkClip;
   const shadowGeo = new THREE.PlaneGeometry(1.05, 1.05);
   const shadowMat = new THREE.MeshBasicMaterial({
     map: createFootShadowTexture(),
@@ -227,10 +234,10 @@ export function buildMissionRig({ scene, carGltfs, paintBank, charGltf, idleGltf
     polygonOffsetFactor: -1,
   });
 
-  const maraSlot = buildHumanSlot({ scene, charGltf, idleClip, walkClip, shadowGeo, shadowMat, mat: maraMat, hasWeapon: false });
-  const ownerSlot = buildHumanSlot({ scene, charGltf, idleClip, walkClip, shadowGeo, shadowMat, mat: ownerMat, hasWeapon: false });
+  const maraSlot = buildHumanSlot({ scene, charGltf, idleClip, walkClip, runClip, shadowGeo, shadowMat, mat: maraMat, hasWeapon: false });
+  const ownerSlot = buildHumanSlot({ scene, charGltf, idleClip, walkClip, runClip, shadowGeo, shadowMat, mat: ownerMat, hasWeapon: false });
   const hostileSlots = [0, 1, 2].map((i) =>
-    buildHumanSlot({ scene, charGltf, idleClip, walkClip, shadowGeo, shadowMat, mat: hostileMats[i % hostileMats.length], hasWeapon: true })
+    buildHumanSlot({ scene, charGltf, idleClip, walkClip, runClip, shadowGeo, shadowMat, mat: hostileMats[i % hostileMats.length], hasWeapon: true })
   );
 
   // Sealed fish crate prop
@@ -253,20 +260,22 @@ export function buildMissionRig({ scene, carGltfs, paintBank, charGltf, idleGltf
 
   const carVisual = buildMissionCarVisual(scene, carGltfs, paintBank);
 
-  function syncCastSlot(slot, state, dt) {
+  function syncCastSlot(slot, state, dt, actorId, cutsceneRuntime) {
     slot.root.visible = Boolean(state && state.active);
     if (!slot.root.visible) return;
     slot.root.position.set(state.x, state.y, state.z);
     slot.root.rotation.y = state.heading;
     slot.idleAction.setEffectiveWeight(1);
     slot.walkAction.setEffectiveWeight(0);
+    if (slot.runAction) slot.runAction.setEffectiveWeight(0);
     slot.mixer.update(dt);
+    applyCutsceneActing(slot.model, actorId, cutsceneRuntime, dt, true);
   }
 
   return {
     hostileMats,
     getHostileModel(idx) { return hostileSlots[idx]?.model || null; },
-    sync(missionActors, missionCar, isNight, dt) {
+    sync(missionActors, missionCar, isNight, dt, frozen = false, cutsceneRuntime = null) {
       carVisual.sync(missionCar, isNight);
       if (!missionActors) {
         maraSlot.root.visible = false;
@@ -276,8 +285,8 @@ export function buildMissionRig({ scene, carGltfs, paintBank, charGltf, idleGltf
         return;
       }
 
-      syncCastSlot(maraSlot, missionActors.cast.mara, dt);
-      syncCastSlot(ownerSlot, missionActors.cast.owner, dt);
+      syncCastSlot(maraSlot, missionActors.cast.mara, dt, 'mara', cutsceneRuntime);
+      syncCastSlot(ownerSlot, missionActors.cast.owner, dt, 'owner', cutsceneRuntime);
       crateGroup.visible = Boolean(missionActors.crate.visible);
       if (crateGroup.visible) crateGroup.position.set(missionActors.crate.x, missionActors.crate.y, missionActors.crate.z);
 
@@ -305,16 +314,13 @@ export function buildMissionRig({ scene, carGltfs, paintBank, charGltf, idleGltf
         s.model.rotation.x = downed ? Math.PI * 0.5 : 0;
         s.shadow.visible = !downed || (h.opacity ?? 1) > 0.25;
 
-        const spd = downed ? 0 : (h.animSpeed || 0);
-        if (spd <= 0.12) {
-          s.idleAction.setEffectiveWeight(1); s.walkAction.setEffectiveWeight(0);
-        } else {
-          const w = Math.min(1, (spd - 0.12) / 2.2);
-          s.idleAction.setEffectiveWeight(1 - w); s.walkAction.setEffectiveWeight(w);
-          s.walkAction.setEffectiveTimeScale(0.85 + 0.3 * w);
-        }
-        s.mixer.update(dt);
+        const freeze = Boolean(frozen) || !dt || downed;
+        const spd = freeze ? 0 : (h.animSpeed || 0);
+        computeAnimFromSpeed(s.animState, spd, freeze);
+        applyAnimToActions(s.animState, s.idleAction, s.walkAction, s.runAction, s.mixer, dt, freeze);
         if (s.weaponRig) applyProceduralArmRaise(s.weaponRig, s.model, downed ? 0 : (h.armRaiseT || 0), 0);
+        const inCut = Boolean(cutsceneRuntime && cutsceneRuntime.status === 'PLAYING' && !downed);
+        applyCutsceneActing(s.model, i === 0 ? 'enforcer' : 'ambush', cutsceneRuntime, dt, inCut, (h.armRaiseT || 0) <= 0.05);
       }
     },
   };

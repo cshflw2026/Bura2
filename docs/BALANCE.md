@@ -99,6 +99,43 @@ Story missions serve as the primary progression income above free-roam deliverie
 | `mission_2` | `Dug za sidro` / `Anchor Debt` | `45000` | `450,00 €` | `0` c | `hatchback` (2-star escape) |
 
 - **Payout & Delivery Isolation**: Total first-clear story income across Missions 1 & 2 is `70000` c (`700,00 €`), paying strictly on first completion (`completedIds`). Replays remain playable for `0` c and story completions never modify `delivery.completedSimTimes` (delivery diminishing returns stay isolated).
-- **Checkpoint Retry & Fine Persistence**: Leaving the active mission vehicle beyond `80.0 m` for `20.0 s` triggers `vehicle_abandoned` failure. Selecting `"Pokušaj ponovo"` restores the player pose, mission vehicle pose, checkpoint step index, respawns step enemies, and resets `wanted` to `0`, while **never refunding** `wasted` (`10000` c) or `busted` (`5000` / `10000` / `20000` c) wallet deductions.
+- **Checkpoint Retry & Fine Persistence**: Vehicle abandonment (`> 60 m` warning for `40 s` or immediate fail at `> 150 m`) only applies during vehicle-required steps (`DRIVE_TO`, or `SPEAK` with active mission car); on-foot objectives (`GOTO` without `inVehicle`) never trigger `vehicle_abandoned`. Selecting `"Pokušaj ponovo"` restores player/vehicle checkpoint pose, step index, enemies, and resets `wanted = 0`, while **never refunding** `wasted` (`10000` c) or `busted` (`5000`/`10000`/`20000` c) deductions. Mission 2 ambush shots against marked hostiles raise at most `1` witnessed star and `LOSE_WANTED` caps mission escape heat at `<= 2` stars.
 - **Mission 2 Ambushers (`HOSTILE_COMBAT_CONFIG`)**: `3` pooled enforcers (`54 HP` each, `6.0 s` downed fade), `4` damage per shot every `1.5 s` (`2.67` raw DPS per shooter), `6.5°` spread, `35.0 m` LoS range, `10.5 m` standoff distance, capped at `maxFiringAtOnce = 2` (`5.33` peak combined DPS)—threatening enough to force cover/movement without overwhelming players faster than regular 3-officer police shootback.
+
+## 8. Police Escape, Sight Model, Speed Caps & Hideout (`src/wanted.js`, `src/police.js`, `src/police-units.js`, `src/locations.js`)
+
+Rebalanced pursuit curves eliminate endless rubber-banding and allow clean escapes by breaking line of sight, outrunning patrol cruisers, leaving the search radius, or reaching the Garage hideout once police lose visual contact:
+
+| Parameter | New Value | Previous | Reasoning |
+| --- | ---: | ---: | --- |
+| `WANTED -> SEARCHING` timer | `6.0 s` unseen & `> 40 m` | `15.0 s` & `60 m` | Reward turning corners/alley breaks before distant units silently re-spot the player |
+| `SEARCHING` star clear (inside circle) | `6.0 s / star` (`18 s` at L3) | `10.0 s / star` | Keeps high-heat hide-outs tense without turning 3 stars into a multi-minute wait |
+| `SEARCHING` star clear (outside circle) | `3.0 s / star` (`9 s` at L3) | `10.0 s / star` | Actively rewards leaving the last known perimeter unseen |
+| Search circle radius (L1 / L2 / L3) | `90 m` / `130 m` / `170 m` | None | Clear minimap boundary around last known position (`SEARCHING` only) |
+| Searching star blink rate | `1.6 Hz` (`<= 2 Hz`) | `1.6 Hz` | Readable search feedback without fast flicker |
+| Spawn cadence in `WANTED` | `10 s` (L1), `8 s` (L2), `6 s` (L3) | Instant loop | Prevents instant replacement waves right after losing a tail; cruiser caps stay `1 / 2 / 3` |
+| Spawn placement guard | `>= 80 m` & outside camera FOV | `44–62 m` | Eliminates pop-in inside viewport and ensures starter car has room to run |
+| Spawn in `SEARCHING` | Disabled (`0` new units) | Active | New patrol waves stop dispatching once police lose contact |
+| Unit sight model | Cruiser `60 m`, Officer `35 m`, `140°` FOV (`360°` `<= 8 m`) | `42 m` `360°` | Buildings occlude LoS; flanking behind patrol vision cones genuinely hides the player |
+| Cruiser top speed (no rubber-band) | `0.85×` starter (`22.78 m/s`) L1–2, `0.90×` (`24.12 m/s`) L3 | `24.8 m/s` flat | Starter car (`26.8 m/s`) reliably outruns cruisers on open straights |
+| Officer sprint speed cap | `0.90×` player sprint (`6.12 m/s`) | `4.35 m/s` | Officers pressure slow foot movement without matching full player sprint speed (`6.8 m/s`) |
+| Lost-sight search & despawn | `8 s` unseen -> go to last known, wander up to `20 s` inside circle, despawn out of view `> 80 m` | Immediate endless chase | Units search the last known zone organically, then clear instead of teleporting onto player |
+| Long-range chase give-up | `> 120 m` unseen for `8 s` | `> 150 m` | Distant cruisers disengage cleanly so straight-road escapes finish deterministically |
+| Garage Hideout (`id: 'garage'`) | Enters marker (car or foot) in `SEARCHING` outside missions -> clears wanted + toast | Blocked whenever wanted | Risk/reward safe-house escape: requires breaking LoS first (`blocked` in `WANTED` and missions) |
+| Simulation clock & anti-exploit | Clamped `dt <= 0.05 s`; standing in plain view never clears stars | Clamped `dt` | Immune to device clock changes; no timer progress while visible to police |
+
+## 9. Character Animation Stride Calibration (`src/animation-speed.js`)
+
+Measured directly from Kenney `walk.glb` (`1.0667 s` cycle, `0.7062 m` L+R foot stride at `0.47` rig scale) and `run.glb` (`0.6667 s` cycle, `1.5133 m` L+R foot stride at `0.47` scale):
+
+| Parameter | Value | Notes |
+| --- | ---: | --- |
+| `clipWalkSpeed` | `0.662 m/s` | Baseline `Walk` clip speed (`timeScale = 1.0`) |
+| `clipRunSpeed` | `2.270 m/s` | Baseline `Run` clip speed (`timeScale = 1.0`) |
+| `idleThreshold` (`walk -> idle`) | `< 0.15 m/s` | Eliminates foot skating/walking-in-place when stopped or blocked |
+| `walkThreshold` (`idle -> walk`) | `>= 0.30 m/s` | Hysteresis band `[0.15, 0.30)` prevents rapid pose flicker |
+| `runEnterThreshold` (`walk -> run`) | `>= 3.00 m/s` | Switches to sprint stride cycle cleanly on flee/sprint/pursuit |
+| `runExitThreshold` (`run -> walk`) | `< 2.60 m/s` | Hysteresis band `[2.60, 3.00)` prevents run/walk chatter |
+| `minTimeScale` / `maxTimeScale` | `0.25×` / `3.25×` | Scales playback rate proportionally (`speed / clipStrideSpeed`) |
+| Velocity source | Net post-collision ground displacement (`Δxz / dt`) | Applied across player, pedestrians, officers, and hostiles; world agent mixers freeze when `modalOpen \|\| inCutscene` |
 

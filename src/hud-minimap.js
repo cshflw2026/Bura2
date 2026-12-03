@@ -8,6 +8,7 @@
 import { DEFAULT_ROAD_GRAPH } from './road-graph.js';
 import { DELIVERY_STATES, getActiveDeliveryTarget } from './delivery.js';
 import { WORLD_LOCATIONS } from './locations.js';
+import { WANTED_STATES, getSearchRadiusForLevel } from './wanted.js';
 import { t } from './i18n.js';
 
 import { MISSION_GIVER } from './mission-definitions.js';
@@ -107,7 +108,7 @@ export function createMinimapController(canvasEl, graph = DEFAULT_ROAD_GRAPH) {
       canvasEl.setAttribute('aria-label', t(lang, 'minimapLabel'));
     },
 
-    sync(player, car, camState, delivery, police, locationAvail = null, mission = null, missionTarget = null) {
+    sync(player, car, camState, delivery, police, locationAvail = null, mission = null, missionTarget = null, wanted = null) {
       if (!ctx || !camState) return;
       const inCar = Boolean(player && (player.mode === 'DRIVING' || player.mode === 'ENTERING'));
       const px = inCar && car ? car.x : (player ? player.x : 0);
@@ -126,6 +127,24 @@ export function createMinimapController(canvasEl, graph = DEFAULT_ROAD_GRAPH) {
       ctx.transform(-fz * scale, -fx * scale, fx * scale, -fz * scale, 0, 0);
       ctx.drawImage(staticCanvas, MAP_MIN_X - px, MAP_MIN_Z - pz);
       ctx.restore();
+
+      // 1b. Dynamic pulsing police search circle while in SEARCHING state
+      if (wanted && wanted.status === WANTED_STATES.SEARCHING && wanted.level > 0) {
+        const lkx = Number.isFinite(wanted.lastKnownX) ? wanted.lastKnownX : px;
+        const lkz = Number.isFinite(wanted.lastKnownZ) ? wanted.lastKnownZ : pz;
+        project(lkx, lkz, px, pz, fx, fz);
+        const searchPxR = getSearchRadiusForLevel(wanted.level) * scale;
+        const pulse = 0.5 + 0.5 * Math.sin((wanted.blinkPhase || 0) * Math.PI * 2);
+        ctx.save();
+        ctx.fillStyle = `rgba(255, 76, 68, ${(0.12 + pulse * 0.08).toFixed(3)})`;
+        ctx.strokeStyle = `rgba(255, 96, 84, ${(0.55 + pulse * 0.35).toFixed(3)})`;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(_pt.x, _pt.y, searchPxR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
 
       // 2. Active delivery route polyline
       if (delivery && (delivery.status === DELIVERY_STATES.GOTO_PICKUP || delivery.status === DELIVERY_STATES.GOTO_DROPOFF)) {

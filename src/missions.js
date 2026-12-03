@@ -40,9 +40,19 @@ export const ALLOWED_MISSION_TRANSITIONS = Object.freeze({
   COMPLETED: Object.freeze(['IDLE']),
 });
 
-export const VEHICLE_ABANDON_DIST = 80.0;
-export const VEHICLE_ABANDON_SEC = 20.0;
+export const VEHICLE_ABANDON_WARN_DIST = 60.0;
+export const VEHICLE_ABANDON_DIST = 150.0;
+export const VEHICLE_ABANDON_SEC = 40.0;
 export const MAX_MISSION_DT = 0.05;
+
+export function stepRequiresMissionVehicle(step) {
+  if (!step || step.trackVehicleAbandon === false) return false;
+  return (
+    step.type === STEP_TYPES.GET_IN_VEHICLE ||
+    step.type === STEP_TYPES.DRIVE_TO ||
+    step.requiresVehicle === true
+  );
+}
 
 function cloneCheckpoint(cp) {
   if (!cp) return null;
@@ -85,12 +95,24 @@ export function createMissionRuntime(completedIds = [], seenCutsceneIds = []) {
     checkpointStepIndex: 0,
     checkpointData: null,
     vehicleAbandonedSec: 0,
+    vehicleAbandonWarning: false,
+    vehicleAbandonRemainingSec: VEHICLE_ABANDON_SEC,
     failReason: null,
     lastRewardCents: 0,
     completedStepIndices: new Set(),
     completedIds: new Set(Array.isArray(completedIds) ? completedIds : []),
     seenCutsceneIds: new Set(Array.isArray(seenCutsceneIds) ? seenCutsceneIds : []),
   };
+}
+
+function resetStepTrackers(runtime, resetElapsed = true) {
+  if (resetElapsed) runtime.stepElapsedSec = 0;
+  runtime.waitElapsedSec = 0;
+  runtime.speakElapsedSec = 0;
+  runtime.activeSpeakLineIndex = -1;
+  runtime.vehicleAbandonedSec = 0;
+  runtime.vehicleAbandonWarning = false;
+  runtime.vehicleAbandonRemainingSec = VEHICLE_ABANDON_SEC;
 }
 
 export function getCurrentMissionStep(runtime) {
@@ -105,20 +127,14 @@ export function getCompletedMissionIds(runtime) {
 }
 
 export function offerMission(runtime, missionDef) {
-  if (!runtime || !missionDef || runtime.status !== MISSION_STATES.IDLE) {
-    return false;
-  }
+  if (!runtime || !missionDef || runtime.status !== MISSION_STATES.IDLE) return false;
   if (!transitionMissionState(runtime, MISSION_STATES.OFFERED)) return false;
   runtime.missionId = missionDef.id;
   runtime.missionDef = missionDef;
   runtime.stepIndex = -1;
-  runtime.stepElapsedSec = 0;
-  runtime.waitElapsedSec = 0;
-  runtime.speakElapsedSec = 0;
-  runtime.activeSpeakLineIndex = -1;
+  resetStepTrackers(runtime, true);
   runtime.checkpointStepIndex = 0;
   runtime.checkpointData = cloneCheckpoint(missionDef.initialCheckpoint);
-  runtime.vehicleAbandonedSec = 0;
   runtime.failReason = null;
   runtime.lastRewardCents = 0;
   runtime.completedStepIndices.clear();
@@ -131,16 +147,10 @@ export function declineMission(runtime) {
 }
 
 export function acceptMission(runtime) {
-  if (!runtime || runtime.status !== MISSION_STATES.OFFERED || !runtime.missionDef) {
-    return false;
-  }
+  if (!runtime || runtime.status !== MISSION_STATES.OFFERED || !runtime.missionDef) return false;
   if (!transitionMissionState(runtime, MISSION_STATES.ACTIVE)) return false;
   runtime.stepIndex = 0;
-  runtime.stepElapsedSec = 0;
-  runtime.waitElapsedSec = 0;
-  runtime.speakElapsedSec = 0;
-  runtime.activeSpeakLineIndex = -1;
-  runtime.vehicleAbandonedSec = 0;
+  resetStepTrackers(runtime, true);
   runtime.failReason = null;
   runtime.completedStepIndices.clear();
   const firstStep = runtime.missionDef.steps[0];
@@ -168,25 +178,15 @@ export function completeMissionStep(runtime, eventType, eventStepIndex) {
 
   runtime.completedStepIndices.add(runtime.stepIndex);
   runtime.stepIndex += 1;
-  runtime.stepElapsedSec = 0;
-  runtime.waitElapsedSec = 0;
-  runtime.speakElapsedSec = 0;
-  runtime.activeSpeakLineIndex = -1;
+  resetStepTrackers(runtime, true);
 
   if (runtime.stepIndex >= runtime.missionDef.steps.length) {
     transitionMissionState(runtime, MISSION_STATES.COMPLETED);
     const alreadyDone = runtime.completedIds.has(runtime.missionDef.id);
     const rewardCents = alreadyDone ? 0 : Math.max(0, Math.round(runtime.missionDef.rewardCents));
-    if (!alreadyDone) {
-      runtime.completedIds.add(runtime.missionDef.id);
-    }
+    if (!alreadyDone) runtime.completedIds.add(runtime.missionDef.id);
     runtime.lastRewardCents = rewardCents;
-    return {
-      accepted: true,
-      completed: true,
-      rewardCents,
-      firstTime: !alreadyDone,
-    };
+    return { accepted: true, completed: true, rewardCents, firstTime: !alreadyDone };
   }
 
   const nextStep = runtime.missionDef.steps[runtime.stepIndex];
@@ -194,20 +194,12 @@ export function completeMissionStep(runtime, eventType, eventStepIndex) {
     runtime.checkpointStepIndex = runtime.stepIndex;
     runtime.checkpointData = cloneCheckpoint(nextStep.checkpoint);
   }
-  return {
-    accepted: true,
-    completed: false,
-    rewardCents: 0,
-    nextStepIndex: runtime.stepIndex,
-    nextStep,
-  };
+  return { accepted: true, completed: false, rewardCents: 0, nextStepIndex: runtime.stepIndex, nextStep };
 }
 
 export function failMission(runtime, reason) {
   if (!runtime || runtime.status !== MISSION_STATES.ACTIVE) return false;
-  const validReason = Object.values(FAIL_REASONS).includes(reason)
-    ? reason
-    : FAIL_REASONS.WASTED;
+  const validReason = Object.values(FAIL_REASONS).includes(reason) ? reason : FAIL_REASONS.WASTED;
   if (!transitionMissionState(runtime, MISSION_STATES.FAILED)) return false;
   runtime.failReason = validReason;
   return true;
@@ -221,22 +213,12 @@ export function startMissionRetry(runtime) {
     return { ok: false, checkpoint: null, stepIndex: -1 };
   }
   runtime.stepIndex = runtime.checkpointStepIndex;
-  runtime.stepElapsedSec = 0;
-  runtime.waitElapsedSec = 0;
-  runtime.speakElapsedSec = 0;
-  runtime.activeSpeakLineIndex = -1;
-  runtime.vehicleAbandonedSec = 0;
+  resetStepTrackers(runtime, true);
   runtime.failReason = null;
   for (const idx of Array.from(runtime.completedStepIndices)) {
-    if (idx >= runtime.checkpointStepIndex) {
-      runtime.completedStepIndices.delete(idx);
-    }
+    if (idx >= runtime.checkpointStepIndex) runtime.completedStepIndices.delete(idx);
   }
-  return {
-    ok: true,
-    stepIndex: runtime.stepIndex,
-    checkpoint: cloneCheckpoint(runtime.checkpointData),
-  };
+  return { ok: true, stepIndex: runtime.stepIndex, checkpoint: cloneCheckpoint(runtime.checkpointData) };
 }
 
 export function finishMissionRetry(runtime) {
@@ -250,13 +232,9 @@ export function abandonMission(runtime) {
   runtime.missionId = null;
   runtime.missionDef = null;
   runtime.stepIndex = -1;
-  runtime.stepElapsedSec = 0;
-  runtime.waitElapsedSec = 0;
-  runtime.speakElapsedSec = 0;
-  runtime.activeSpeakLineIndex = -1;
+  resetStepTrackers(runtime, true);
   runtime.checkpointStepIndex = 0;
   runtime.checkpointData = null;
-  runtime.vehicleAbandonedSec = 0;
   runtime.failReason = null;
   return true;
 }
@@ -319,21 +297,31 @@ export function stepMissionSimulation(runtime, dt, probe = {}) {
     return { status: runtime.status, event: 'failed', reason: FAIL_REASONS.TIME_LIMIT };
   }
 
-  if (
+  const trackAbandon =
     runtime.missionDef.usesMissionVehicle &&
-    step.trackVehicleAbandon !== false &&
+    stepRequiresMissionVehicle(step) &&
     probe.hasMissionVehicle &&
     !probe.playerInMissionVehicle &&
-    Number.isFinite(probe.distToMissionVehicle) &&
-    probe.distToMissionVehicle > VEHICLE_ABANDON_DIST
-  ) {
+    Number.isFinite(probe.distToMissionVehicle);
+
+  if (trackAbandon && probe.distToMissionVehicle > VEHICLE_ABANDON_DIST) {
+    runtime.vehicleAbandonWarning = true;
+    runtime.vehicleAbandonRemainingSec = 0;
+    failMission(runtime, FAIL_REASONS.VEHICLE_ABANDONED);
+    return { status: runtime.status, event: 'failed', reason: FAIL_REASONS.VEHICLE_ABANDONED };
+  }
+  if (trackAbandon && probe.distToMissionVehicle > VEHICLE_ABANDON_WARN_DIST) {
+    runtime.vehicleAbandonWarning = true;
     runtime.vehicleAbandonedSec += safeDt;
+    runtime.vehicleAbandonRemainingSec = Math.max(0, VEHICLE_ABANDON_SEC - runtime.vehicleAbandonedSec);
     if (runtime.vehicleAbandonedSec >= VEHICLE_ABANDON_SEC) {
       failMission(runtime, FAIL_REASONS.VEHICLE_ABANDONED);
       return { status: runtime.status, event: 'failed', reason: FAIL_REASONS.VEHICLE_ABANDONED };
     }
   } else {
+    runtime.vehicleAbandonWarning = false;
     runtime.vehicleAbandonedSec = 0;
+    runtime.vehicleAbandonRemainingSec = VEHICLE_ABANDON_SEC;
   }
 
   // 2. Step-specific completion checks (never skip, never run twice)
