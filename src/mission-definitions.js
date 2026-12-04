@@ -50,10 +50,10 @@ export const CUTSCENE_DEFINITIONS = Object.freeze({
         subtitle: Object.freeze({ speaker: 'dino', textKey: 'm1CutIntro2', durationSec: 5.0 }),
       }),
       Object.freeze({
-        durationSec: 5.8, fov: 46, easing: 'smooth', shotType: 'closeup',
+        durationSec: 6.1, fov: 46, easing: 'smooth', shotType: 'closeup',
         posStart: Object.freeze([-4.8, 1.74, 34.4]), pos: Object.freeze([-4.7, 1.74, 34.7]),
         lookAtStart: Object.freeze([-6.6, 1.44, 35.8]), lookAt: Object.freeze([-6.8, 1.46, 36.0]),
-        subtitle: Object.freeze({ speaker: 'mara', textKey: 'm1CutIntro3', durationSec: 5.7 }),
+        subtitle: Object.freeze({ speaker: 'mara', textKey: 'm1CutIntro3', durationSec: 6.0 }),
       }),
     ]),
   }),
@@ -70,10 +70,10 @@ export const CUTSCENE_DEFINITIONS = Object.freeze({
         subtitle: Object.freeze({ speaker: 'dino', textKey: 'm1CutOutro1', durationSec: 4.3 }),
       }),
       Object.freeze({
-        durationSec: 4.0, fov: 52, easing: 'easeInOut', shotType: 'ots',
-        posStart: Object.freeze([383.2, 1.75, -247.0]), pos: Object.freeze([383.4, 1.75, -248.1]),
-        lookAtStart: Object.freeze([388.25, 1.1, -248.0]), lookAt: Object.freeze([388.25, 1.0, -247.5]),
-        subtitle: Object.freeze({ speaker: 'mara', textKey: 'm1CutOutro2', durationSec: 3.8 }),
+        durationSec: 4.0, fov: 50, easing: 'easeInOut', shotType: 'ots',
+        posStart: Object.freeze([387.6, 1.84, -245.1]), pos: Object.freeze([387.2, 1.80, -245.7]),
+        lookAtStart: Object.freeze([384.6, 1.38, -247.4]), lookAt: Object.freeze([384.4, 1.40, -247.5]),
+        subtitle: Object.freeze({ speaker: 'mara', remote: 'phone', listener: 'dino', textKey: 'm1CutOutro2', durationSec: 3.8 }),
       }),
       Object.freeze({
         durationSec: 3.5, fov: 46, easing: 'smooth', shotType: 'closeup',
@@ -99,8 +99,8 @@ export const CUTSCENE_DEFINITIONS = Object.freeze({
       Object.freeze({
         durationSec: 5.6, fov: 50, easing: 'linear', shotType: 'ots',
         posStart: Object.freeze([-7.5, 1.75, 36.9]), pos: Object.freeze([-7.2, 1.78, 36.5]),
-        lookAtStart: Object.freeze([-5.5, 1.42, 34.9]), lookAt: Object.freeze([-4.2, 1.45, 29.0]),
-        subtitle: Object.freeze({ speaker: 'toni', textKey: 'm2CutIntro2', durationSec: 5.4 }),
+        lookAtStart: Object.freeze([-5.5, 1.42, 34.9]), lookAt: Object.freeze([-4.8, 1.44, 32.0]),
+        subtitle: Object.freeze({ speaker: 'toni', remote: 'radio', listener: 'dino', textKey: 'm2CutIntro2', durationSec: 5.4 }),
       }),
       Object.freeze({
         durationSec: 5.8, fov: 46, easing: 'easeInOut', shotType: 'closeup',
@@ -149,14 +149,14 @@ export const CUTSCENE_DEFINITIONS = Object.freeze({
       Object.freeze({
         durationSec: 4.5, fov: 50, easing: 'smooth', shotType: 'establishing',
         posStart: Object.freeze([199.5, 2.8, 117.5]), pos: Object.freeze([197.5, 2.3, 115.0]),
-        lookAtStart: Object.freeze([195.0, 1.1, 110.2]), lookAt: Object.freeze([193.5, 1.2, 110.4]),
-        subtitle: Object.freeze({ speaker: 'toni', textKey: 'm2CutOutro1', durationSec: 4.3 }),
+        lookAtStart: Object.freeze([193.2, 1.2, 110.5]), lookAt: Object.freeze([192.2, 1.28, 110.5]),
+        subtitle: Object.freeze({ speaker: 'toni', remote: 'radio', listener: 'dino', textKey: 'm2CutOutro1', durationSec: 4.3 }),
       }),
       Object.freeze({
-        durationSec: 4.2, fov: 52, easing: 'easeInOut', shotType: 'ots',
-        posStart: Object.freeze([189.9, 1.75, 111.0]), pos: Object.freeze([190.1, 1.75, 110.0]),
-        lookAtStart: Object.freeze([196.75, 1.0, 110.0]), lookAt: Object.freeze([196.75, 1.0, 110.2]),
-        subtitle: Object.freeze({ speaker: 'mara', textKey: 'm2CutOutro2', durationSec: 4.0 }),
+        durationSec: 4.4, fov: 50, easing: 'easeInOut', shotType: 'ots',
+        posStart: Object.freeze([194.6, 1.84, 112.5]), pos: Object.freeze([194.2, 1.80, 111.9]),
+        lookAtStart: Object.freeze([191.3, 1.38, 110.5]), lookAt: Object.freeze([191.2, 1.40, 110.5]),
+        subtitle: Object.freeze({ speaker: 'mara', remote: 'phone', listener: 'dino', textKey: 'm2CutOutro2', durationSec: 4.2 }),
       }),
       Object.freeze({
         durationSec: 3.5, fov: 46, easing: 'smooth', shotType: 'closeup',
@@ -226,8 +226,8 @@ export const MISSION_1 = Object.freeze({
         enemies: Object.freeze([]),
       }),
       lines: Object.freeze([
-        Object.freeze({ speaker: 'toni', textKey: 'm1Radio1', durationSec: 5.5 }),
-        Object.freeze({ speaker: 'toni', textKey: 'm1Radio2', durationSec: 5.2 }),
+        Object.freeze({ speaker: 'toni', remote: 'radio', textKey: 'm1Radio1', durationSec: 5.5 }),
+        Object.freeze({ speaker: 'toni', remote: 'radio', textKey: 'm1Radio2', durationSec: 5.2 }),
       ]),
     }),
     Object.freeze({

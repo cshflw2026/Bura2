@@ -34,6 +34,8 @@ function makeTestDictForMissions() {
     hr[k] = v;
     en[k] = v;
   };
+  add('speakerSuffixPhone', 'telefon');
+  add('speakerSuffixRadio', 'radio');
   for (const m of ALL_MISSIONS) {
     add(m.titleKey, 'Misija naslov');
     add(m.offerDescKey, 'Opis misije');
@@ -348,4 +350,29 @@ test('mission validator passes real Missions 1 & 2 against district layout and r
   });
   assert.equal(bad.valid, false);
   assert.ok(bad.errors.length >= 3);
+
+  const offscreenCastMission = {
+    id: 'badCast',
+    titleKey: 'm1Title',
+    offerDescKey: 'm1OfferDesc',
+    giverNameKey: 'speakerMara',
+    rewardCents: 0,
+    steps: [
+      { id: 's0', type: STEP_TYPES.CUTSCENE, cutsceneId: 'offCut', objectiveKey: 'm1ObjIntro' },
+    ],
+  };
+  const badCast = validateMissionDefinitions([offscreenCastMission], {
+    dictionary: dict,
+    cutscenes: {
+      offCut: {
+        id: 'offCut',
+        cast: [{ id: 'dino', x: 0, y: 0.12, z: 0, heading: 0 }],
+        shots: [
+          { durationSec: 3.0, fov: 50, posStart: [0, 2, 5], pos: [0, 2, 4], lookAtStart: [0, 1, 0], lookAt: [0, 1, 0], subtitle: { speaker: 'mara', textKey: 'm1CutOutro2', durationSec: 2.8 } },
+        ],
+      },
+    },
+  });
+  assert.equal(badCast.valid, false);
+  assert.ok(badCast.errors.some((e) => e.includes('missing from cast')));
 });

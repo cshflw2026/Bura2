@@ -161,6 +161,7 @@ export function clampRayAgainstScene(
 }
 
 export function updateChaseCamera(camState, car, dt, buildingBoxes, buildingWallMaxX = 420, traffic = null, police = null) {
+  if (camState.manualFreeze) return;
   const stepDt = dt > 0.05 ? 0.05 : dt < 0 ? 0 : dt;
   const sinH = Math.sin(car.heading);
   const cosH = Math.cos(car.heading);
@@ -232,6 +233,7 @@ export function createOnFootCameraState(player, buildingBoxes, playerCar = null,
 }
 
 export function updateOnFootCamera(camState, player, dt, buildingBoxes, buildingWallMaxX = 420, playerCar = null, traffic = null, police = null) {
+  if (camState.manualFreeze) return;
   const stepDt = dt > 0.05 ? 0.05 : dt < 0 ? 0 : dt;
   const desired = computeOnFootDesiredCamera(player, _camScratch);
   const desiredPosX = desired.posX;

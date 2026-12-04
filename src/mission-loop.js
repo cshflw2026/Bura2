@@ -296,6 +296,7 @@ export function createMissionLoopController({
           showImmediateSubtitle(subtitles, {
             id: `${cur.id}_${res.index}`, speakerKey: res.line.speaker,
             speakerName: t(lang, sp.nameKey), speakerColor: sp.color,
+            remote: res.line.remote || '',
             textKey: res.line.textKey, text: t(lang, res.line.textKey), durationSec: res.line.durationSec,
           });
         }

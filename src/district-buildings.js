@@ -379,5 +379,5 @@ export function buildDistrictInstancedWorld(scene, layout, models, materials) {
     }
   }
 
-  return { nightLights, updateFrustumCulling, getChunkStats: () => lastStats };
+  return { nightLights, updateFrustumCulling, getChunkStats: () => lastStats, chunkEntries };
 }

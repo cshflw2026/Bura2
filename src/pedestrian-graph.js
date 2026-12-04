@@ -173,3 +173,30 @@ export function steerTowardWalkable(p, graph, outDir) {
 export function isOnDrivableRoad(x, z, graph = DEFAULT_ROAD_GRAPH) {
   return isPointInPolyList(x, z, graph.drivablePolys, 0.05);
 }
+
+export function resolvePedWalkProgress(p, graph, stepDt, targetSpeed, actualSpeed) {
+  if (targetSpeed <= 0.1 || p.state !== 'WALK') {
+    p.stuckTimer = 0;
+    return;
+  }
+  if (actualSpeed < targetSpeed * 0.25) {
+    p.stuckTimer = (p.stuckTimer || 0) + stepDt;
+    if (p.stuckTimer > 0.45) {
+      p.stuckTimer = 0;
+      const poly = graph.walkablePolys[p.polyIdx];
+      if (poly) {
+        if (p.walkAxis === 'z') {
+          const mid = (poly.minX + poly.maxX) * 0.5;
+          p.laneCoord = p.x > mid ? Math.max(poly.minX + 0.6, p.laneCoord - 0.95) : Math.min(poly.maxX - 0.6, p.laneCoord + 0.95);
+        } else {
+          const mid = (poly.minZ + poly.maxZ) * 0.5;
+          p.laneCoord = p.z > mid ? Math.max(poly.minZ + 0.6, p.laneCoord - 0.95) : Math.min(poly.maxZ - 0.6, p.laneCoord + 0.95);
+        }
+      } else {
+        p.dirSign = -p.dirSign;
+      }
+    }
+  } else {
+    p.stuckTimer = Math.max(0, (p.stuckTimer || 0) - stepDt * 2.0);
+  }
+}

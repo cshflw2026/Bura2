@@ -193,41 +193,42 @@ export function resolveCarsVsPedestrians(playerCar, traffic, pedestrians, outEve
 }
 
 function pushPlayerOutOfAllVehicles(player, r, playerCar, traffic, police, extraCar = null) {
-  if (playerCar) {
-    const ph = getVehicleSpec(playerCar.vehicleId).handling;
-    pushActorFromVehicle(player, r, playerCar, ph);
-  }
-  if (extraCar && extraCar.active !== false && extraCar !== playerCar) {
-    const eh = getVehicleSpec(extraCar.vehicleId).handling;
-    pushActorFromVehicle(player, r, extraCar, eh);
-  }
-  if (traffic && traffic.pool) {
-    for (let i = 0; i < traffic.pool.length; i++) {
-      const c = traffic.pool[i];
-      if (!c.active) continue;
-      const th = getVehicleSpec(c.vehicleId).handling;
-      if (pushActorFromVehicle(player, r, c, th)) {
-        c.speed = Math.min(c.speed, 1.0);
-        c.braking = true;
-        c.bumpTimer = Math.max(c.bumpTimer, 0.5);
+  const ph = playerCar ? getVehicleSpec(playerCar.vehicleId).handling : null;
+  const eh = extraCar && extraCar.active !== false && extraCar !== playerCar ? getVehicleSpec(extraCar.vehicleId).handling : null;
+  const ch = getVehicleSpec('starter').handling;
+  for (let pass = 0; pass < 3; pass++) {
+    let moved = false;
+    if (playerCar && ph && pushActorFromVehicle(player, r, playerCar, ph)) moved = true;
+    if (extraCar && eh && pushActorFromVehicle(player, r, extraCar, eh)) moved = true;
+    if (traffic && traffic.pool) {
+      for (let i = 0; i < traffic.pool.length; i++) {
+        const c = traffic.pool[i];
+        if (!c.active) continue;
+        const th = getVehicleSpec(c.vehicleId).handling;
+        if (pushActorFromVehicle(player, r, c, th)) {
+          moved = true;
+          c.speed = Math.min(c.speed, 1.0);
+          c.braking = true;
+          c.bumpTimer = Math.max(c.bumpTimer, 0.5);
+        }
       }
     }
-  }
-  if (police && police.cruisers) {
-    const ch = getVehicleSpec('starter').handling;
-    for (let i = 0; i < police.cruisers.length; i++) {
-      const u = police.cruisers[i];
-      if (!u.active) continue;
-      pushActorFromVehicle(player, r, u, ch);
+    if (police && police.cruisers) {
+      for (let i = 0; i < police.cruisers.length; i++) {
+        const u = police.cruisers[i];
+        if (!u.active) continue;
+        if (pushActorFromVehicle(player, r, u, ch)) moved = true;
+      }
     }
+    clampActorWorld(
+      player,
+      PLAYER_COLLISION_BOUNDS.seaWallMinX,
+      PLAYER_COLLISION_BOUNDS.townMaxX,
+      PLAYER_COLLISION_BOUNDS.streetMinZ,
+      PLAYER_COLLISION_BOUNDS.streetMaxZ
+    );
+    if (!moved) break;
   }
-  clampActorWorld(
-    player,
-    PLAYER_COLLISION_BOUNDS.seaWallMinX,
-    PLAYER_COLLISION_BOUNDS.townMaxX,
-    PLAYER_COLLISION_BOUNDS.streetMinZ,
-    PLAYER_COLLISION_BOUNDS.streetMaxZ
-  );
 }
 
 /**

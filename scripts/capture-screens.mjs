@@ -623,6 +623,49 @@ async function main() {
     await assertRenderBudget(page, 'van-drive');
     await page.screenshot({ path: path.join(OUT_DIR, '13-van-drive.png'), animations: 'disabled' });
 
+    // 10. Lived-in Adriatic district vistas & GPU texture VRAM audit
+    await page.goto(url, { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => Boolean(window.__LUKA_VALA__), { timeout: 25000 });
+    await page.waitForSelector('#hud:not([hidden])', { timeout: 15000 });
+    const texAudit = await page.evaluate(() => window.__LUKA_VALA__.getTextureAudit());
+    console.log('TEXTURE AUDIT:', JSON.stringify({ count: texAudit.textureCount, maxAssetDim: texAudit.maxAssetDim, totalMB: texAudit.totalMB }));
+    assert.ok(texAudit.maxAssetDim <= 1024, `Texture dim exceeded 1024 px: ${texAudit.maxAssetDim}`);
+    assert.ok(texAudit.totalMB < 150, `GPU texture VRAM exceeded 150 MB: ${texAudit.totalMB} MB`);
+
+    const vistas = [
+      { file: '14-fish-market.png', label: 'fish-market', pos: [-1.5, 2.4, 48.0], look: [-8.0, 1.4, 33.5] },
+      { file: '15-town-square.png', label: 'town-square', pos: [279.0, 4.4, 113.5], look: [292.5, 1.4, 100.0] },
+      { file: '16-courtyard-laundry.png', label: 'courtyard-laundry', pos: [2.8, 3.0, -264.2], look: [16.5, 4.4, -264.2] },
+      { file: '17-warehouse-landmark.png', label: 'warehouse-landmark', pos: [388.5, 2.8, -230.0], look: [401.5, 2.5, -248.5] },
+      { file: '18-inland-paving-street.png', label: 'inland-paving-street', pos: [192.5, 2.8, 92.0], look: [195.0, 1.4, 58.0] },
+    ];
+    for (const v of vistas) {
+      const rV = await page.evaluate((pose) => {
+        const p = window.__LUKA_VALA__.getPlayer();
+        const car = window.__LUKA_VALA__.getCar();
+        const cam = window.__LUKA_VALA__.getCamera();
+        p.mode = 'ON_FOOT';
+        p.visible = false;
+        p.x = pose.pos[0];
+        p.z = pose.pos[2];
+        car.x = 0;
+        car.z = -310;
+        car.speed = 0;
+        cam.manualFreeze = true;
+        cam.posX = pose.pos[0];
+        cam.posY = pose.pos[1];
+        cam.posZ = pose.pos[2];
+        cam.lookX = pose.look[0];
+        cam.lookY = pose.look[1];
+        cam.lookZ = pose.look[2];
+        cam.vehicleLift = 0;
+        return window.__LUKA_VALA__.getRenderCount();
+      }, v);
+      await page.waitForFunction((r0) => window.__LUKA_VALA__.getRenderCount() >= r0 + 5, rV, { timeout: 15000 });
+      await assertRenderBudget(page, v.label);
+      await page.screenshot({ path: path.join(OUT_DIR, v.file), animations: 'disabled' });
+    }
+
     // Offline service worker reload check
     await page.evaluate(async () => {
       if ('serviceWorker' in navigator) await navigator.serviceWorker.ready;
@@ -636,7 +679,7 @@ async function main() {
     assert.equal(consoleErrors.length, 0, `Console errors: ${consoleErrors.join('; ')}`);
     assert.equal(failedRequests.length, 0, `Failed requests: ${failedRequests.join('; ')}`);
 
-    console.log('Captured 11 screenshots and verified dealership, garage, HUD hiding, v6 persistence, ?debug, and offline reload.');
+    console.log('Captured screenshots and verified dealership, garage, HUD hiding, v6 persistence, ?debug, texture VRAM, lived-in vistas, and offline reload.');
   } finally {
     await browser.close();
     server.close();

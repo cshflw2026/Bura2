@@ -4,6 +4,7 @@ import { DEFAULT_ROAD_GRAPH } from './road-graph.js';
 import { buildDistrictRoadGeometry } from './road-geometry.js';
 import { generateDistrictLayout } from './district-layout.js';
 import { buildDistrictInstancedWorld } from './district-buildings.js';
+import { buildDistrictDetails } from './district-details.js';
 
 function loadImage(relPath) {
   return new Promise((resolve, reject) => {
@@ -141,8 +142,14 @@ export async function buildHarborEnvironment(scene, models, maxAniso, initialLam
   });
 
   const layout = generateDistrictLayout(DEFAULT_ROAD_GRAPH, SAVE_SEED);
-  const { nightLights, updateFrustumCulling, getChunkStats } = buildDistrictInstancedWorld(scene, layout, models, {
+  const { nightLights, updateFrustumCulling, getChunkStats, chunkEntries } = buildDistrictInstancedWorld(scene, layout, models, {
     subMat, comMat, palettes, palmLeafMat, palmTrunkMat, cypressLeafMat, planterPotMat, lampBulbMat,
+  });
+  const districtDetails = buildDistrictDetails(scene, layout, chunkEntries, {
+    palmLeafMat,
+    cypressLeafMat,
+    maxAniso,
+    carGltfs: { hatchback: models.carHatch, sedan: models.carSedan, van: models.carVan },
   });
 
   const buildingBoxes = layout.buildingBoxes;
@@ -150,6 +157,19 @@ export async function buildHarborEnvironment(scene, models, maxAniso, initialLam
   buildingBoxes.staticCircles = layout.camCircles;
   const worldColliders = { boxes: buildingBoxes, circles: layout.propColliders };
 
-  return { buildingBoxes, obstacles, worldColliders, lampBulbMat, nightLights, updateFrustumCulling, getChunkStats };
+  return {
+    buildingBoxes,
+    obstacles,
+    worldColliders,
+    lampBulbMat,
+    nightLights,
+    updateFrustumCulling(camera, qualitySpec) {
+      updateFrustumCulling(camera, qualitySpec);
+      districtDetails.updateVisibility(camera, qualitySpec);
+    },
+    getChunkStats,
+    setQualityTier: (tierId) => districtDetails.setQualityTier(tierId),
+    updateEnvironment: (elapsed, tierId) => districtDetails.updateWind(elapsed, tierId),
+  };
 }
 

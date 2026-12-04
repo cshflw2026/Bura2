@@ -16,10 +16,12 @@ import { WORLD_LOCATIONS } from './locations.js';
 import { MISSION_GIVER } from './mission-definitions.js';
 import { buildMissionRig } from './mission-rig.js';
 import { buildCutsceneProps } from './cutscene-props.js';
+import { buildWorldLandmarks } from './landmarks.js';
 import { getQualitySpec } from './quality.js';
 import { createCombatFxPool } from './combat-fx.js';
 import { createBloodFxPool } from './blood-decals.js';
 import { buildRagdollRigPool } from './ragdoll-rig.js';
+import { auditSceneTextureMemory } from './district-ground-mesh.js';
 
 const _sunOffset = new THREE.Vector3();
 
@@ -249,11 +251,12 @@ export async function createHarborScene(canvas) {
   const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const harbor = await buildHarborEnvironment(
     scene,
-    { bSubA, bSubB, bSubC, bSubD, bComA, bComD, bComF, palmDetShort, palmDetTall, palmSimple, pineTallA, pineTallB, lampGltf, planterGltf, rockAGltf },
+    { bSubA, bSubB, bSubC, bSubD, bComA, bComD, bComF, palmDetShort, palmDetTall, palmSimple, pineTallA, pineTallB, lampGltf, planterGltf, rockAGltf, carHatch, carSedan, carVan },
     maxAniso, GOLDEN_PRESET.lampEmissive
   );
   const cutsceneProps = buildCutsceneProps(scene);
   if (harbor.worldColliders?.circles && cutsceneProps.propColliders) harbor.worldColliders.circles.push(...cutsceneProps.propColliders);
+  const landmarks = buildWorldLandmarks(scene, { carGltfs, paintBank });
 
   let isNight = false;
 
@@ -310,6 +313,7 @@ export async function createHarborScene(canvas) {
     renderer, scene, camera, isSoftwareGl, afterDraw, combatFx, bloodFx,
     buildingBoxes: harbor.buildingBoxes, obstacles: harbor.obstacles,
     worldColliders: harbor.worldColliders, getChunkStats: harbor.getChunkStats,
+    getTextureAudit: () => auditSceneTextureMemory(scene, sunLight),
     setBloodMode: (mode) => bloodFx.setMode(mode),
     spawnBloodHit: (x, y, z, groundY, dx, dz, speedScale = 1) => bloodFx.spawnHit(x, y, z, groundY, dx, dz, speedScale),
     captureRagdollStartPose(body, kind, slotIdx) {
@@ -325,6 +329,7 @@ export async function createHarborScene(canvas) {
       const next = getQualitySpec(tierId);
       const shadowChanged = sunLight.shadow.mapSize.width !== next.shadowMapSize;
       activeQualitySpec = next;
+      harbor.setQualityTier?.(next.id);
       bloodFx.setQualityTier(next.id);
       applyPixelRatio();
       if (shadowChanged) {
@@ -377,9 +382,11 @@ export async function createHarborScene(canvas) {
       sunLight.target.position.set(focusX, 0, focusZ - 12);
       sunLight.position.copy(sunLight.target.position).add(_sunOffset);
       water.uniforms.uTime.value = elapsed;
+      harbor.updateEnvironment?.(elapsed, activeQualitySpec.id);
     },
     render() {
       harbor.updateFrustumCulling(camera, activeQualitySpec);
+      landmarks.updateVisibility(camera, activeQualitySpec);
       renderer.render(scene, camera);
     },
   };

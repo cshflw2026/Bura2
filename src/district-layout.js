@@ -5,6 +5,8 @@
 
 import { SAVE_SEED, createSeededRng } from './rng.js';
 import { CROSS_ZS, STREET_XS, isPointInPolyList } from './road-graph.js';
+import { LANDMARK_RESERVE_BOXES, getLandmarkColliders } from './landmark-data.js';
+import { getTownSquareReserves, generateDistrictDetails } from './district-props.js';
 
 export const BUILDING_SPECS = Object.freeze([
   { key: 'bSubA', isCom: false, halfX: 0.650, halfZ: 0.514, height: 0.834, floors: [8.6, 11.4, 14.2] },
@@ -61,7 +63,7 @@ function computeBuildingAABB(x, z, rotY, spec, scaleX, scaleY, scaleZ) {
   };
 }
 
-function tryAddBuilding(buildings, boxes, blockBoxes, drivablePolys, blk, x, z, rotY, spec, pal, scaleX, scaleY, scaleZ, edgeKey = '') {
+function tryAddBuilding(buildings, boxes, blockBoxes, drivablePolys, blk, x, z, rotY, spec, pal, scaleX, scaleY, scaleZ, edgeKey = '', reserveBoxes = null) {
   const box = computeBuildingAABB(x, z, rotY, spec, scaleX, scaleY, scaleZ);
   if (
     box.minX < blk.buildMinX - 0.1 ||
@@ -72,6 +74,8 @@ function tryAddBuilding(buildings, boxes, blockBoxes, drivablePolys, blk, x, z, 
     return false;
   }
   if (overlapsAnyRoad(box, drivablePolys, 1.5)) return false;
+  if (overlapsAnyBox(box, LANDMARK_RESERVE_BOXES, 0.2)) return false;
+  if (reserveBoxes && overlapsAnyBox(box, reserveBoxes, 0.5)) return false;
   if (overlapsAnyBox(box, blockBoxes, 0.5)) return false;
 
   box.blockId = blk.id;
@@ -97,6 +101,7 @@ function tryAddBuilding(buildings, boxes, blockBoxes, drivablePolys, blk, x, z, 
 
 export function generateDistrictLayout(graph, seed = SAVE_SEED) {
   const rng = createSeededRng((seed ^ 0xa53c9e17) >>> 0);
+  const townSquareReserves = getTownSquareReserves(graph);
   const buildings = [];
   const buildingBoxes = [];
   const blockBoxMap = new Map();
@@ -207,7 +212,7 @@ export function generateDistrictLayout(graph, seed = SAVE_SEED) {
           const rotY = (rng.int(0, 3) * Math.PI) / 2;
           tryAddBuilding(
             buildings, buildingBoxes, blkBoxes, graph.drivablePolys, blk,
-            ix + rng.range(-3, 3), iz + rng.range(-3, 3), rotY, spec, rng.int(0, 3), sx, sy, sz
+            ix + rng.range(-3, 3), iz + rng.range(-3, 3), rotY, spec, rng.int(0, 3), sx, sy, sz, '', townSquareReserves
           );
         }
       }
@@ -322,7 +327,12 @@ export function generateDistrictLayout(graph, seed = SAVE_SEED) {
     propColliders.push({ x: rx, z: rzN, r: 1.4 }, { x: rx, z: rzS, r: 1.4 });
   }
 
-  return {
+  const lm = getLandmarkColliders();
+  for (let i = 0; i < lm.boxes.length; i++) buildingBoxes.push(lm.boxes[i]);
+  for (let i = 0; i < lm.circles.length; i++) propColliders.push(lm.circles[i]);
+  for (let i = 0; i < lm.camCircles.length; i++) camCircles.push(lm.camCircles[i]);
+
+  const baseLayout = {
     buildings,
     buildingBoxes,
     blockCullBounds,
@@ -335,4 +345,12 @@ export function generateDistrictLayout(graph, seed = SAVE_SEED) {
     propColliders,
     camCircles,
   };
+  const details = generateDistrictDetails(graph, baseLayout, seed);
+  for (let i = 0; i < details.courtyardWalls.length; i++) buildingBoxes.push(details.courtyardWalls[i]);
+  for (let i = 0; i < details.parkedCarBoxes.length; i++) buildingBoxes.push(details.parkedCarBoxes[i]);
+  for (let i = 0; i < details.propCircles.length; i++) propColliders.push(details.propCircles[i]);
+  baseLayout.details = details;
+  baseLayout.occupancyBoxes = details.occupancyBoxes;
+  baseLayout.occupancyCircles = details.occupancyCircles;
+  return baseLayout;
 }

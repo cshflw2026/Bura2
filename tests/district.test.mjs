@@ -54,6 +54,12 @@ test('district layout deterministically fills blocks with >=3 building variants 
       assert.ok(Math.hypot(c.x - cx, c.z - cz) >= 0.05, `Prop collider at (${c.x},${c.z}) sits in road`);
     }
   }
+
+  // Landmarks (Warehouse + Fish Market) present in colliders and clear key mission spots
+  const hasWarehouseBox = boxes.some((bx) => bx.blockId === 'blk_east_0' && bx.minZ <= -248 && bx.maxZ >= -248);
+  const hasMarketStalls = boxes.filter((bx) => bx.blockId === 'promenade_market').length === 3;
+  assert.equal(hasWarehouseBox, true, 'Missing Warehouse landmark collider');
+  assert.equal(hasMarketStalls, true, 'Missing Fish Market stall colliders');
 });
 
 test('facade variety prevents identical adjacent model and color along every block edge across 5 seeds', () => {

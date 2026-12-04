@@ -12,9 +12,79 @@ import {
   isLegalMissionTransition,
 } from './missions.js';
 import { CUTSCENE_DEFINITIONS } from './mission-definitions.js';
+import { applyEasing } from './cutscenes.js';
+import { createPureFrustumTester } from './world-chunks.js';
 import { getGraphGroundHeightAt, isPointInPolyList } from './road-graph.js';
 import { findClosestNode, findShortestPath } from './road-routing.js';
 import { isSpotFree } from './player-collision.js';
+
+const VALID_REMOTE_TYPES = new Set(['phone', 'radio']);
+const ACTOR_BOX = { minX: 0, maxX: 0, minY: 0, maxY: 0, minZ: 0, maxZ: 0 };
+
+function isActorVisibleWithin1s(actor, shot, prevShot) {
+  if (!actor || !shot || !Array.isArray(shot.pos) || !Array.isArray(shot.lookAt)) return false;
+  const dur = Math.max(0.05, shot.durationSec || 1);
+  const startPos = shot.posStart || (prevShot ? prevShot.pos : [shot.pos[0] + 0.8, shot.pos[1] + 0.15, shot.pos[2] + 0.8]);
+  const startLook = shot.lookAtStart || (prevShot ? prevShot.lookAt : shot.lookAt);
+  const frustum = createPureFrustumTester(shot.fov || 50, 844 / 390, 0.25, 80);
+
+  ACTOR_BOX.minX = actor.x - 0.3; ACTOR_BOX.maxX = actor.x + 0.3;
+  ACTOR_BOX.minY = (actor.y ?? 0.12) + 0.35; ACTOR_BOX.maxY = (actor.y ?? 0.12) + 1.55;
+  ACTOR_BOX.minZ = actor.z - 0.3; ACTOR_BOX.maxZ = actor.z + 0.3;
+
+  const maxCheck = Math.min(1.0, dur);
+  for (let s = 0; s <= 4; s++) {
+    const tSec = (s / 4) * maxCheck;
+    const rawT = Math.max(0, Math.min(1, tSec / dur));
+    const a = applyEasing(rawT, shot.easing || 'smooth');
+    const px = startPos[0] + (shot.pos[0] - startPos[0]) * a;
+    const py = startPos[1] + (shot.pos[1] - startPos[1]) * a;
+    const pz = startPos[2] + (shot.pos[2] - startPos[2]) * a;
+    const lx = startLook[0] + (shot.lookAt[0] - startLook[0]) * a;
+    const ly = startLook[1] + (shot.lookAt[1] - startLook[1]) * a;
+    const lz = startLook[2] + (shot.lookAt[2] - startLook[2]) * a;
+    if (Math.hypot(actor.x - px, actor.z - pz) > 35) continue;
+    frustum.setFromCamera(px, py, pz, lx, ly, lz);
+    if (frustum.intersectsBox(ACTOR_BOX)) return true;
+  }
+  return false;
+}
+
+function checkCutsceneCastRules(errors, dictionary, cs, label) {
+  const cast = Array.isArray(cs.cast) ? cs.cast : [];
+  const castMap = new Map(cast.map((c) => [c.id, c]));
+  const resolveActor = (spk) => {
+    if (!spk) return null;
+    if (castMap.has(spk)) return castMap.get(spk);
+    if (spk === 'enforcer') return castMap.get('ambush_0') || null;
+    return null;
+  };
+  for (let sh = 0; sh < cs.shots.length; sh++) {
+    const shot = cs.shots[sh];
+    const prevShot = sh > 0 ? cs.shots[sh - 1] : null;
+    const sub = shot.subtitle;
+    if (!sub || !sub.speaker) continue;
+    if (sub.remote) {
+      if (!VALID_REMOTE_TYPES.has(sub.remote)) {
+        errors.push(`${label}.cutscene[${sh}]: invalid remote tag "${sub.remote}"`);
+      } else if (dictionary) {
+        const key = sub.remote === 'phone' ? 'speakerSuffixPhone' : 'speakerSuffixRadio';
+        checkI18nKey(errors, dictionary, key, `${label}.cutscene[${sh}].remoteSuffix`);
+      }
+      const listener = sub.listener ? castMap.get(sub.listener) : (castMap.get('dino') || cast[0] || null);
+      if (!isActorVisibleWithin1s(listener, shot, prevShot)) {
+        errors.push(`${label}.cutscene[${sh}]: remote speaker "${sub.speaker}" camera must keep a listener in shot within 1 s`);
+      }
+    } else {
+      const speakerActor = resolveActor(sub.speaker);
+      if (!speakerActor) {
+        errors.push(`${label}.cutscene[${sh}]: non-remote speaker "${sub.speaker}" missing from cast`);
+      } else if (!isActorVisibleWithin1s(speakerActor, shot, prevShot)) {
+        errors.push(`${label}.cutscene[${sh}]: non-remote speaker "${sub.speaker}" not inside shot within 1 s`);
+      }
+    }
+  }
+}
 
 export function computeMinSubtitleDurationSec(text) {
   const len = typeof text === 'string' ? text.trim().length : 0;
@@ -184,6 +254,7 @@ export function validateMissionDefinitions(
               checkSubtitleBudget(errors, dictionary, shot.subtitle, `${sLabel}.cutscene[${sh}]`);
             }
           }
+          checkCutsceneCastRules(errors, dictionary, cs, sLabel);
         }
       }
 

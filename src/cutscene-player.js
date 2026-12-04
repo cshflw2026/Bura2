@@ -93,15 +93,18 @@ export function createCutsceneOverlayController({ onSkip } = {}) {
 
       // Resolve active subtitle source: cutscene subtitle takes priority over radio SPEAK queue
       let speakerKey = '';
+      let remoteTag = '';
       let textStr = '';
       let opacity = 0;
 
       if (playing && cutsceneRuntime.subtitle.active && cutsceneRuntime.subtitle.opacity > 0.005) {
         speakerKey = cutsceneRuntime.subtitle.speaker || '';
+        remoteTag = cutsceneRuntime.subtitle.remote || '';
         textStr = splitSubtitleLines(t(lang, cutsceneRuntime.subtitle.textKey)).join('\n');
         opacity = cutsceneRuntime.subtitle.opacity;
       } else if (!modalOpen && subtitleState && subtitleState.active && subtitleState.opacity > 0.005) {
         speakerKey = subtitleState.active.speakerKey || '';
+        remoteTag = subtitleState.active.remote || '';
         const rawText = subtitleState.active.textKey
           ? t(lang, subtitleState.active.textKey)
           : subtitleState.active.text;
@@ -110,7 +113,7 @@ export function createCutsceneOverlayController({ onSkip } = {}) {
       }
 
       const showSub = Boolean(textStr && opacity > 0.005);
-      const subKey = showSub ? `${speakerKey}|${textStr}|${lang}` : 'hidden';
+      const subKey = showSub ? `${speakerKey}|${remoteTag}|${textStr}|${lang}` : 'hidden';
 
       if (subBox) {
         if (subKey !== lastSubKey || opts.force) {
@@ -119,7 +122,8 @@ export function createCutsceneOverlayController({ onSkip } = {}) {
           if (showSub) {
             const style = SPEAKER_STYLES[speakerKey] || SPEAKER_STYLES.dino;
             if (subSpeaker) {
-              subSpeaker.textContent = t(lang, style.nameKey);
+              const suffixKey = remoteTag === 'phone' ? 'speakerSuffixPhone' : (remoteTag === 'radio' ? 'speakerSuffixRadio' : '');
+              subSpeaker.textContent = suffixKey ? `${t(lang, style.nameKey)} · ${t(lang, suffixKey)}` : t(lang, style.nameKey);
               subSpeaker.style.color = style.color;
             }
             if (subText) subText.textContent = textStr;

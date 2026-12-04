@@ -48,6 +48,7 @@ export function createCutsceneRuntime(seenIds = []) {
       active: false,
       visible: false,
       speaker: '',
+      remote: '',
       textKey: '',
       opacity: 0,
     },
@@ -106,12 +107,14 @@ function evaluateShotAt(runtime) {
     runtime.subtitle.active = op > 0;
     runtime.subtitle.visible = op > 0.005;
     runtime.subtitle.speaker = shot.subtitle.speaker || '';
+    runtime.subtitle.remote = shot.subtitle.remote || '';
     runtime.subtitle.textKey = shot.subtitle.textKey;
     runtime.subtitle.opacity = op;
   } else {
     runtime.subtitle.active = false;
     runtime.subtitle.visible = false;
     runtime.subtitle.speaker = '';
+    runtime.subtitle.remote = '';
     runtime.subtitle.textKey = '';
     runtime.subtitle.opacity = 0;
   }
@@ -153,6 +156,7 @@ export function completeCutscene(runtime) {
   runtime.subtitle.active = false;
   runtime.subtitle.visible = false;
   runtime.subtitle.speaker = '';
+  runtime.subtitle.remote = '';
   runtime.subtitle.textKey = '';
   runtime.subtitle.opacity = 0;
   runtime.acting.speaker = '';
@@ -174,6 +178,7 @@ export function resetCutsceneToIdle(runtime) {
   runtime.subtitle.active = false;
   runtime.subtitle.visible = false;
   runtime.subtitle.speaker = '';
+  runtime.subtitle.remote = '';
   runtime.subtitle.textKey = '';
   runtime.subtitle.opacity = 0;
   runtime.acting.speaker = '';

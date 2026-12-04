@@ -84,6 +84,7 @@ export function enqueueSubtitle(state, entry) {
     speakerKey: entry.speakerKey || '',
     speakerName: entry.speakerName || '',
     speakerColor: entry.speakerColor || '#ffffff',
+    remote: entry.remote || '',
     text: entry.text.trim(),
     durationSec,
   };

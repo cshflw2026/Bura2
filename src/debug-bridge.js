@@ -32,6 +32,7 @@ export function attachWindowDebugBridge({
     getRenderCount,
     getRenderStats: () => ({ ...world.renderer.info.render }),
     getChunkStats: () => (world.getChunkStats ? world.getChunkStats() : null),
+    getTextureAudit: () => (world.getTextureAudit ? world.getTextureAudit() : null),
     getPerfReport: () => perfReport,
     getActiveRagdollsCount,
     getPlayTimeMs: () => playTimeRef(),

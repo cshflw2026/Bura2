@@ -90,3 +90,16 @@ test('chunk visibility selection is deterministic and never exceeds 12 visible c
   assert.equal(sawNear, true);
   assert.equal(sawFar, true);
 });
+
+test('selectChunkVisibility runs well under 0.1 ms per frame with all density props active', () => {
+  const layout = generateDistrictLayout(DEFAULT_ROAD_GRAPH, SAVE_SEED);
+  const { chunks } = assignDistrictToChunks(layout, CHUNK_CONFIG.size);
+  const frustum = createPureFrustumTester(60, 844 / 390, 0.25, 250);
+  frustum.setFromCamera(193.25, 2.35, 116.5, 194.5, 1.6, 82.0);
+  const t0 = process.hrtime.bigint();
+  for (let i = 0; i < 5000; i++) {
+    selectChunkVisibility(chunks, 193.25, 2.35, 116.5, frustum.intersectsBox);
+  }
+  const perCallMs = Number(process.hrtime.bigint() - t0) / 5000 / 1e6;
+  assert.ok(perCallMs < 0.1, `selectChunkVisibility took ${perCallMs.toFixed(4)} ms/frame`);
+});

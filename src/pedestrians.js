@@ -24,6 +24,7 @@ import {
   pickWalkableSpawn,
   tryStartCrosswalk,
   steerTowardWalkable,
+  resolvePedWalkProgress,
 } from './pedestrian-graph.js';
 
 export const PED_STATES = {
@@ -74,7 +75,7 @@ function createPedestrian(slotIndex) {
     crossAxis: 'x', crossZ: 0, crossTargetX: 0, crossTargetZ: 0,
     crossMinX: 0, crossMaxX: 0, crossMinZ: 0, crossMaxZ: 0,
     variant: slotIndex % PED_CONFIG.variantCount,
-    lodAccum: 0, isLodFar: false,
+    lodAccum: 0, isLodFar: false, stuckTimer: 0,
     hp: 36, downedTimer: 0, opacity: 1, ragdollActive: false,
   };
 }
@@ -342,9 +343,9 @@ function updateSinglePedestrian(peds, p, stepDt, focusX, focusZ, worldColliders,
 
   pushOutOfWorldAndSidewalk(p, peds.graph, worldColliders);
   const actualSpeed = stepDt > 1e-4 ? Math.hypot(p.x - prevX, p.z - prevZ) / stepDt : 0;
+  resolvePedWalkProgress(p, peds.graph, stepDt, targetSpeed, actualSpeed);
   p.animSpeed = (targetSpeed <= 0 || p.state === PED_STATES.DOWNED || p.state === PED_STATES.FLINCH)
-    ? 0
-    : Math.min(p.speed, actualSpeed);
+    ? 0 : Math.min(p.speed, actualSpeed);
   p.y = getGroundHeightAt(p.x, p.z) ?? 0.12;
   p.side = p.x < 0 ? 0 : 1;
   p.isLodFar = Math.hypot(p.x - focusX, p.z - focusZ) > PED_CONFIG.lodDistance;

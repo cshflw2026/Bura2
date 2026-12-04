@@ -137,14 +137,23 @@ test('all story cutscenes have >=3 shots, OTS + close-up framing, camera motion,
       }
 
       const spkId = s.subtitle?.speaker === 'enforcer' ? 'ambush_0' : s.subtitle?.speaker;
-      const actor = spkId ? castMap.get(spkId) : null;
+      const isRemote = Boolean(s.subtitle?.remote);
+      const actor = isRemote
+        ? castMap.get(s.subtitle?.listener || 'dino')
+        : (spkId ? castMap.get(spkId) : null);
+      if (isRemote) {
+        assert.ok(s.subtitle.remote === 'phone' || s.subtitle.remote === 'radio', `${id} shot ${i} invalid remote`);
+        assert.ok(actor, `${id} shot ${i} remote line missing listener in cast`);
+      } else if (s.subtitle?.speaker) {
+        assert.ok(actor, `${id} shot ${i} non-remote speaker ${spkId} missing from cast`);
+      }
       if (actor) {
         const fx = Math.sin(actor.heading);
         const fz = Math.cos(actor.heading);
         const toCamX = s.pos[0] - actor.x;
         const toCamZ = s.pos[2] - actor.z;
         const dot = fx * toCamX + fz * toCamZ;
-        assert.ok(dot >= 0, `${id} shot ${i} films speaker ${spkId} from behind (dot=${dot.toFixed(2)})`);
+        assert.ok(dot >= 0, `${id} shot ${i} films ${isRemote ? 'listener' : 'speaker'} ${actor.id} from behind (dot=${dot.toFixed(2)})`);
       }
     }
 
