@@ -5,6 +5,7 @@ import { buildDistrictRoadGeometry } from './road-geometry.js';
 import { generateDistrictLayout } from './district-layout.js';
 import { buildDistrictInstancedWorld } from './district-buildings.js';
 import { buildDistrictDetails } from './district-details.js';
+import { buildBackdropRidgeHills } from './backdrop-hills.js';
 
 function loadImage(relPath) {
   return new Promise((resolve, reject) => {
@@ -64,37 +65,7 @@ function createAdriaticColormap(sourceImg, wallTintRgb, roofTintRgb) {
 
 export async function buildHarborEnvironment(scene, models, maxAniso, initialLampEmissive) {
   buildDistrictRoadGeometry(scene, DEFAULT_ROAD_GRAPH, maxAniso);
-
-  const headlandMat = new THREE.MeshStandardMaterial({ color: 0x7b8882, roughness: 0.96 });
-  function createIslandRidge(widthX, heightY, depthZ, seed) {
-    const geo = new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.52);
-    const pos = geo.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const vx = pos.getX(i);
-      const vy = pos.getY(i);
-      const vz = pos.getZ(i);
-      const ridgeWave = 0.78 + 0.24 * Math.sin(vx * 3.1 + seed) + 0.14 * Math.cos(vz * 2.4 - seed);
-      pos.setXYZ(i, vx * widthX, vy * heightY * ridgeWave, vz * depthZ);
-    }
-    geo.computeVertexNormals();
-    return new THREE.Mesh(geo, headlandMat);
-  }
-
-  const headland1 = createIslandRidge(112, 22, 58, 0.7);
-  headland1.position.set(-148, -1.2, -310);
-  scene.add(headland1);
-
-  const headland2 = createIslandRidge(78, 16, 44, 2.3);
-  headland2.position.set(-72, -1.2, -345);
-  scene.add(headland2);
-
-  const townHill = new THREE.Mesh(
-    new THREE.SphereGeometry(96, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5),
-    new THREE.MeshStandardMaterial({ color: 0x677554, roughness: 0.95 })
-  );
-  townHill.scale.set(0.85, 0.58, 3.6);
-  townHill.position.set(535, -1, 0);
-  scene.add(townHill);
+  buildBackdropRidgeHills(scene, maxAniso, 0xe4d5bc);
 
   const [subColormapImg, comColormapImg] = await Promise.all([
     loadImage('./assets/kenney/city-kit-suburban/Textures/colormap.png').catch(
@@ -155,6 +126,7 @@ export async function buildHarborEnvironment(scene, models, maxAniso, initialLam
   const buildingBoxes = layout.buildingBoxes;
   const obstacles = layout.buildingBoxes;
   buildingBoxes.staticCircles = layout.camCircles;
+  buildingBoxes.camPropBoxes = layout.camPropBoxes;
   const worldColliders = { boxes: buildingBoxes, circles: layout.propColliders };
 
   return {
@@ -165,7 +137,7 @@ export async function buildHarborEnvironment(scene, models, maxAniso, initialLam
     nightLights,
     updateFrustumCulling(camera, qualitySpec) {
       updateFrustumCulling(camera, qualitySpec);
-      districtDetails.updateVisibility(camera, qualitySpec);
+      districtDetails.updateVisibility(camera, qualitySpec, buildingBoxes.camPropBoxes);
     },
     getChunkStats,
     setQualityTier: (tierId) => districtDetails.setQualityTier(tierId),

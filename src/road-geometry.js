@@ -5,6 +5,11 @@ import {
   createPromenadeTextures,
   createSeawallTexture,
 } from './textures.js';
+import {
+  CURB_WIDTH_M,
+  CURB_TOP_Y,
+  generateDistrictCurbs,
+} from './road-curbs.js';
 
 function createCleanAsphaltMaterial(maxAniso) {
   const size = 128;
@@ -220,6 +225,53 @@ export function buildDistrictRoadGeometry(scene, graph, maxAniso) {
   );
   blockMesh.receiveShadow = true;
   scene.add(blockMesh);
+
+  // 6. Beveled Dalmatian limestone curbs & 1.5 m rounded corner fillets (1 merged draw call)
+  const curbs = generateDistrictCurbs(graph);
+  const curbParts = [];
+  for (let i = 0; i < curbs.strips.length; i++) {
+    const s = curbs.strips[i];
+    const len = Math.max(0.2, Math.hypot(s.x2 - s.x1, s.z2 - s.z1));
+    const w = s.axis === 'z' ? CURB_WIDTH_M : len;
+    const d = s.axis === 'z' ? len : CURB_WIDTH_M;
+    const raw = new THREE.BoxGeometry(w, CURB_TOP_Y, d);
+    const g = raw.index ? raw.toNonIndexed() : raw;
+    if (g !== raw) raw.dispose();
+    g.translate((s.x1 + s.x2) * 0.5, CURB_TOP_Y * 0.5, (s.z1 + s.z2) * 0.5);
+    g.deleteAttribute('uv');
+    curbParts.push(g);
+  }
+  const segsPerFillet = 5;
+  for (let i = 0; i < curbs.fillets.length; i++) {
+    const f = curbs.fillets[i];
+    for (let k = 0; k < segsPerFillet; k++) {
+      const a0 = f.startAng + ((f.endAng - f.startAng) * k) / segsPerFillet;
+      const a1 = f.startAng + ((f.endAng - f.startAng) * (k + 1)) / segsPerFillet;
+      const am = (a0 + a1) * 0.5;
+      const rMid = f.radius - CURB_WIDTH_M * 0.5;
+      const segLen = Math.max(0.25, 2 * rMid * Math.sin((a1 - a0) * 0.5) + 0.04);
+      const raw = new THREE.BoxGeometry(segLen, CURB_TOP_Y, CURB_WIDTH_M);
+      const g = raw.index ? raw.toNonIndexed() : raw;
+      if (g !== raw) raw.dispose();
+      g.rotateY(-am + Math.PI * 0.5);
+      g.translate(f.cx + Math.cos(am) * rMid, CURB_TOP_Y * 0.5, f.cz + Math.sin(am) * rMid);
+      g.deleteAttribute('uv');
+      curbParts.push(g);
+    }
+  }
+  if (curbParts.length > 0) {
+    const mergedCurbs = mergeGeometries(curbParts, false);
+    for (let i = 0; i < curbParts.length; i++) curbParts[i].dispose();
+    if (mergedCurbs) {
+      const curbMesh = new THREE.Mesh(
+        mergedCurbs,
+        new THREE.MeshStandardMaterial({ color: 0xc9bca4, roughness: 0.84, metalness: 0.02 })
+      );
+      curbMesh.receiveShadow = true;
+      curbMesh.castShadow = false;
+      scene.add(curbMesh);
+    }
+  }
 
   return { seawallTex };
 }

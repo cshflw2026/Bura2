@@ -231,6 +231,14 @@ export function generateDistrictDetails(graph, layout, seed = SAVE_SEED) {
         pergolaSheds.push({ x: gx + 2.1, y: 0.12, z: gz - 2.3, w: 4.2, d: 3.2, rotY: 0, tier, blockId: blk.id });
         pocketBeds.push({ x: gx - 2.2, y: 0.12, z: gz + 2.3, w: 3.8, d: 2.8, kind: 0, tier, blockId: blk.id });
 
+        // 5-7 mixed shrubs & blossom sprays inside courtyard pocket bed
+        const cBedSpots = [[-0.95, -0.55, 0.72], [0.92, 0.58, 0.76], [-0.82, 0.62, 0.65], [0.86, -0.52, 0.68], [0.0, 0.05, 0.85]];
+        for (let cb = 0; cb < cBedSpots.length; cb++) {
+          const [dx, dz, sc] = cBedSpots[cb];
+          if (cb === 2) bougainvilleas.push({ x: gx - 2.2 + dx, y: 0.36, z: gz + 2.3 + dz, scale: sc * 0.78, rotY: cb * 1.4, tier, blockId: blk.id });
+          else bushes.push({ x: gx - 2.2 + dx, y: 0.16, z: gz + 2.3 + dz, scale: sc, rotY: cb * 1.3, tier: cb < 3 ? tier : 1, blockId: blk.id });
+        }
+
         for (let k = 0; k < 3; k++) {
           const bx = gx + rng.range(-4.5, 4.5);
           const bz = gz + rng.range(-4.5, 4.5);
@@ -246,10 +254,15 @@ export function generateDistrictDetails(graph, layout, seed = SAVE_SEED) {
     graph, layout, rng, sqReserves, allWallBoxes, allCircles,
     incChunkCollider, chunkColliderCounts, maxCollidersPerChunk: MAX_COLLIDERS_PER_CHUNK - 2,
     benches, extraPlanters, bins, hydrants, signPoles, awnings,
-    olives, bushes, parkedCars, parkingBays, pocketBeds,
+    olives, bushes, bougainvilleas, parkedCars, parkingBays, pocketBeds,
   });
 
-  const facadePack = generateLaundryAndFacadeDetails(graph, layout, rng);
+  for (let i = 0; i < extraPlanters.length; i++) {
+    const ep = extraPlanters[i];
+    bushes.push({ x: ep.x, y: (ep.y || 0.12) + 0.44, z: ep.z, scale: 0.58, rotY: (i * 1.3) % 6.28, tier: ep.tier ?? 1, blockId: ep.blockId });
+  }
+
+  const facadePack = generateLaundryAndFacadeDetails(graph, layout, rng, awnings);
   const groundPack = generateGroundDetails(graph, layout, { squares, courtyards }, rng);
 
   const occupancyBoxes = [...courtyardWalls];
@@ -278,6 +291,71 @@ export function generateDistrictDetails(graph, layout, seed = SAVE_SEED) {
   for (let i = 0; i < bins.length; i++) occupancyCircles.push({ x: bins[i].x, z: bins[i].z, r: 0.5 });
   for (let i = 0; i < hydrants.length; i++) occupancyCircles.push({ x: hydrants[i].x, z: hydrants[i].z, r: 0.45 });
 
+  const camPropBoxes = [];
+  for (let i = 0; i < pergolaSheds.length; i++) {
+    const p = pergolaSheds[i];
+    const py = p.y || 0.12;
+    camPropBoxes.push({
+      minX: p.x - p.w * 0.5,
+      maxX: p.x + p.w * 0.5,
+      minY: py + 2.42,
+      maxY: py + 3.05,
+      minZ: p.z - p.d * 0.5 - 0.18,
+      maxZ: p.z + p.d * 0.5 + 0.18,
+      kind: 'pergola',
+      propIdx: i,
+      camOpacity: 1.0,
+    });
+    const hw = p.w * 0.5 - 0.2;
+    const hd = p.d * 0.5 - 0.2;
+    for (const dx of [-hw, hw]) {
+      for (const dz of [-hd, hd]) {
+        camPropBoxes.push({
+          minX: p.x + dx - 0.09,
+          maxX: p.x + dx + 0.09,
+          minY: py,
+          maxY: py + 2.65,
+          minZ: p.z + dz - 0.09,
+          maxZ: p.z + dz + 0.09,
+          kind: 'post',
+        });
+      }
+    }
+  }
+  for (let i = 0; i < awnings.length; i++) {
+    const a = awnings[i];
+    const cosR = Math.abs(Math.cos(a.rotY || 0));
+    const sinR = Math.abs(Math.sin(a.rotY || 0));
+    const hx = cosR * a.width * 0.5 + sinR * a.depth * 0.5;
+    const hz = sinR * a.width * 0.5 + cosR * a.depth * 0.5;
+    camPropBoxes.push({
+      minX: a.x - hx,
+      maxX: a.x + hx,
+      minY: a.y - 0.36,
+      maxY: a.y + 0.24,
+      minZ: a.z - hz,
+      maxZ: a.z + hz,
+      kind: 'awning',
+      propIdx: i,
+      camOpacity: 1.0,
+    });
+  }
+  for (let i = 0; i < benches.length; i++) {
+    const b = benches[i];
+    const cosR = Math.abs(Math.cos(b.rotY || 0));
+    const sinR = Math.abs(Math.sin(b.rotY || 0));
+    const hx = cosR * 0.82 + sinR * 0.32;
+    const hz = sinR * 0.82 + cosR * 0.32;
+    const by = b.y || 0.12;
+    camPropBoxes.push({ minX: b.x - hx, maxX: b.x + hx, minY: by, maxY: by + 0.90, minZ: b.z - hz, maxZ: b.z + hz, kind: 'bench' });
+  }
+  for (let i = 0; i < tables.length; i++) {
+    const t = tables[i];
+    if (!t.umbrella) continue;
+    const ty = t.y || 0.12;
+    camPropBoxes.push({ minX: t.x - 1.38, maxX: t.x + 1.38, minY: ty + 2.08, maxY: ty + 2.62, minZ: t.z - 1.38, maxZ: t.z + 1.38, kind: 'umbrella', propIdx: i, camOpacity: 1.0 });
+  }
+
   return {
     squares,
     courtyards,
@@ -304,10 +382,13 @@ export function generateDistrictDetails(graph, layout, seed = SAVE_SEED) {
     chimneys: facadePack.chimneys,
     acUnits: facadePack.acUnits,
     roofRidges: facadePack.roofRidges,
+    wallDetails: facadePack.wallDetails,
+    wallAuditFaces: facadePack.wallAuditFaces,
     plazaSlabs,
     pavingTiles: groundPack.pavingTiles,
     roadWear: groundPack.roadWear,
     propCircles: allCircles.slice(basePropCircles.length),
+    camPropBoxes,
     occupancyBoxes,
     occupancyCircles,
     allWallBoxes,

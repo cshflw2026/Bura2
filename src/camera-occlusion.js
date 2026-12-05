@@ -209,3 +209,149 @@ export function keepPointOutsideAllVehicles(pos, ownCar, parkedCar, traffic, pol
     }
   }
 }
+
+const _canopyPad = { minX: 0, maxX: 0, minY: 0, maxY: 0, minZ: 0, maxZ: 0 };
+
+export function distToAABB(x, y, z, box) {
+  const dx = x < box.minX ? box.minX - x : x > box.maxX ? x - box.maxX : 0;
+  const dy = y < box.minY ? box.minY - y : y > box.maxY ? y - box.maxY : 0;
+  const dz = z < box.minZ ? box.minZ - z : z > box.maxZ ? z - box.maxZ : 0;
+  return Math.hypot(dx, dy, dz);
+}
+
+export function stepPropCanopyOcclusion({
+  pivotX, pivotY, pivotZ, nextX, nextY, nextZ, sightX, sightZ, camPropBoxes, stepDt,
+}) {
+  if (!camPropBoxes || camPropBoxes.length === 0) return false;
+  const fadeAlpha = stepDt > 0 ? 1 - Math.exp(-10.0 * stepDt) : 1.0;
+  const rdx = nextX - pivotX;
+  const rdy = nextY - pivotY;
+  const rdz = nextZ - pivotZ;
+  const sdx = sightX !== undefined ? nextX - sightX : 0;
+  const sdz = sightZ !== undefined ? nextZ - sightZ : 0;
+  let anyFaded = false;
+
+  for (let i = 0; i < camPropBoxes.length; i++) {
+    const b = camPropBoxes[i];
+    if (b.kind !== 'pergola' && b.kind !== 'awning' && b.kind !== 'stall' && b.kind !== 'umbrella') continue;
+    let blocking = false;
+    const dist = distToAABB(nextX, nextY, nextZ, b);
+    if (dist < 3.0) {
+      _canopyPad.minX = b.minX - 0.18;
+      _canopyPad.maxX = b.maxX + 0.18;
+      _canopyPad.minY = b.minY - 0.25;
+      _canopyPad.maxY = b.maxY + 0.18;
+      _canopyPad.minZ = b.minZ - 0.18;
+      _canopyPad.maxZ = b.maxZ + 0.18;
+      if (intersectSegmentAABB(pivotX, pivotY, pivotZ, rdx, rdy, rdz, _canopyPad) < 1.0) {
+        blocking = true;
+      } else if (sightX !== undefined && intersectSegmentAABB(sightX, pivotY, sightZ, sdx, rdy, sdz, _canopyPad) < 1.0) {
+        blocking = true;
+      } else if (nextX >= _canopyPad.minX && nextX <= _canopyPad.maxX && nextZ >= _canopyPad.minZ && nextZ <= _canopyPad.maxZ && nextY <= b.maxY + 0.2) {
+        blocking = true;
+      }
+    }
+    const targetOp = blocking ? 0.35 : 1.0;
+    const curOp = typeof b.camOpacity === 'number' ? b.camOpacity : 1.0;
+    b.camOpacity = fadeAlpha >= 1 ? targetOp : curOp + (targetOp - curOp) * fadeAlpha;
+    if (b.camOpacity < 0.99) anyFaded = true;
+  }
+  return anyFaded;
+}
+
+export function keepPointOutsideProps(pos, camPropBoxes, staticCircles, minHeight = 0.75, clearance = 0.62) {
+  const hasBoxes = camPropBoxes && camPropBoxes.length > 0;
+  const hasCircles = staticCircles && staticCircles.length > 0;
+  if (!hasBoxes && !hasCircles) return;
+
+  for (let pass = 0; pass < 4; pass++) {
+    if (hasCircles) {
+      for (let i = 0; i < staticCircles.length; i++) {
+        const sc = staticCircles[i];
+        if (pos.posY < -0.2 || pos.posY > (sc.maxY || 5.5) + clearance) continue;
+        const dx = pos.posX - sc.x;
+        const dz = pos.posZ - sc.z;
+        const d = Math.hypot(dx, dz);
+        const minR = (sc.r || 0.4) + clearance;
+        if (d < minR) {
+          if (d > 1e-5) {
+            const s = minR / d;
+            pos.posX = sc.x + dx * s;
+            pos.posZ = sc.z + dz * s;
+          } else {
+            pos.posZ = sc.z + minR;
+          }
+        }
+      }
+    }
+
+    if (hasBoxes) {
+      for (let i = 0; i < camPropBoxes.length; i++) {
+        const b = camPropBoxes[i];
+        if (
+          pos.posX < b.minX - clearance || pos.posX > b.maxX + clearance ||
+          pos.posY < b.minY - clearance || pos.posY > b.maxY + clearance ||
+          pos.posZ < b.minZ - clearance || pos.posZ > b.maxZ + clearance
+        ) {
+          continue;
+        }
+        const cx = pos.posX < b.minX ? b.minX : pos.posX > b.maxX ? b.maxX : pos.posX;
+        const cy = pos.posY < b.minY ? b.minY : pos.posY > b.maxY ? b.maxY : pos.posY;
+        const cz = pos.posZ < b.minZ ? b.minZ : pos.posZ > b.maxZ ? b.maxZ : pos.posZ;
+        const vx = pos.posX - cx;
+        const vy = pos.posY - cy;
+        const vz = pos.posZ - cz;
+        const d = Math.hypot(vx, vy, vz);
+        if (d >= clearance) continue;
+
+        if (pass >= 2) {
+          // Resolve multi-prop horizontal pinch cleanly along vertical axis
+          if (pos.posY < (b.minY + b.maxY) * 0.5 && b.minY - clearance >= minHeight) {
+            pos.posY = b.minY - clearance;
+          } else {
+            pos.posY = Math.max(pos.posY, b.maxY + clearance);
+          }
+          continue;
+        }
+
+        if (d > 1e-5) {
+          const inv = clearance / d;
+          const nextY = cy + vy * inv;
+          if (vy < 0 && nextY < minHeight) {
+            const hd = Math.hypot(vx, vz);
+            if (hd > 1e-4) {
+              pos.posX = cx + (vx / hd) * clearance;
+              pos.posZ = cz + (vz / hd) * clearance;
+            } else {
+              pos.posY = Math.max(pos.posY, b.maxY + clearance);
+            }
+          } else {
+            pos.posX = cx + vx * inv;
+            pos.posY = nextY;
+            pos.posZ = cz + vz * inv;
+          }
+        } else {
+          const dMinX = pos.posX - b.minX;
+          const dMaxX = b.maxX - pos.posX;
+          const dMinZ = pos.posZ - b.minZ;
+          const dMaxZ = b.maxZ - pos.posZ;
+          const dMaxY = b.maxY - pos.posY;
+          const dMinY = (b.minY - clearance >= minHeight) ? (pos.posY - b.minY) : Infinity;
+          let best = dMinX;
+          let axis = 0;
+          if (dMaxX < best) { best = dMaxX; axis = 1; }
+          if (dMinZ < best) { best = dMinZ; axis = 2; }
+          if (dMaxZ < best) { best = dMaxZ; axis = 3; }
+          if (dMaxY < best) { best = dMaxY; axis = 4; }
+          if (dMinY < best) { axis = 5; }
+          if (axis === 0) pos.posX = b.minX - clearance;
+          else if (axis === 1) pos.posX = b.maxX + clearance;
+          else if (axis === 2) pos.posZ = b.minZ - clearance;
+          else if (axis === 3) pos.posZ = b.maxZ + clearance;
+          else if (axis === 4) pos.posY = b.maxY + clearance;
+          else pos.posY = b.minY - clearance;
+        }
+      }
+    }
+  }
+}

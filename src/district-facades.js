@@ -6,6 +6,7 @@
 
 import { isPointInPolyList } from './road-graph.js';
 import { isNearSafetyZone } from './district-furniture.js';
+import { generateFacadeWallDetails } from './facade-rules.js';
 
 const SHUTTER_COLORS = Object.freeze([0x2d5b7a, 0x536b47, 0x6b4931]);
 const LAUNDRY_COLORS = Object.freeze([
@@ -70,7 +71,7 @@ function getExposedWallFaces(bd) {
   ];
 }
 
-export function generateLaundryAndFacadeDetails(graph, layout, rng) {
+export function generateLaundryAndFacadeDetails(graph, layout, rng, awnings = []) {
   const drivablePolys = graph.drivablePolys || [];
   const buildings = layout.buildings || [];
 
@@ -199,6 +200,7 @@ export function generateLaundryAndFacadeDetails(graph, layout, rng) {
         const bz = front.z + front.nz * 0.40;
         balconies.push({
           blockId: bd.blockId,
+          buildingIdx: i,
           x: bx,
           y: by,
           z: bz,
@@ -211,15 +213,16 @@ export function generateLaundryAndFacadeDetails(graph, layout, rng) {
       }
 
       if (h >= 8.8) {
-        const sy = minY + Math.min(5.8, h * 0.50);
+        const sy = minY + Math.min(h - 1.6, Math.max(6.25, h * 0.56));
         const tx = Math.cos(front.rotY);
         const tz = -Math.sin(front.rotY);
-        const offLimit = Math.min(2.3, front.width * 0.26);
+        const offLimit = Math.min(front.width * 0.34, Math.max(2.35, front.width * 0.28));
         for (const s of [-offLimit, offLimit]) {
           const wx = front.x + front.nx * 0.05 + tx * s;
           const wz = front.z + front.nz * 0.05 + tz * s;
           shutters.push({
             blockId: bd.blockId,
+            buildingIdx: i,
             x: wx,
             y: sy,
             z: wz,
@@ -237,6 +240,7 @@ export function generateLaundryAndFacadeDetails(graph, layout, rng) {
       const ay = minY + 3.2 + (i % 3) * 0.65;
       acUnits.push({
         blockId: bd.blockId,
+        buildingIdx: i,
         x: back.x + back.nx * 0.14,
         y: ay,
         z: back.z + back.nz * 0.14,
@@ -258,6 +262,12 @@ export function generateLaundryAndFacadeDetails(graph, layout, rng) {
     }
   }
 
+  const { wallDetails, wallAuditFaces } = generateFacadeWallDetails(
+    buildings,
+    { awnings, balconies, shutters, acUnits },
+    rng
+  );
+
   return {
     laundryLines,
     balconies,
@@ -265,6 +275,8 @@ export function generateLaundryAndFacadeDetails(graph, layout, rng) {
     chimneys,
     acUnits,
     roofRidges,
+    wallDetails,
+    wallAuditFaces,
   };
 }
 

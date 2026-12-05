@@ -52,41 +52,6 @@ export function bakeOcta(r, x, y, z, hex, sx = 1, sy = 1, sz = 1) {
   return paintVertexColor(g, hex);
 }
 
-export function createOliveGeometry() {
-  const parts = [
-    bakeCyl(0.14, 0.22, 1.65, 5, 0, 0.82, 0, 0x6b4931),
-    bakeOcta(1.18, 0.0, 2.35, 0.0, 0x667a56, 1.15, 0.68, 1.05),
-    bakeOcta(0.86, -0.66, 2.15, 0.34, 0x738862, 1.0, 0.72, 0.95),
-    bakeOcta(0.82, 0.60, 2.22, -0.30, 0x5c704c, 1.05, 0.70, 1.0),
-  ];
-  const merged = mergeGeometries(parts, false);
-  for (let i = 0; i < parts.length; i++) parts[i].dispose();
-  return merged;
-}
-
-export function createBushGeometry() {
-  const parts = [
-    bakeOcta(0.64, 0, 0.40, 0, 0x456639, 1.2, 0.72, 1.1),
-    bakeOcta(0.46, 0.36, 0.32, 0.22, 0x537345, 1.1, 0.70, 1.0),
-    bakeOcta(0.44, -0.34, 0.30, -0.20, 0x3b5930, 1.05, 0.72, 1.05),
-  ];
-  const merged = mergeGeometries(parts, false);
-  for (let i = 0; i < parts.length; i++) parts[i].dispose();
-  return merged;
-}
-
-export function createBougainvilleaGeometry() {
-  const parts = [
-    bakeOcta(0.56, 0, 0.0, 0, 0x3b5c31, 1.3, 0.65, 0.55),
-    bakeOcta(0.44, -0.32, 0.12, 0.08, 0xb93b6b, 1.1, 0.82, 0.65),
-    bakeOcta(0.42, 0.34, 0.08, 0.06, 0xcf4e7e, 1.05, 0.78, 0.65),
-    bakeOcta(0.32, 0.0, -0.24, 0.1, 0xb93b6b, 0.95, 0.72, 0.55),
-  ];
-  const merged = mergeGeometries(parts, false);
-  for (let i = 0; i < parts.length; i++) parts[i].dispose();
-  return merged;
-}
-
 export function extractCarModelAsset(gltf, scale = 1.45) {
   if (!gltf?.scene) return null;
   gltf.scene.updateMatrixWorld(true);
@@ -112,13 +77,19 @@ export function extractCarModelAsset(gltf, scale = 1.45) {
 }
 
 export function pushPlazaSlab(parts, slab) {
-  const tint = slab.variant === 1 ? 0xd9cdb6 : slab.variant === 2 ? 0xd4be9c : 0xcfc2aa;
+  const tint = slab.variant === 1 ? 0xc8bca4 : slab.variant === 2 ? 0xc3af8e : 0xbeb29c;
   parts.push(bakeBox(slab.w, 0.04, slab.d, slab.x, 0.14, slab.z, tint));
   if (slab.variant === 1) {
-    parts.push(bakeBox(slab.w - 3.6, 0.05, 0.45, slab.x, 0.145, slab.z - slab.d * 0.5 + 1.8, 0xb85838));
-    parts.push(bakeBox(slab.w - 3.6, 0.05, 0.45, slab.x, 0.145, slab.z + slab.d * 0.5 - 1.8, 0xb85838));
-    parts.push(bakeBox(0.45, 0.05, slab.d - 3.6, slab.x - slab.w * 0.5 + 1.8, 0.145, slab.z, 0xb85838));
-    parts.push(bakeBox(0.45, 0.05, slab.d - 3.6, slab.x + slab.w * 0.5 - 1.8, 0.145, slab.z, 0xb85838));
+    const rim = 0.28;
+    const edgeCol = 0xd2c4aa;
+    parts.push(bakeBox(slab.w, 0.055, rim, slab.x, 0.146, slab.z - slab.d * 0.5 + rim * 0.5, edgeCol));
+    parts.push(bakeBox(slab.w, 0.055, rim, slab.x, 0.146, slab.z + slab.d * 0.5 - rim * 0.5, edgeCol));
+    parts.push(bakeBox(rim, 0.055, slab.d, slab.x - slab.w * 0.5 + rim * 0.5, 0.146, slab.z, edgeCol));
+    parts.push(bakeBox(rim, 0.055, slab.d, slab.x + slab.w * 0.5 - rim * 0.5, 0.146, slab.z, edgeCol));
+    parts.push(bakeBox(slab.w - 3.6, 0.05, 0.45, slab.x, 0.148, slab.z - slab.d * 0.5 + 1.8, 0xa85032));
+    parts.push(bakeBox(slab.w - 3.6, 0.05, 0.45, slab.x, 0.148, slab.z + slab.d * 0.5 - 1.8, 0xa85032));
+    parts.push(bakeBox(0.45, 0.05, slab.d - 3.6, slab.x - slab.w * 0.5 + 1.8, 0.148, slab.z, 0xa85032));
+    parts.push(bakeBox(0.45, 0.05, slab.d - 3.6, slab.x + slab.w * 0.5 - 1.8, 0.148, slab.z, 0xa85032));
   }
 }
 
@@ -149,7 +120,7 @@ export function pushCourtyardWall(parts, w) {
   parts.push(bakeBox(sx + 0.08, 0.14, sz + 0.08, cx, y + h - 0.05, cz, 0xd4c3a3));
 }
 
-export function pushPergola(parts, p) {
+export function pushPergolaPosts(parts, p) {
   const y = p.y || 0.12;
   const hw = p.w * 0.5 - 0.2;
   const hd = p.d * 0.5 - 0.2;
@@ -159,6 +130,13 @@ export function pushPergola(parts, p) {
       parts.push(bakeBox(0.16, h, 0.16, p.x + dx, y + h * 0.5, p.z + dz, 0x6b4931));
     }
   }
+}
+
+export function pushPergola(parts, p) {
+  pushPergolaPosts(parts, p);
+  const y = p.y || 0.12;
+  const hd = p.d * 0.5 - 0.2;
+  const h = 2.65;
   parts.push(bakeBox(p.w, 0.14, 0.16, p.x, y + h, p.z - hd, 0x6b4931));
   parts.push(bakeBox(p.w, 0.14, 0.16, p.x, y + h, p.z + hd, 0x6b4931));
   for (let i = -1; i <= 1; i++) {
@@ -193,15 +171,20 @@ export function pushTable(parts, t) {
 
 export function pushPlanter(parts, p) {
   const y = p.y || 0.12;
-  parts.push(bakeBox(0.95, 0.52, 0.95, p.x, y + 0.26, p.z, 0xc49c74));
-  parts.push(bakeOcta(0.45, p.x, y + 0.68, p.z, 0x4b743c, 1.0, 0.72, 1.0));
+  parts.push(bakeBox(0.98, 0.48, 0.98, p.x, y + 0.24, p.z, 0xc39c74));
+  parts.push(bakeBox(0.84, 0.06, 0.84, p.x, y + 0.49, p.z, 0x3b2f20));
 }
 
 export function pushPocketBed(parts, pb) {
   const y = pb.y || 0.12;
-  const curbCol = pb.kind === 0 ? 0xd4c3a3 : pb.kind === 1 ? 0xcab897 : 0xccb99b;
-  parts.push(bakeBox(pb.w, 0.16, pb.d, pb.x, y + 0.08, pb.z, curbCol));
-  parts.push(bakeBox(pb.w - 0.36, 0.19, pb.d - 0.36, pb.x, y + 0.10, pb.z, 0x62553f));
+  const curbCol = pb.kind === 0 ? 0xcfc0a2 : pb.kind === 1 ? 0xc4b393 : 0xc7b698;
+  const curbH = 0.25;
+  const rimT = 0.24;
+  parts.push(bakeBox(pb.w, curbH, rimT, pb.x, y + curbH * 0.5, pb.z - pb.d * 0.5 + rimT * 0.5, curbCol));
+  parts.push(bakeBox(pb.w, curbH, rimT, pb.x, y + curbH * 0.5, pb.z + pb.d * 0.5 - rimT * 0.5, curbCol));
+  parts.push(bakeBox(rimT, curbH, pb.d - rimT * 2, pb.x - pb.w * 0.5 + rimT * 0.5, y + curbH * 0.5, pb.z, curbCol));
+  parts.push(bakeBox(rimT, curbH, pb.d - rimT * 2, pb.x + pb.w * 0.5 - rimT * 0.5, y + curbH * 0.5, pb.z, curbCol));
+  parts.push(bakeBox(pb.w - rimT * 1.8, 0.18, pb.d - rimT * 1.8, pb.x, y + 0.09, pb.z, 0x3e3021));
 }
 
 export function pushParkingBay(parts, bay) {

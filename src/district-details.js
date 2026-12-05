@@ -3,15 +3,13 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CHUNK_CONFIG, getChunkGridCoords } from './world-chunks.js';
 import { VEHICLE_CATALOG } from './vehicles.js';
 import { computeWindAmplitudes, computeTierCounts } from './district-facades.js';
+import { createCulledInstancedBatch, updateCulledBatches } from './culled-batch.js';
 import {
-  createOliveGeometry,
-  createBushGeometry,
-  createBougainvilleaGeometry,
   extractCarModelAsset,
   pushPlazaSlab,
   pushFountain,
   pushCourtyardWall,
-  pushPergola,
+  pushPergolaPosts,
   pushBench,
   pushTable,
   pushPlanter,
@@ -20,8 +18,15 @@ import {
   pushBin,
   pushHydrant,
   pushSignPole,
-  pushAwning,
 } from './district-mesh-builders.js';
+import {
+  createVegetationAtlasTexture,
+  createOliveLod0Geometry,
+  createOliveLod2Geometry,
+  createOliveImpostorGeometry,
+  createBushGeometry,
+  createBougainvilleaGeometry,
+} from './vegetation-atlas.js';
 import {
   pushBalcony,
   pushShutters,
@@ -34,54 +39,18 @@ import {
   applyFoliageWindShader,
 } from './district-facade-meshes.js';
 import { buildGroundDetailsMeshes } from './district-ground-mesh.js';
-
-function createCulledInstancedBatch(scene, geometry, material, items, setTransform, opts = {}) {
-  if (!items || items.length === 0) return null;
-  const sorted = items.slice().sort((a, b) => (a.tier ?? 0) - (b.tier ?? 0));
-  const counts = computeTierCounts(sorted.length);
-  const inst = new THREE.InstancedMesh(geometry, material, sorted.length);
-  inst.castShadow = opts.castShadow ?? false;
-  inst.receiveShadow = opts.receiveShadow ?? true;
-  inst.frustumCulled = false;
-
-  const dummy = new THREE.Object3D();
-  const matrices = new Array(sorted.length);
-  const xs = new Float32Array(sorted.length);
-  const ys = new Float32Array(sorted.length);
-  const zs = new Float32Array(sorted.length);
-  const hasColor = Boolean(opts.hasColor);
-  const colors = hasColor ? new Array(sorted.length) : null;
-
-  for (let i = 0; i < sorted.length; i++) {
-    const it = sorted[i];
-    setTransform(it, dummy);
-    dummy.updateMatrix();
-    matrices[i] = dummy.matrix.clone();
-    xs[i] = it.x ?? ((it.x1 + it.x2) * 0.5);
-    ys[i] = opts.centerY ?? it.y ?? 1.0;
-    zs[i] = it.z ?? ((it.z1 + it.z2) * 0.5);
-    inst.setMatrixAt(i, matrices[i]);
-    if (hasColor) {
-      colors[i] = new THREE.Color(it.color || it.tint || 0xffffff);
-      inst.setColorAt(i, colors[i]);
-    }
-  }
-  inst.instanceMatrix.needsUpdate = true;
-  if (hasColor && inst.instanceColor) inst.instanceColor.needsUpdate = true;
-  scene.add(inst);
-
-  return {
-    inst,
-    matrices,
-    xs,
-    ys,
-    zs,
-    colors,
-    counts,
-    radius: opts.radius ?? 2.2,
-    maxDistOverride: opts.maxDistOverride ?? Infinity,
-  };
-}
+import { createFacadeAtlasTextures } from './facade-atlas.js';
+import {
+  createStainQuadGeometry,
+  pushWallDetailPart,
+  buildFacadeAtlasMaterials,
+  mergeChunkAtlasBuckets,
+} from './facade-atlas-parts.js';
+import {
+  buildContactShadowBatch,
+  buildPergolaDappledShadowBatch,
+} from './shadow-decals.js';
+import { createCanopyFadeController } from './canopy-fade.js';
 
 function createParkedCarBatches(scene, parkedCars, carGltfs) {
   if (!parkedCars || parkedCars.length === 0 || !carGltfs) return [];
@@ -135,15 +104,13 @@ function createParkedCarBatches(scene, parkedCars, carGltfs) {
       zs,
       counts: computeTierCounts(items.length),
       radius: 3.2,
+      minDistOverride: 0,
       maxDistOverride: Infinity,
+      popin: null,
     });
   }
   return batches;
 }
-
-const _cullFrustum = new THREE.Frustum();
-const _cullProjScreen = new THREE.Matrix4();
-const _cullSphere = new THREE.Sphere(new THREE.Vector3(), 2.5);
 
 export function buildDistrictDetails(scene, layout, chunkEntries, opts = {}) {
   const details = layout?.details;
@@ -157,13 +124,21 @@ export function buildDistrictDetails(scene, layout, chunkEntries, opts = {}) {
     return arr;
   };
 
+  const chunkAtlasBuckets = new Map();
+  const getAtlasBucket = (x, z) => {
+    const { id } = getChunkGridCoords(x, z, CHUNK_CONFIG.size);
+    let arr = chunkAtlasBuckets.get(id);
+    if (!arr) { arr = []; chunkAtlasBuckets.set(id, arr); }
+    return arr;
+  };
+
   for (let i = 0; i < details.plazaSlabs.length; i++) pushPlazaSlab(getBucket(details.plazaSlabs[i].x, details.plazaSlabs[i].z), details.plazaSlabs[i]);
   for (let i = 0; i < details.fountains.length; i++) pushFountain(getBucket(details.fountains[i].x, details.fountains[i].z), details.fountains[i]);
   for (let i = 0; i < details.courtyardWalls.length; i++) {
     const w = details.courtyardWalls[i];
     pushCourtyardWall(getBucket((w.minX + w.maxX) * 0.5, (w.minZ + w.maxZ) * 0.5), w);
   }
-  for (let i = 0; i < details.pergolaSheds.length; i++) pushPergola(getBucket(details.pergolaSheds[i].x, details.pergolaSheds[i].z), details.pergolaSheds[i]);
+  for (let i = 0; i < details.pergolaSheds.length; i++) pushPergolaPosts(getBucket(details.pergolaSheds[i].x, details.pergolaSheds[i].z), details.pergolaSheds[i]);
   for (let i = 0; i < details.pocketBeds.length; i++) pushPocketBed(getBucket(details.pocketBeds[i].x, details.pocketBeds[i].z), details.pocketBeds[i]);
   for (let i = 0; i < details.parkingBays.length; i++) pushParkingBay(getBucket(details.parkingBays[i].x, details.parkingBays[i].z), details.parkingBays[i]);
   for (let i = 0; i < details.benches.length; i++) pushBench(getBucket(details.benches[i].x, details.benches[i].z), details.benches[i]);
@@ -172,12 +147,25 @@ export function buildDistrictDetails(scene, layout, chunkEntries, opts = {}) {
   for (let i = 0; i < details.bins.length; i++) pushBin(getBucket(details.bins[i].x, details.bins[i].z), details.bins[i]);
   for (let i = 0; i < details.hydrants.length; i++) pushHydrant(getBucket(details.hydrants[i].x, details.hydrants[i].z), details.hydrants[i]);
   for (let i = 0; i < details.signPoles.length; i++) pushSignPole(getBucket(details.signPoles[i].x, details.signPoles[i].z), details.signPoles[i]);
-  for (let i = 0; i < details.awnings.length; i++) pushAwning(getBucket(details.awnings[i].x, details.awnings[i].z), details.awnings[i]);
-  for (let i = 0; i < (details.balconies?.length || 0); i++) pushBalcony(getBucket(details.balconies[i].x, details.balconies[i].z), details.balconies[i]);
-  for (let i = 0; i < (details.shutters?.length || 0); i++) pushShutters(getBucket(details.shutters[i].x, details.shutters[i].z), details.shutters[i]);
+  for (let i = 0; i < (details.balconies?.length || 0); i++) {
+    const b = details.balconies[i];
+    pushBalcony(getBucket(b.x, b.z), b, getAtlasBucket(b.x, b.z));
+  }
+  for (let i = 0; i < (details.shutters?.length || 0); i++) {
+    const s = details.shutters[i];
+    pushShutters(getBucket(s.x, s.z), s, getAtlasBucket(s.x, s.z));
+  }
   for (let i = 0; i < (details.chimneys?.length || 0); i++) pushChimney(getBucket(details.chimneys[i].x, details.chimneys[i].z), details.chimneys[i]);
   for (let i = 0; i < (details.roofRidges?.length || 0); i++) pushRoofRidge(getBucket(details.roofRidges[i].x, details.roofRidges[i].z), details.roofRidges[i]);
   for (let i = 0; i < (details.acUnits?.length || 0); i++) pushAcUnit(getBucket(details.acUnits[i].x, details.acUnits[i].z), details.acUnits[i]);
+
+  const stainItems = [];
+  const wallDetails = details.wallDetails || [];
+  for (let i = 0; i < wallDetails.length; i++) {
+    const wd = wallDetails[i];
+    if (wd.kind === 'stain') stainItems.push(wd);
+    else pushWallDetailPart(getAtlasBucket(wd.x, wd.z), wd);
+  }
 
   const staticMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0.03 });
   for (let i = 0; i < chunkEntries.length; i++) {
@@ -193,35 +181,54 @@ export function buildDistrictDetails(scene, layout, chunkEntries, opts = {}) {
     entry.nearPropsGroup.add(mesh);
   }
 
+  const facadeAtlasTex = createFacadeAtlasTextures(opts.maxAniso || 4);
+  const { facadeHiMat, facadeLoMat, stainMat } = buildFacadeAtlasMaterials(facadeAtlasTex);
+  const facadeAtlasMeshes = mergeChunkAtlasBuckets(chunkEntries, chunkAtlasBuckets, facadeHiMat);
+
   const foliageUniforms = { uWindTime: { value: 0 }, uWindAmp: { value: 1.0 } };
   if (opts.palmLeafMat) applyFoliageWindShader(opts.palmLeafMat, { minY: 0.14, amp: 0.032, freq: 1.55, uniformsRef: foliageUniforms, tag: 'palm' });
   if (opts.cypressLeafMat) applyFoliageWindShader(opts.cypressLeafMat, { minY: 0.25, amp: 0.024, freq: 1.4, uniformsRef: foliageUniforms, tag: 'cyp' });
 
+  const vegTex = createVegetationAtlasTexture(opts.maxAniso || 4);
   const oliveMat = applyFoliageWindShader(
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.02 }),
+    new THREE.MeshStandardMaterial({
+      map: vegTex, vertexColors: true, alphaTest: 0.45, roughness: 0.82, metalness: 0.02, side: THREE.DoubleSide,
+    }),
     { minY: 1.35, amp: 0.038, freq: 1.75, uniformsRef: foliageUniforms, tag: 'olive' }
   );
+  const oliveImpostorMat = new THREE.MeshStandardMaterial({
+    map: vegTex, vertexColors: true, alphaTest: 0.45, roughness: 0.86, metalness: 0.0, side: THREE.DoubleSide,
+  });
   const shrubMat = applyFoliageWindShader(
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.02 }),
+    new THREE.MeshStandardMaterial({
+      map: vegTex, vertexColors: true, alphaTest: 0.45, roughness: 0.82, metalness: 0.02, side: THREE.DoubleSide,
+    }),
     { minY: 0.15, amp: 0.032, freq: 2.1, uniformsRef: foliageUniforms, tag: 'shrub' }
   );
 
   const staticTierBatches = [];
   const culledBatches = [];
 
-  const oliveBatch = createCulledInstancedBatch(scene, createOliveGeometry(), oliveMat, details.olives, (it, d) => {
+  const oliveLod0Geo = createOliveLod0Geometry();
+  const oliveLod2Geo = createOliveLod2Geometry();
+  const oliveNearBatch = createCulledInstancedBatch(scene, oliveLod0Geo, oliveMat, details.olives, (it, d) => {
     d.position.set(it.x, it.y, it.z); d.rotation.set(0, it.rotY || 0, 0); d.scale.setScalar(it.scale || 1);
-  }, { castShadow: true, radius: 3.4, centerY: 1.8 });
-  if (oliveBatch) culledBatches.push(oliveBatch);
+  }, { castShadow: true, radius: 3.4, centerY: 1.8, maxDistOverride: 48 });
+  if (oliveNearBatch) culledBatches.push(oliveNearBatch);
+
+  const oliveFarBatch = createCulledInstancedBatch(scene, createOliveImpostorGeometry(), oliveImpostorMat, details.olives, (it, d) => {
+    d.position.set(it.x, it.y, it.z); d.rotation.set(0, it.rotY || 0, 0); d.scale.setScalar(it.scale || 1);
+  }, { castShadow: false, radius: 3.4, centerY: 1.8, minDistOverride: 48 });
+  if (oliveFarBatch) culledBatches.push(oliveFarBatch);
 
   const bushBatch = createCulledInstancedBatch(scene, createBushGeometry(), shrubMat, details.bushes, (it, d) => {
     d.position.set(it.x, it.y, it.z); d.rotation.set(0, it.rotY || 0, 0); d.scale.setScalar(it.scale || 1);
-  }, { castShadow: false, radius: 1.5, centerY: 0.45, maxDistOverride: 135 });
+  }, { castShadow: false, radius: 1.5, centerY: 0.45, maxDistOverride: 135, popinFade: true, fadeBand: 20, hysteresis: 5 });
   if (bushBatch) culledBatches.push(bushBatch);
 
   const bougBatch = createCulledInstancedBatch(scene, createBougainvilleaGeometry(), shrubMat, details.bougainvilleas, (it, d) => {
     d.position.set(it.x, it.y, it.z); d.rotation.set(0, it.rotY || 0, 0); d.scale.setScalar(it.scale || 1);
-  }, { castShadow: false, radius: 1.5, centerY: 2.4, maxDistOverride: 135 });
+  }, { castShadow: false, radius: 1.5, centerY: 2.4, maxDistOverride: 135, popinFade: true, fadeBand: 20, hysteresis: 5 });
   if (bougBatch) culledBatches.push(bougBatch);
 
   const { cordMat, clothMat, windUniforms } = createLaundryMaterials();
@@ -261,12 +268,39 @@ export function buildDistrictDetails(scene, layout, chunkEntries, opts = {}) {
   const groundBatches = buildGroundDetailsMeshes(scene, details, opts.maxAniso || 4);
   for (let i = 0; i < groundBatches.length; i++) staticTierBatches.push(groundBatches[i]);
 
+  const stainBatch = createCulledInstancedBatch(scene, createStainQuadGeometry(), stainMat, stainItems, (it, d) => {
+    d.position.set(it.x, it.y, it.z);
+    d.rotation.set(0, it.rotY || 0, 0);
+    d.scale.set(it.w, it.h, 1);
+  }, { castShadow: false, receiveShadow: true, radius: 5.5, maxDistOverride: 95 });
+  if (stainBatch) {
+    stainBatch.counts.low = 0;
+    culledBatches.push(stainBatch);
+  }
+
+  const contactShadowBatch = buildContactShadowBatch(scene, details, layout, opts.maxAniso || 4);
+  if (contactShadowBatch) culledBatches.push(contactShadowBatch);
+
+  const pergolaShadowBatch = buildPergolaDappledShadowBatch(scene, details, opts.maxAniso || 4);
+  if (pergolaShadowBatch) culledBatches.push(pergolaShadowBatch);
+
+  const canopyFade = createCanopyFadeController(scene, details, vegTex, foliageUniforms, culledBatches);
+
   const carBatches = createParkedCarBatches(scene, details.parkedCars, opts.carGltfs);
   for (let i = 0; i < carBatches.length; i++) culledBatches.push(carBatches[i]);
 
+  let activeTier = 'high';
   return {
     setQualityTier(tierId) {
       const key = tierId === 'low' ? 'low' : tierId === 'medium' ? 'medium' : 'high';
+      activeTier = key;
+      const fMat = key === 'low' ? facadeLoMat : facadeHiMat;
+      for (let i = 0; i < facadeAtlasMeshes.length; i++) {
+        facadeAtlasMeshes[i].material = fMat;
+      }
+      if (oliveNearBatch) {
+        oliveNearBatch.inst.geometry = key === 'low' ? oliveLod2Geo : oliveLod0Geo;
+      }
       for (let i = 0; i < staticTierBatches.length; i++) {
         staticTierBatches[i].mesh.count = staticTierBatches[i].counts[key];
       }
@@ -277,40 +311,9 @@ export function buildDistrictDetails(scene, layout, chunkEntries, opts = {}) {
       windUniforms.uWindAmp.value = wAmp.laundryAmp;
       foliageUniforms.uWindAmp.value = wAmp.foliageAmp;
     },
-    updateVisibility(camera, qualitySpec) {
-      if (culledBatches.length === 0 || !camera) return;
-      _cullProjScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-      _cullFrustum.setFromProjectionMatrix(_cullProjScreen);
-      const baseMaxDist = qualitySpec?.propDrawDist ?? 180;
-      const tierKey = qualitySpec?.id === 'low' ? 'low' : qualitySpec?.id === 'medium' ? 'medium' : 'high';
-      const cx = camera.position.x;
-      const cz = camera.position.z;
-
-      for (let b = 0; b < culledBatches.length; b++) {
-        const batch = culledBatches[b];
-        const limit = batch.counts[tierKey];
-        const maxDist = Math.min(baseMaxDist, batch.maxDistOverride);
-        const maxDistSq = maxDist * maxDist;
-        let writeIdx = 0;
-        _cullSphere.radius = batch.radius;
-
-        for (let i = 0; i < limit; i++) {
-          const dx = batch.xs[i] - cx;
-          const dz = batch.zs[i] - cz;
-          if (dx * dx + dz * dz > maxDistSq) continue;
-          _cullSphere.center.set(batch.xs[i], batch.ys[i], batch.zs[i]);
-          if (!_cullFrustum.intersectsSphere(_cullSphere)) continue;
-          batch.inst.setMatrixAt(writeIdx, batch.matrices[i]);
-          if (batch.colors) batch.inst.setColorAt(writeIdx, batch.colors[i]);
-          writeIdx += 1;
-        }
-        batch.inst.count = writeIdx;
-        batch.inst.visible = writeIdx > 0;
-        if (writeIdx > 0) {
-          batch.inst.instanceMatrix.needsUpdate = true;
-          if (batch.colors && batch.inst.instanceColor) batch.inst.instanceColor.needsUpdate = true;
-        }
-      }
+    updateVisibility(camera, qualitySpec, camPropBoxes = null) {
+      updateCulledBatches(culledBatches, camera, qualitySpec);
+      canopyFade.update(camPropBoxes, activeTier);
     },
     updateWind(elapsed, tierId) {
       const t = elapsed || 0;

@@ -121,18 +121,18 @@ export function createPromenadeTextures(maxAniso = 4, repeatX = 2, repeatY = 75)
       const w = cellW - gap;
       const h = cellH - gap;
 
-      const tone = 176 + Math.floor((rand() - 0.5) * 26);
-      const red = Math.min(240, tone + 18);
-      const green = Math.min(232, tone + 7);
-      const blue = Math.max(125, tone - 18);
+      const tone = 161 + Math.floor((rand() - 0.5) * 24);
+      const red = Math.min(222, tone + 16);
+      const green = Math.min(214, tone + 6);
+      const blue = Math.max(115, tone - 18);
 
       ctx.fillStyle = `rgb(${red},${green},${blue})`;
       ctx.fillRect(x, y, w, h);
 
       // Subtle inner stone bevel highlight
-      ctx.fillStyle = 'rgba(255,244,224,0.16)';
+      ctx.fillStyle = 'rgba(255,244,224,0.12)';
       ctx.fillRect(x + 2, y + 2, w - 4, 3);
-      ctx.fillStyle = 'rgba(92,78,58,0.16)';
+      ctx.fillStyle = 'rgba(84,72,54,0.18)';
       ctx.fillRect(x + 2, y + h - 4, w - 4, 2);
 
       const bTone = 175 + Math.floor((rand() - 0.5) * 35);
@@ -141,11 +141,16 @@ export function createPromenadeTextures(maxAniso = 4, repeatX = 2, repeatY = 75)
     }
   }
 
-  // Fine weathered grain across limestone slabs
-  for (let i = 0; i < 5000; i++) {
+  // Fine weathered grain & faint mortar moss variation across limestone slabs
+  for (let i = 0; i < 6500; i++) {
     const x = Math.floor(rand() * size);
     const y = Math.floor(rand() * size);
-    ctx.fillStyle = rand() > 0.5 ? 'rgba(255,250,240,0.09)' : 'rgba(120,105,82,0.08)';
+    const r = rand();
+    ctx.fillStyle = r > 0.62
+      ? 'rgba(240,232,216,0.07)'
+      : r > 0.16
+        ? 'rgba(104,90,68,0.10)'
+        : 'rgba(86,98,66,0.09)';
     ctx.fillRect(x, y, 2, 2);
   }
 

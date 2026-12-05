@@ -31,6 +31,10 @@ import { AIM_CAM_CONFIG, updateOnFootCombatCamera } from '../src/aim-camera.js';
 import { createCombatState } from '../src/combat.js';
 import { createTrafficState } from '../src/traffic.js';
 import { createPoliceState } from '../src/police.js';
+import { createSeededRng } from '../src/rng.js';
+import { createRoadGraph } from '../src/road-graph.js';
+import { generateDistrictLayout } from '../src/district-layout.js';
+import { distToAABB, keepPointOutsideProps } from '../src/camera-occlusion.js';
 
 const TEST_WORLD = {
   boxes: [
@@ -336,4 +340,79 @@ test('aim mode slows movement to walk speed, faces aim yaw, narrows FOV, and kee
   assert.ok(player.speed <= PLAYER_CONFIG.walkSpeed + 0.05, `Aim speed exceeded walkSpeed: ${player.speed}`);
   assert.ok(Math.abs(Math.sin(player.heading - player.camYaw)) < 0.05, 'Character must face aim direction');
   assert.ok(cam.fov < 52 && cam.fov >= AIM_CAM_CONFIG.aimFov - 0.1, `Expected narrowed aim FOV, got ${cam.fov}`);
+});
+
+test('1,000 random camera positions near pergolas, stalls, awnings, benches, and trees keep >= 0.6 m clearance and fade < 3 m canopies to 35%', () => {
+  const graph = createRoadGraph(19730517);
+  const layout = generateDistrictLayout(graph, 19730517);
+  const rng = createSeededRng(20261205);
+  const propBoxes = layout.camPropBoxes;
+  const circles = layout.camCircles;
+
+  const boxSamples = [
+    ...propBoxes.filter((b) => b.kind === 'pergola').slice(0, 8),
+    ...propBoxes.filter((b) => b.kind === 'stall'),
+    ...propBoxes.filter((b) => b.kind === 'awning').slice(0, 8),
+    ...propBoxes.filter((b) => b.kind === 'bench').slice(0, 8),
+  ];
+  assert.ok(boxSamples.length >= 20 && circles.length >= 20);
+
+  const pos = { posX: 0, posY: 0, posZ: 0 };
+  for (let i = 0; i < 1000; i++) {
+    if (i < 800) {
+      const target = boxSamples[i % boxSamples.length];
+      pos.posX = ((target.minX + target.maxX) * 0.5) + rng.range(-3.2, 3.2);
+      pos.posY = rng.range(0.95, 3.6);
+      pos.posZ = ((target.minZ + target.maxZ) * 0.5) + rng.range(-3.2, 3.2);
+    } else {
+      const sc = circles[i % circles.length];
+      pos.posX = sc.x + rng.range(-1.4, 1.4);
+      pos.posY = rng.range(1.0, 3.2);
+      pos.posZ = sc.z + rng.range(-1.4, 1.4);
+    }
+
+    keepPointOutsideProps(pos, propBoxes, circles, 0.75, 0.62);
+    assert.ok(pos.posY >= 0.75 - 1e-6, `Sample ${i} pushed below minHeight: ${pos.posY}`);
+
+    for (let j = 0; j < propBoxes.length; j++) {
+      const b = propBoxes[j];
+      if (Math.abs(b.minX - pos.posX) > 6 || Math.abs(b.minZ - pos.posZ) > 6) continue;
+      const d = distToAABB(pos.posX, pos.posY, pos.posZ, b);
+      assert.ok(d >= 0.60, `Sample ${i} violated 0.6 m clearance from ${b.kind}: dist=${d.toFixed(3)} m`);
+    }
+    for (let j = 0; j < circles.length; j++) {
+      const sc = circles[j];
+      if (pos.posY > (sc.maxY || 5.5) + 0.60) continue;
+      const d = Math.hypot(pos.posX - sc.x, pos.posZ - sc.z);
+      assert.ok(d >= sc.r + 0.60 - 1e-4, `Sample ${i} violated 0.6 m clearance from circle r=${sc.r}: dist=${d.toFixed(3)} m`);
+    }
+  }
+
+  // Test walking under a pergola with camera overhead beams within < 3 m -> fades to 35%
+  const pergola = layout.details.pergolaSheds[0];
+  const pergolaBox = propBoxes.find((b) => b.kind === 'pergola' && b.propIdx === 0);
+  assert.ok(pergola && pergolaBox);
+
+  const player = createPlayerState();
+  player.x = pergola.x;
+  player.y = 0.12;
+  player.z = pergola.z + 2.2;
+  player.camYaw = 0;
+  player.camPitch = 0.38; // camera rises above/behind pergola roof looking down through canopy
+  const cam = createOnFootCameraState(player, layout.buildingBoxes, null, null);
+  for (let f = 0; f < 45; f++) {
+    updateOnFootCamera(cam, player, 1 / 60, layout.buildingBoxes, 420, null, null, null);
+  }
+  const dPerg = distToAABB(cam.posX, cam.posY, cam.posZ, pergolaBox);
+  assert.ok(dPerg >= 0.60, `On-foot camera clipped pergola canopy: d=${dPerg.toFixed(3)}`);
+  assert.ok(pergolaBox.camOpacity <= 0.37 && pergolaBox.camOpacity >= 0.34, `Expected ~35% canopy fade, got ${pergolaBox.camOpacity}`);
+
+  // Walking away restores canopy to full 100% opacity
+  player.x = pergola.x + 15;
+  player.z = pergola.z + 15;
+  player.camPitch = 0;
+  for (let f = 0; f < 60; f++) {
+    updateOnFootCamera(cam, player, 1 / 60, layout.buildingBoxes, 420, null, null, null);
+  }
+  assert.ok(pergolaBox.camOpacity >= 0.98, `Expected pergola canopy opacity to restore -> 1.0, got ${pergolaBox.camOpacity}`);
 });

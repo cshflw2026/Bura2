@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'lukavala-20261201-dev';
+const CACHE_VERSION = 'lukavala-20261205094405';
 
 const PRECACHE_URLS = [
   './',
@@ -89,16 +89,27 @@ const PRECACHE_URLS = [
   './src/camera.js',
   './src/textures.js',
   './src/water.js',
+  './src/road-curbs.js',
   './src/road-geometry.js',
+  './src/backdrop-hills.js',
   './src/district-layout.js',
   './src/district-occupancy.js',
   './src/district-furniture.js',
+  './src/facade-rules.js',
+  './src/facade-atlas.js',
+  './src/facade-atlas-parts.js',
   './src/district-facades.js',
   './src/district-props.js',
   './src/district-mesh-builders.js',
   './src/district-facade-meshes.js',
+  './src/vegetation-specs.js',
+  './src/vegetation-atlas.js',
+  './src/popin-fade.js',
+  './src/culled-batch.js',
   './src/district-ground.js',
   './src/district-ground-mesh.js',
+  './src/shadow-decals.js',
+  './src/canopy-fade.js',
   './src/district-details.js',
   './src/world-chunks.js',
   './src/district-buildings.js',

@@ -6,7 +6,7 @@
 
 import { isPointInPolyList } from './road-graph.js';
 
-const PAVING_TINTS = Object.freeze([0xfff6e6, 0xf2e3c8, 0xe7d8bf, 0xfaf0dc, 0xe8ded0]);
+const PAVING_TINTS = Object.freeze([0xebe1cf, 0xdfd0b4, 0xd4c6ad, 0xe6dcc8, 0xd6ccbe]);
 
 function boxOverlaps(ax0, ax1, az0, az1, b, pad = 0) {
   return ax0 < b.maxX + pad && ax1 > b.minX - pad && az0 < b.maxZ + pad && az1 > b.minZ - pad;
@@ -26,14 +26,14 @@ export function generateGroundDetails(graph, layout, details, rng) {
     for (let ix = 0; ix < 4; ix++) {
       for (let iz = 0; iz < 4; iz++) {
         const isBorder = ix === 0 || ix === 3 || iz === 0 || iz === 3;
-        const variant = isBorder ? 2 : 1; // 2 terracotta brick, 1 ashlar limestone
+        const variant = isBorder ? 2 : 1; // 2 bordered terracotta brick, 1 ashlar limestone
         const rotSteps = rng.int(0, 3);
         pavingTiles.push({
           x: sq.x + start + ix * step,
           y: 0.163,
           z: sq.z + start + iz * step,
-          w: step + 0.04,
-          d: step + 0.04,
+          w: Math.min(8.0, step + 0.04),
+          d: Math.min(8.0, step + 0.04),
           rotY: rotSteps * (Math.PI * 0.5),
           variant,
           tint: PAVING_TINTS[rng.int(0, PAVING_TINTS.length - 1)],
@@ -44,7 +44,7 @@ export function generateGroundDetails(graph, layout, details, rng) {
     }
   }
 
-  // 2. Courtyards: 2x2 grid of 6.2 m tiles cycling cobble (0), terracotta (2), flagstone (3)
+  // 2. Courtyards: 2x2 grid of 6.2 m tiles cycling bordered cobble (0), bordered terracotta (2), flagstone (3)
   for (let i = 0; i < details.courtyards.length; i++) {
     const c = details.courtyards[i];
     const variant = i % 3 === 0 ? 0 : i % 3 === 1 ? 2 : 3;
@@ -55,8 +55,8 @@ export function generateGroundDetails(graph, layout, details, rng) {
           x: c.x + sx * step,
           y: 0.163,
           z: c.z + sz * step,
-          w: step + 0.04,
-          d: step + 0.04,
+          w: Math.min(8.0, step + 0.04),
+          d: Math.min(8.0, step + 0.04),
           rotY: rng.int(0, 3) * (Math.PI * 0.5),
           variant,
           tint: PAVING_TINTS[rng.int(0, PAVING_TINTS.length - 1)],

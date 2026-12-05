@@ -1,46 +1,61 @@
 import * as THREE from 'three';
 import { bakeBox, bakeCyl } from './district-mesh-builders.js';
+import { createAtlasQuadPart } from './facade-atlas-parts.js';
 
-export function pushBalcony(parts, b) {
+export function pushBalcony(parts, b, atlasParts = null) {
   const cos = Math.cos(b.rotY || 0);
   const sin = Math.sin(b.rotY || 0);
-  // Limestone slab + supporting stone brackets
+  // Limestone slab + supporting stone brackets underneath
   parts.push(bakeBox(b.width, 0.14, b.depth, b.x, b.y, b.z, 0xd8cdb8, b.rotY));
-  const railH = 0.86;
+  for (const s of [-0.36, 0.36]) {
+    parts.push(bakeBox(0.16, 0.28, b.depth * 0.72, b.x + cos * (s * b.width) - sin * (b.depth * 0.10), b.y - 0.18, b.z - sin * (s * b.width) - cos * (b.depth * 0.10), 0xc8bba2, b.rotY));
+  }
+  const railH = 0.88;
   const frontX = b.x + sin * (b.depth * 0.45);
   const frontZ = b.z + cos * (b.depth * 0.45);
-  // Dark iron balustrade top rail + side bars + mid balusters
-  parts.push(bakeBox(b.width, 0.06, 0.06, frontX, b.y + railH, frontZ, 0x26313d, b.rotY));
+  // Dark iron handrail & corner stanchions
+  parts.push(bakeBox(b.width, 0.055, 0.055, frontX, b.y + railH, frontZ, 0x26313d, b.rotY));
   for (const s of [-1, 1]) {
     const sx = b.x + cos * (s * (b.width * 0.48));
     const sz = b.z - sin * (s * (b.width * 0.48));
-    parts.push(bakeBox(0.06, 0.06, b.depth, sx, b.y + railH, sz, 0x26313d, b.rotY));
-    parts.push(bakeBox(0.05, railH, 0.05, frontX + cos * (s * (b.width * 0.46)), b.y + railH * 0.5, frontZ - sin * (s * (b.width * 0.46)), 0x26313d, b.rotY));
+    parts.push(bakeBox(0.055, 0.055, b.depth, sx, b.y + railH, sz, 0x26313d, b.rotY));
+    parts.push(bakeBox(0.045, railH, 0.045, frontX + cos * (s * (b.width * 0.46)), b.y + railH * 0.5, frontZ - sin * (s * (b.width * 0.46)), 0x26313d, b.rotY));
   }
-  const posts = 2;
-  for (let i = 0; i < posts; i++) {
-    const off = ((i / (posts - 1)) - 0.5) * (b.width * 0.52);
-    parts.push(bakeBox(0.04, railH, 0.04, frontX + cos * off, b.y + railH * 0.5, frontZ - sin * off, 0x26313d, b.rotY));
+  if (atlasParts) {
+    atlasParts.push(createAtlasQuadPart(b.width * 0.94, railH * 0.92, frontX, b.y + railH * 0.5, frontZ, 'balconyRail', 0xffffff, b.rotY));
+    for (const s of [-1, 1]) {
+      const sx = b.x + cos * (s * (b.width * 0.48));
+      const sz = b.z - sin * (s * (b.width * 0.48));
+      atlasParts.push(createAtlasQuadPart(b.depth * 0.92, railH * 0.92, sx, b.y + railH * 0.5, sz, 'balconyRail', 0xffffff, (b.rotY || 0) + s * Math.PI * 0.5));
+    }
   }
   if (b.hasFlowerPot) {
     const fx = frontX + cos * (b.potOffset || 0);
     const fz = frontZ - sin * (b.potOffset || 0);
-    parts.push(bakeBox(0.68, 0.22, 0.24, fx, b.y + railH + 0.02, fz, 0xc45030, b.rotY));
-    parts.push(bakeBox(0.58, 0.16, 0.20, fx, b.y + railH + 0.18, fz, 0x4b743c, b.rotY));
-    parts.push(bakeBox(0.42, 0.12, 0.18, fx, b.y + railH + 0.24, fz, 0xb93b6b, b.rotY));
+    parts.push(bakeBox(0.72, 0.22, 0.24, fx, b.y + railH + 0.03, fz, 0xc45030, b.rotY));
+    parts.push(bakeBox(0.62, 0.16, 0.20, fx, b.y + railH + 0.19, fz, 0x4b743c, b.rotY));
+    parts.push(bakeBox(0.54, 0.14, 0.16, fx, b.y + railH + 0.28, fz, 0xc74474, b.rotY));
   }
 }
 
-export function pushShutters(parts, s) {
+export function pushShutters(parts, s, atlasParts = null) {
   const cos = Math.cos(s.rotY || 0);
   const sin = Math.sin(s.rotY || 0);
   const halfGap = (s.gap || 0.95) * 0.5;
-  // Recessed dark window pane hint + flanking painted shutters
-  parts.push(bakeBox(0.74, 1.18, 0.06, s.x, s.y, s.z, 0x233342, s.rotY));
-  for (const side of [-1, 1]) {
-    const sx = s.x + cos * (side * (halfGap + 0.14));
-    const sz = s.z - sin * (side * (halfGap + 0.14));
-    parts.push(bakeBox(0.36, 1.22, 0.09, sx, s.y, sz, s.color, s.rotY));
+  if (atlasParts) {
+    atlasParts.push(createAtlasQuadPart(0.84, 1.24, s.x, s.y, s.z, 'window', 0xffffff, s.rotY));
+    for (const side of [-1, 1]) {
+      const sx = s.x + cos * (side * (halfGap + 0.14));
+      const sz = s.z - sin * (side * (halfGap + 0.14));
+      atlasParts.push(createAtlasQuadPart(0.38, 1.24, sx, s.y, sz, 'shutter', s.color, s.rotY));
+    }
+  } else {
+    parts.push(bakeBox(0.74, 1.18, 0.06, s.x, s.y, s.z, 0x233342, s.rotY));
+    for (const side of [-1, 1]) {
+      const sx = s.x + cos * (side * (halfGap + 0.14));
+      const sz = s.z - sin * (side * (halfGap + 0.14));
+      parts.push(bakeBox(0.36, 1.22, 0.09, sx, s.y, sz, s.color, s.rotY));
+    }
   }
 }
 

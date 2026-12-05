@@ -379,14 +379,17 @@ export async function createHarborScene(canvas) {
       const camCar = player && player.activeCarKind === 'mission' && mf?.car ? mf.car : car;
       const focusX = player && player.visible ? player.x : camCar.x;
       const focusZ = player && player.visible ? player.z : camCar.z;
-      sunLight.target.position.set(focusX, 0, focusZ - 12);
+      const ldx = camState.lookX - camState.posX;
+      const ldz = camState.lookZ - camState.posZ;
+      const lLen = Math.hypot(ldx, ldz) || 1;
+      sunLight.target.position.set(focusX + (ldx / lLen) * 14, 0, focusZ + (ldz / lLen) * 14);
       sunLight.position.copy(sunLight.target.position).add(_sunOffset);
       water.uniforms.uTime.value = elapsed;
       harbor.updateEnvironment?.(elapsed, activeQualitySpec.id);
     },
     render() {
       harbor.updateFrustumCulling(camera, activeQualitySpec);
-      landmarks.updateVisibility(camera, activeQualitySpec);
+      landmarks.updateVisibility(camera, activeQualitySpec, harbor.buildingBoxes?.camPropBoxes);
       renderer.render(scene, camera);
     },
   };

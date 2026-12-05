@@ -9,6 +9,8 @@ import {
   isPointInsideCarBox,
   stepVehicleOcclusionAndFade,
   keepPointOutsideAllVehicles,
+  stepPropCanopyOcclusion,
+  keepPointOutsideProps,
 } from './camera-occlusion.js';
 
 export { intersectSegmentAABB, isPointInsideCarBox };
@@ -151,7 +153,13 @@ export function clampRayAgainstScene(
   _camScratch.posX = nextX;
   _camScratch.posY = nextY;
   _camScratch.posZ = nextZ;
+  keepPointOutsideProps(_camScratch, buildingBoxes?.camPropBoxes, buildingBoxes?.staticCircles, CAMERA_CONFIG.minHeight, 0.62);
   keepPointOutsideAllVehicles(_camScratch, ownCar, parkedCar, traffic, police);
+  stepPropCanopyOcclusion({
+    pivotX, pivotY, pivotZ,
+    nextX: _camScratch.posX, nextY: _camScratch.posY, nextZ: _camScratch.posZ,
+    sightX, sightZ, camPropBoxes: buildingBoxes?.camPropBoxes, stepDt,
+  });
   if (camState) {
     camState.appliedLift = _camScratch.posY - baseY;
     camState.appliedPullX = _camScratch.posX - baseX;

@@ -87,8 +87,23 @@ export function getLandmarkColliders() {
   for (let i = 0; i < FISH_MARKET_SPEC.crateClusters.length; i++) {
     circles.push({ ...FISH_MARKET_SPEC.crateClusters[i] });
   }
+  const camPropBoxes = [];
+  for (let i = 0; i < FISH_MARKET_SPEC.stalls.length; i++) {
+    const s = FISH_MARKET_SPEC.stalls[i];
+    camPropBoxes.push({
+      minX: s.x - 0.78,
+      maxX: s.x + 0.94,
+      minY: s.y + 2.40,
+      maxY: s.y + 2.64,
+      minZ: s.z - 1.22,
+      maxZ: s.z + 1.22,
+      kind: 'stall',
+      propIdx: i,
+      camOpacity: 1.0,
+    });
+  }
   const camCircles = [
     { x: FISH_MARKET_SPEC.sign.x, z: FISH_MARKET_SPEC.sign.z, r: 0.25, maxY: 4.2 },
   ];
-  return { boxes, circles, camCircles };
+  return { boxes, circles, camCircles, camPropBoxes };
 }

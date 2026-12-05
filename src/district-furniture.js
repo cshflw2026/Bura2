@@ -99,7 +99,7 @@ export function populateStreetFurnitureAndParking(ctx) {
     graph, layout, rng, sqReserves, allWallBoxes, allCircles,
     incChunkCollider, chunkColliderCounts, maxCollidersPerChunk,
     benches, extraPlanters, bins, hydrants, signPoles, awnings,
-    olives, bushes, parkedCars, parkingBays, pocketBeds,
+    olives, bushes, bougainvilleas, parkedCars, parkingBays, pocketBeds,
   } = ctx;
 
   const drivablePolys = graph.drivablePolys || [];
@@ -226,21 +226,35 @@ export function populateStreetFurnitureAndParking(ctx) {
         if (sqHit) continue;
         if (!isAreaFree(x0, x1, z0, z1, allWallBoxes, drivablePolys, 0.68)) continue;
 
+        const bw = hw * 2 - 0.5;
+        const bd = hd * 2 - 0.5;
         const tier = rng.next() < 0.6 ? 0 : (rng.next() < 0.5 ? 1 : 2);
         const kind = (pocketBeds.length + rng.int(0, 3)) % 3;
-        pocketBeds.push({ x: px, y: 0.12, z: pz, w: hw * 2 - 0.5, d: hd * 2 - 0.5, kind, tier, blockId: blk.id });
+        pocketBeds.push({ x: px, y: 0.12, z: pz, w: bw, d: bd, kind, tier, blockId: blk.id });
 
+        // Multi-plant Mediterranean bed composition (5-8 mixed shrubs, herbs, olive & bougainvillea)
+        const bedOffsets = [
+          [1.45, -1.35, 0.88], [-1.35, 1.25, 0.92], [-1.40, -1.20, 0.72],
+          [1.35, 1.15, 0.96], [0.15, -1.55, 0.66], [0.25, 1.50, 0.68],
+        ];
         if (kind === 0) {
           if (!tryAddCircle(olives, { x: px, y: 0.12, z: pz, rotY: rng.range(0, 6.28), scale: rng.range(0.85, 1.15), tier, blockId: blk.id }, 0.72, 3.8)) {
-            bushes.push({ x: px, y: 0.12, z: pz, scale: rng.range(1.0, 1.3), rotY: rng.range(0, 6.28), tier, blockId: blk.id });
+            bushes.push({ x: px, y: 0.12, z: pz, scale: rng.range(1.0, 1.25), rotY: rng.range(0, 6.28), tier, blockId: blk.id });
           }
-          bushes.push({ x: px + 1.45, y: 0.12, z: pz - 1.35, scale: 0.88, rotY: 0.8, tier: 1, blockId: blk.id });
         } else if (kind === 1) {
           tryAddCircle(benches, { x: px - 0.8, y: 0.12, z: pz, rotY: (rng.int(0, 1) * Math.PI) * 0.5, tier, blockId: blk.id }, 0.78);
-          bushes.push({ x: px + 1.35, y: 0.12, z: pz + 1.15, scale: 1.0, rotY: 1.9, tier, blockId: blk.id });
         } else {
           tryAddCircle(extraPlanters, { x: px, y: 0.12, z: pz, scale: 1.0, tier, blockId: blk.id }, 0.64);
-          bushes.push({ x: px - 1.35, y: 0.12, z: pz + 1.25, scale: 0.92, rotY: 2.4, tier: 1, blockId: blk.id });
+        }
+        const plantCount = 5 + rng.int(0, 1);
+        for (let pi = 0; pi < plantCount; pi++) {
+          const [ox, oz, sc] = bedOffsets[pi];
+          const pTier = pi < 2 ? tier : (pi % 2 === 0 ? 1 : 2);
+          if (bougainvilleas && (pi === 2 || pi === 4)) {
+            bougainvilleas.push({ x: px + ox, y: 0.34, z: pz + oz, scale: sc * 0.74, rotY: rng.range(0, 6.28), tier: pTier, blockId: blk.id });
+          } else {
+            bushes.push({ x: px + ox, y: 0.16, z: pz + oz, scale: sc, rotY: rng.range(0, 6.28), tier: pTier, blockId: blk.id });
+          }
         }
       }
     }

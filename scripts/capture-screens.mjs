@@ -638,6 +638,11 @@ async function main() {
       { file: '16-courtyard-laundry.png', label: 'courtyard-laundry', pos: [2.8, 3.0, -264.2], look: [16.5, 4.4, -264.2] },
       { file: '17-warehouse-landmark.png', label: 'warehouse-landmark', pos: [388.5, 2.8, -230.0], look: [401.5, 2.5, -248.5] },
       { file: '18-inland-paving-street.png', label: 'inland-paving-street', pos: [192.5, 2.8, 92.0], look: [195.0, 1.4, 58.0] },
+      { file: '19-olive-closeup.png', label: 'olive-closeup', pos: [276.6, 2.2, 114.2], look: [282.3, 1.9, 110.2] },
+      { file: '20-plaza-planter-shadows.png', label: 'plaza-planter-shadows', pos: [283.6, 2.5, 107.8], look: [292.5, 0.45, 100.0] },
+      { file: '22-road-curb-fillet.png', label: 'road-curb-fillet', pos: [191.5, 2.5, 11.5], look: [189.0, 0.2, 4.8] },
+      { file: '23-backdrop-hills.png', label: 'backdrop-hills', pos: [-7.5, 5.2, -140.0], look: [360.0, 22.0, -230.0] },
+      { file: '24-townhouse-sidewall.png', label: 'townhouse-sidewall', pos: [1.8, 3.2, 120.5], look: [14.9, 4.4, 108.2] },
     ];
     for (const v of vistas) {
       const rV = await page.evaluate((pose) => {
@@ -665,6 +670,86 @@ async function main() {
       await assertRenderBudget(page, v.label);
       await page.screenshot({ path: path.join(OUT_DIR, v.file), animations: 'disabled' });
     }
+
+    // 11. Live on-foot camera near/under pergola (testing >= 0.6 m clearance, dappled shadow & 35% canopy fade)
+    const pergInfo = await page.evaluate(() => {
+      const boxes = window.__LUKA_VALA__.getBuildingBoxes().camPropBoxes || [];
+      const pb = boxes.find((b) => b.kind === 'pergola');
+      const p = window.__LUKA_VALA__.getPlayer();
+      const cam = window.__LUKA_VALA__.getCamera();
+      const cx = (pb.minX + pb.maxX) * 0.5;
+      const cz = (pb.minZ + pb.maxZ) * 0.5;
+      p.mode = 'ON_FOOT';
+      p.visible = true;
+      p.x = cx;
+      p.y = 0.12;
+      p.z = cz + 2.1;
+      p.heading = 0;
+      p.camYaw = 0;
+      p.camPitch = 0.36;
+      cam.manualFreeze = false;
+      cam.posX = cx;
+      cam.posY = 2.6;
+      cam.posZ = cz - 1.5;
+      return { r0: window.__LUKA_VALA__.getRenderCount(), cx, cz };
+    });
+    await page.waitForFunction((r0) => window.__LUKA_VALA__.getRenderCount() >= r0 + 10, pergInfo.r0, { timeout: 30000 });
+    const pergOpacity = await page.evaluate(() => {
+      const boxes = window.__LUKA_VALA__.getBuildingBoxes().camPropBoxes || [];
+      const pb = boxes.find((b) => b.kind === 'pergola');
+      return pb ? pb.camOpacity : 1;
+    });
+    console.log('PERGOLA CAM FADE OPACITY:', pergOpacity.toFixed(3));
+    assert.ok(pergOpacity < 0.6, `Expected pergola canopy fade < 0.6 near overhead beams, got ${pergOpacity}`);
+    await assertRenderBudget(page, 'pergola-cam-fade');
+    await page.screenshot({ path: path.join(OUT_DIR, '21-pergola-cam-fade.png'), animations: 'disabled' });
+
+    // 12. Per-tier quality audit (low / medium / high) across 4 benchmark viewpoints
+    const tierTargets = ['low', 'medium', 'high'];
+    const tierAudit = {};
+    for (const targetTier of tierTargets) {
+      await page.click('#btn-pause');
+      await page.waitForSelector('#pause-modal:not([hidden])');
+      await page.click('#btn-settings');
+      for (let k = 0; k < 5; k++) {
+        const cur = await page.evaluate(() => window.__LUKA_VALA__.getQuality().activeTier);
+        const mode = await page.evaluate(() => window.__LUKA_VALA__.getQuality().mode);
+        if (mode === targetTier && cur === targetTier) break;
+        await page.click('#btn-quality');
+      }
+      await page.click('#btn-settings-back');
+      await page.click('#btn-resume');
+      await page.waitForSelector('#pause-modal', { state: 'hidden' });
+
+      tierAudit[targetTier] = {};
+      const checks = [
+        { key: 'waterfront', pos: [-3.8, 2.45, 59.5], look: [1.0, 1.2, 22.0] },
+        { key: 'inland', pos: [193.25, 2.35, 116.5], look: [194.5, 1.6, 82.0] },
+        { key: 'townSquare', pos: [279.0, 4.4, 113.5], look: [292.5, 1.4, 100.0] },
+        { key: 'warehouse', pos: [388.5, 2.8, -230.0], look: [401.5, 2.5, -248.5] },
+      ];
+      for (const ck of checks) {
+        const rT = await page.evaluate((pose) => {
+          const p = window.__LUKA_VALA__.getPlayer();
+          const cam = window.__LUKA_VALA__.getCamera();
+          p.visible = false;
+          cam.manualFreeze = true;
+          cam.posX = pose.pos[0];
+          cam.posY = pose.pos[1];
+          cam.posZ = pose.pos[2];
+          cam.lookX = pose.look[0];
+          cam.lookY = pose.look[1];
+          cam.lookZ = pose.look[2];
+          return window.__LUKA_VALA__.getRenderCount();
+        }, ck);
+        await page.waitForFunction((r0) => window.__LUKA_VALA__.getRenderCount() >= r0 + 5, rT, { timeout: 15000 });
+        const st = await page.evaluate(() => window.__LUKA_VALA__.getRenderStats());
+        tierAudit[targetTier][ck.key] = { calls: st.calls, triangles: st.triangles };
+        assert.ok(st.calls <= 250, `${targetTier}.${ck.key} draw calls ${st.calls} > 250`);
+        assert.ok(st.triangles <= 250000, `${targetTier}.${ck.key} triangles ${st.triangles} > 250000`);
+      }
+    }
+    console.log('PER-TIER AUDIT:', JSON.stringify(tierAudit));
 
     // Offline service worker reload check
     await page.evaluate(async () => {

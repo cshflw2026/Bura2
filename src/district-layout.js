@@ -332,6 +332,8 @@ export function generateDistrictLayout(graph, seed = SAVE_SEED) {
   for (let i = 0; i < lm.circles.length; i++) propColliders.push(lm.circles[i]);
   for (let i = 0; i < lm.camCircles.length; i++) camCircles.push(lm.camCircles[i]);
 
+  const camPropBoxes = [...(lm.camPropBoxes || [])];
+
   const baseLayout = {
     buildings,
     buildingBoxes,
@@ -344,11 +346,15 @@ export function generateDistrictLayout(graph, seed = SAVE_SEED) {
     rocks,
     propColliders,
     camCircles,
+    camPropBoxes,
   };
   const details = generateDistrictDetails(graph, baseLayout, seed);
   for (let i = 0; i < details.courtyardWalls.length; i++) buildingBoxes.push(details.courtyardWalls[i]);
   for (let i = 0; i < details.parkedCarBoxes.length; i++) buildingBoxes.push(details.parkedCarBoxes[i]);
   for (let i = 0; i < details.propCircles.length; i++) propColliders.push(details.propCircles[i]);
+  for (let i = 0; i < details.camPropBoxes.length; i++) camPropBoxes.push(details.camPropBoxes[i]);
+  buildingBoxes.staticCircles = camCircles;
+  buildingBoxes.camPropBoxes = camPropBoxes;
   baseLayout.details = details;
   baseLayout.occupancyBoxes = details.occupancyBoxes;
   baseLayout.occupancyCircles = details.occupancyCircles;

@@ -103,11 +103,66 @@ function buildWarehouseLandmark(group, mat, carGltfs, paintBank) {
   addBoxPart(parts, w.widthX + 0.5, 0.45, w.depthZ + 0.5, w.x, wy + w.wallHeight + 0.22, w.z, 0xc45030);
   addBoxPart(parts, w.widthX * 0.72, 1.0, w.depthZ * 0.88, w.x, wy + w.wallHeight + 0.85, w.z, 0xb04426);
 
-  // Wide cargo bay door facing west (-X toward M1 dropoff) + loading canopy + side door
+  // Wide cargo bay door facing west (-X toward M1 dropoff) + corrugated roll-up ribs + guide tracks + loading canopy
   const westFace = w.x - w.widthX * 0.5;
-  addBoxPart(parts, 0.24, w.doorHeight + 0.2, w.doorWidth + 0.35, westFace - 0.04, wy + (w.doorHeight + 0.2) * 0.5, w.doorCenterZ, 0x26313d);
-  addBoxPart(parts, 0.14, w.doorHeight - 0.15, w.doorWidth - 0.15, westFace - 0.12, wy + (w.doorHeight - 0.15) * 0.5, w.doorCenterZ, 0x4b5c6b);
+  const eastFace = w.x + w.widthX * 0.5;
+  const southFace = w.z - w.depthZ * 0.5;
+  const northFace = w.z + w.depthZ * 0.5;
+  addBoxPart(parts, 0.26, w.doorHeight + 0.24, w.doorWidth + 0.42, westFace - 0.04, wy + (w.doorHeight + 0.24) * 0.5, w.doorCenterZ, 0x26313d);
+  addBoxPart(parts, 0.14, w.doorHeight - 0.12, w.doorWidth - 0.12, westFace - 0.10, wy + (w.doorHeight - 0.12) * 0.5, w.doorCenterZ, 0x465664);
+  for (let ry = 0.42; ry < w.doorHeight - 0.22; ry += 0.34) {
+    addBoxPart(parts, 0.18, 0.10, w.doorWidth - 0.18, westFace - 0.13, wy + ry, w.doorCenterZ, 0x5d6e7d);
+  }
   addBoxPart(parts, 2.0, 0.18, w.doorWidth + 1.8, westFace - 0.95, wy + w.doorHeight + 0.45, w.doorCenterZ, 0x2d5b7a);
+  // Bay safety bumper bollards + personnel side door on west apron
+  for (const bz of [w.doorCenterZ - w.doorWidth * 0.5 - 0.35, w.doorCenterZ + w.doorWidth * 0.5 + 0.35]) {
+    addCylPart(parts, 0.12, 0.14, 0.95, 6, westFace - 0.38, wy + 0.475, bz, 0xd8a83c);
+  }
+  addBoxPart(parts, 0.14, 2.25, 1.15, westFace - 0.05, wy + 1.125, northFace - 1.65, 0x2d5b7a);
+  addBoxPart(parts, 0.18, 0.16, 1.35, westFace - 0.08, wy + 2.30, northFace - 1.65, 0xd8cdb8);
+
+  // High clerestory warehouse windows along West, East, North & South walls
+  for (const wz of [-253.2, -250.2, -246.2, -243.4]) {
+    addBoxPart(parts, 0.12, 0.95, 1.9, eastFace + 0.04, wy + 4.95, wz, 0x223647);
+    addBoxPart(parts, 0.16, 0.10, 2.05, eastFace + 0.06, wy + 4.44, wz, 0xd8cdb8);
+    addBoxPart(parts, 0.16, 0.95, 0.08, eastFace + 0.06, wy + 4.95, wz, 0xefe5d0);
+  }
+  for (const wz of [-253.4, -243.6]) {
+    addBoxPart(parts, 0.12, 0.95, 1.9, westFace - 0.04, wy + 5.15, wz, 0x223647);
+    addBoxPart(parts, 0.16, 0.10, 2.05, westFace - 0.06, wy + 4.64, wz, 0xd8cdb8);
+    addBoxPart(parts, 0.16, 0.95, 0.08, westFace - 0.06, wy + 5.15, wz, 0xefe5d0);
+  }
+  for (const wx of [w.x - 2.6, w.x + 2.6]) {
+    addBoxPart(parts, 1.9, 0.95, 0.12, wx, wy + 4.95, northFace + 0.04, 0x223647);
+    addBoxPart(parts, 2.05, 0.10, 0.16, wx, wy + 4.44, northFace + 0.06, 0xd8cdb8);
+    addBoxPart(parts, 1.9, 0.95, 0.12, wx, wy + 4.95, southFace - 0.04, 0x223647);
+    addBoxPart(parts, 2.05, 0.10, 0.16, wx, wy + 4.44, southFace - 0.06, 0xd8cdb8);
+  }
+
+  // Exterior steel roof-access side ladder on south wall
+  const ladX = w.x + 3.2;
+  const ladZ = southFace - 0.24;
+  for (const lx of [ladX - 0.26, ladX + 0.26]) {
+    addCylPart(parts, 0.03, 0.03, w.wallHeight + 0.65, 6, lx, wy + 0.4 + (w.wallHeight + 0.65) * 0.5, ladZ, 0x3b444d);
+  }
+  for (let ry = 0.75; ry <= w.wallHeight + 0.15; ry += 0.42) {
+    addBoxPart(parts, 0.52, 0.04, 0.04, ladX, wy + ry, ladZ, 0x4b5560);
+  }
+
+  // Vertical rainwater downspouts, electrical conduit & junction box
+  for (const px of [westFace - 0.08, eastFace + 0.08]) {
+    for (const pz of [southFace + 0.55, northFace - 0.55]) {
+      addCylPart(parts, 0.075, 0.075, w.wallHeight - 0.2, 6, px, wy + (w.wallHeight - 0.2) * 0.5, pz, 0x6b747d);
+    }
+  }
+  addBoxPart(parts, 0.18, 0.55, 0.42, westFace - 0.09, wy + 1.65, southFace + 2.1, 0x5c656e);
+
+  // Industrial gooseneck wall lamps over cargo bay and side door
+  for (const lz of [w.doorCenterZ - 1.6, w.doorCenterZ + 1.6, northFace - 1.65]) {
+    addBoxPart(parts, 0.52, 0.06, 0.06, westFace - 0.26, wy + w.doorHeight + 0.85, lz, 0x26313d);
+    addCylPart(parts, 0.10, 0.22, 0.16, 8, westFace - 0.48, wy + w.doorHeight + 0.76, lz, 0x26313d);
+    addCylPart(parts, 0.09, 0.09, 0.08, 8, westFace - 0.48, wy + w.doorHeight + 0.67, lz, 0xffd27a);
+  }
 
   // Pallets & stacked wooden/coastal-blue cargo crates beside bay
   const stacks = [
@@ -153,30 +208,39 @@ function buildWarehouseLandmark(group, mat, carGltfs, paintBank) {
 
 function buildFishMarketLandmark(group, mat) {
   const parts = [];
+  const stallCanopies = [];
   const fm = FISH_MARKET_SPEC;
 
   for (let i = 0; i < fm.stalls.length; i++) {
     const s = fm.stalls[i];
     const y = s.y;
-    // Counter base, wooden worktop, ice tray & fish silhouettes, canopy poles + striped awning
+    // Counter base, wooden worktop, ice tray & fish silhouettes, canopy poles
     addBoxPart(parts, 1.25, 0.92, 2.15, s.x, y + 0.46, s.z, 0xe8d5b3);
     addBoxPart(parts, 1.38, 0.08, 2.25, s.x + 0.04, y + 0.96, s.z, 0x6b4931);
     addBoxPart(parts, 0.92, 0.08, 1.75, s.x + 0.06, y + 1.03, s.z, 0xd8eef5);
     for (let f = -2; f <= 2; f++) {
       addBoxPart(parts, 0.34, 0.07, 0.12, s.x + 0.08, y + 1.1, s.z + f * 0.3, 0x7398ab, f * 0.18);
     }
-    // Corner posts
     for (const px of [-0.62, 0.62]) {
       for (const pz of [-1.02, 1.02]) {
         addCylPart(parts, 0.04, 0.04, 2.45, 6, s.x + px, y + 1.225, s.z + pz, 0x3b2c22);
       }
     }
-    // Striped Adriatic awning roof (blue & cream alternating bands)
+    // Striped Adriatic awning roof separated for < 3 m camera fade
+    const roofParts = [];
     for (let b = 0; b < 5; b++) {
       const zOff = (b - 2) * 0.48;
       const color = b % 2 === 0 ? 0x24638c : 0xf4ead5;
-      addBoxPart(parts, 1.65, 0.08, 0.48, s.x + 0.08, y + 2.48, s.z + zOff, color);
+      addBoxPart(roofParts, 1.65, 0.08, 0.48, s.x + 0.08, y + 2.48, s.z + zOff, color);
     }
+    const roofGeo = mergeGeometries(roofParts, false);
+    for (let b = 0; b < roofParts.length; b++) roofParts[b].dispose();
+    const roofMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.02 });
+    const roofMesh = new THREE.Mesh(roofGeo, roofMat);
+    roofMesh.castShadow = true;
+    roofMesh.receiveShadow = true;
+    group.add(roofMesh);
+    stallCanopies.push(roofMesh);
     // Brass hanging weighing scale mounted on front post
     addCylPart(parts, 0.025, 0.025, 0.42, 6, s.x + 0.56, y + 1.85, s.z + 0.85, 0xcda43c);
     addCylPart(parts, 0.18, 0.14, 0.07, 8, s.x + 0.56, y + 1.56, s.z + 0.85, 0xd8b454);
@@ -204,6 +268,7 @@ function buildFishMarketLandmark(group, mat) {
   board.position.set(sg.x, sg.y + 3.45, sg.z);
   board.castShadow = true;
   group.add(board);
+  return stallCanopies;
 }
 
 export function buildWorldLandmarks(scene, { carGltfs, paintBank } = {}) {
@@ -212,13 +277,13 @@ export function buildWorldLandmarks(scene, { carGltfs, paintBank } = {}) {
   const marketGroup = new THREE.Group();
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.04 });
   buildWarehouseLandmark(warehouseGroup, mat, carGltfs, paintBank);
-  buildFishMarketLandmark(marketGroup, mat);
+  const stallCanopies = buildFishMarketLandmark(marketGroup, mat);
   group.add(warehouseGroup, marketGroup);
   scene.add(group);
 
   return {
     group,
-    updateVisibility(camera, qualitySpec) {
+    updateVisibility(camera, qualitySpec, camPropBoxes = null) {
       if (!camera) return;
       const maxD = Math.max(200, qualitySpec?.maxChunkDist ?? 220) + 25;
       const maxDSq = maxD * maxD;
@@ -230,6 +295,19 @@ export function buildWorldLandmarks(scene, { carGltfs, paintBank } = {}) {
       const mdx = FISH_MARKET_SPEC.sign.x - cx;
       const mdz = FISH_MARKET_SPEC.sign.z - cz;
       marketGroup.visible = (mdx * mdx + mdz * mdz) <= maxDSq;
+      if (marketGroup.visible && camPropBoxes) {
+        for (let i = 0; i < camPropBoxes.length; i++) {
+          const b = camPropBoxes[i];
+          if (b.kind !== 'stall') continue;
+          const sm = stallCanopies[b.propIdx];
+          if (!sm) continue;
+          const op = typeof b.camOpacity === 'number' ? b.camOpacity : 1.0;
+          const fade = op < 0.99;
+          sm.material.transparent = fade;
+          sm.material.depthWrite = !fade;
+          sm.material.opacity = op;
+        }
+      }
     },
   };
 }

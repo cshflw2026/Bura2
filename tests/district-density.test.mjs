@@ -6,12 +6,23 @@ import { generateDistrictLayout } from '../src/district-layout.js';
 import { computeBlockOccupancyGrid, OCCUPANCY_CELL_SIZE } from '../src/district-occupancy.js';
 import { estimateTextureMemoryBytes } from '../src/district-ground.js';
 import { computeWindAmplitudes, computeTierCounts } from '../src/district-facades.js';
+import { MAX_BLANK_WALL_SPAN_M, computeWallMaxBlankSpan } from '../src/facade-rules.js';
+import {
+  OLIVE_LOD0_SPEC,
+  OLIVE_LOD2_SPEC,
+  OLIVE_IMPOSTOR_SPEC,
+  BUSH_SPEC,
+  BOUGAINVILLEA_SPEC,
+  computeVegetationSpecTriangles,
+} from '../src/vegetation-specs.js';
+import { createPopinState, stepPopinInstance, computePureFadeScale } from '../src/popin-fade.js';
 import { QUALITY_SPECS } from '../src/quality.js';
 import { SAFETY_NO_PROP_CIRCLES } from '../src/district-furniture.js';
 import { createPedestrianState, seedInitialPedestrians, stepPedestrians } from '../src/pedestrians.js';
 import { createTrafficState, seedInitialTraffic } from '../src/traffic.js';
 
 import { MAX_COLLIDERS_PER_CHUNK } from '../src/district-props.js';
+import { generateDistrictCurbs, verifyCurbsClearOfRoads } from '../src/road-curbs.js';
 
 const TEST_SEEDS = [19730517, 101, 4242, 99991, 20261202];
 
@@ -223,3 +234,96 @@ test('quality tiers scale prop counts to 60% / 80% / 100% and propDrawDist monot
   assert.ok(QUALITY_SPECS.low.propDrawDist < QUALITY_SPECS.medium.propDrawDist);
   assert.ok(QUALITY_SPECS.medium.propDrawDist < QUALITY_SPECS.high.propDrawDist);
 });
+
+test('facade rule: no exposed wall face > 8 m has blank span > 8 m and zero elements overlap doors or siblings across 5 seeds', () => {
+  assert.equal(computeWallMaxBlankSpan(12.0, []), 12.0);
+  for (const seed of TEST_SEEDS) {
+    const graph = createRoadGraph(seed);
+    const layout = generateDistrictLayout(graph, seed);
+    const faces = layout.details.wallAuditFaces;
+    assert.ok(faces.length >= layout.buildings.length * 4, `Seed ${seed} missing audited faces`);
+    let checkedOver8 = 0;
+    for (const face of faces) {
+      assert.equal(face.hasOverlap, false, `Seed ${seed} ${face.modelKey} ${face.side} has overlapping facade elements`);
+      if (face.width > MAX_BLANK_WALL_SPAN_M) {
+        checkedOver8 += 1;
+        assert.ok(
+          face.maxBlankSpan <= MAX_BLANK_WALL_SPAN_M,
+          `Seed ${seed} ${face.modelKey} (${face.width.toFixed(2)}m) ${face.side} maxBlankSpan=${face.maxBlankSpan.toFixed(2)}m > ${MAX_BLANK_WALL_SPAN_M}m`
+        );
+      }
+    }
+    assert.ok(checkedOver8 >= 900, `Seed ${seed} expected >900 long faces checked, got ${checkedOver8}`);
+  }
+});
+
+test('procedural foliage LOD triangle counts stay strictly within budgets', () => {
+  const lod0Tris = computeVegetationSpecTriangles(OLIVE_LOD0_SPEC);
+  const lod2Tris = computeVegetationSpecTriangles(OLIVE_LOD2_SPEC);
+  const impTris = computeVegetationSpecTriangles(OLIVE_IMPOSTOR_SPEC);
+  const bushTris = computeVegetationSpecTriangles(BUSH_SPEC);
+  const bougTris = computeVegetationSpecTriangles(BOUGAINVILLEA_SPEC);
+
+  assert.ok(lod0Tris > lod2Tris && lod2Tris > impTris, 'Olive LOD triangle counts must strictly decrease');
+  assert.ok(lod0Tris <= OLIVE_LOD0_SPEC.maxTris, `Olive LOD0 ${lod0Tris} > 600 tris`);
+  assert.ok(lod2Tris <= OLIVE_LOD2_SPEC.maxTris, `Olive LOD2 ${lod2Tris} > 250 tris`);
+  assert.ok(impTris <= OLIVE_IMPOSTOR_SPEC.maxTris, `Olive Impostor ${impTris} > 16 tris`);
+  assert.ok(bushTris <= BUSH_SPEC.maxTris, `Bush ${bushTris} > 120 tris`);
+  assert.ok(bougTris <= BOUGAINVILLEA_SPEC.maxTris, `Bougainvillea ${bougTris} > 120 tris`);
+});
+
+test('pop-in fade ramps 1->0 over last 20 m with 5 m hysteresis and zero sudden jump > 0.2', () => {
+  const st = createPopinState(1);
+  // Start inside range at 110 m -> scale 1.0
+  let s = stepPopinInstance(st, 0, 110);
+  assert.equal(s, 1.0);
+
+  // Move outward at 12 m/s (0.2 m per 60 Hz frame) past 135 m
+  let prev = s;
+  for (let d = 110.2; d <= 136.0; d += 0.2) {
+    s = stepPopinInstance(st, 0, d);
+    assert.ok(Math.abs(s - prev) < 0.2, `Pop detected at d=${d.toFixed(1)}: delta=${Math.abs(s - prev)}`);
+    prev = s;
+  }
+  assert.equal(st.visible[0], 0);
+  assert.equal(s, 0);
+
+  // Hover between 134 m and 131 m -> stays hidden due to 5 m hysteresis (entry = 130 m)
+  for (const d of [134.5, 133.0, 131.5, 130.2]) {
+    s = stepPopinInstance(st, 0, d);
+    assert.equal(st.visible[0], 0, `Should stay hidden inside hysteresis band at d=${d}`);
+    assert.equal(s, 0);
+  }
+
+  // Cross 130 m inward -> re-enters smoothly without > 0.2/frame jump
+  prev = 0;
+  for (let frame = 0; frame < 6; frame++) {
+    s = stepPopinInstance(st, 0, 130.0 - frame * 0.2);
+    assert.ok(Math.abs(s - prev) <= 0.2, `Entry pop > 0.2: delta=${Math.abs(s - prev)}`);
+    prev = s;
+  }
+  assert.equal(st.visible[0], 1);
+  assert.ok(s > 0.2);
+
+  // Verify pure fade ramp shape at key distances
+  assert.equal(computePureFadeScale(115, true).scale, 1);
+  assert.ok(Math.abs(computePureFadeScale(125, true).scale - 0.5) < 1e-6);
+  assert.equal(computePureFadeScale(135.1, true).visible, false);
+});
+
+test('road curbs & 1.5 m corner fillets stay strictly outside drivablePolys and paving tiles clamp <= 8.0 m across 5 seeds', () => {
+  for (const seed of TEST_SEEDS) {
+    const graph = createRoadGraph(seed);
+    const curbs = generateDistrictCurbs(graph);
+    const curbCheck = verifyCurbsClearOfRoads(curbs, graph);
+    assert.equal(curbCheck.ok, true, `Seed ${seed} curb error: ${curbCheck.reason}`);
+    assert.ok(curbCheck.stripCount >= 40 && curbCheck.filletCount >= 32);
+
+    const layout = generateDistrictLayout(graph, seed);
+    for (const tile of layout.details.pavingTiles) {
+      assert.ok(tile.w <= 8.0 && tile.d <= 8.0, `Seed ${seed} oversized paving tile ${tile.w}x${tile.d}`);
+    }
+  }
+});
+
+

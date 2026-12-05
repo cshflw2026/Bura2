@@ -343,3 +343,42 @@ Measured over 120 steps (`dt = 1/60 s`, `starter` unless noted; position `(x, z)
     1. Long side walls on `bComA`/`bComD` townhouses and the Warehouse hall remain broad plaster surfaces with sparse ground-floor shopfronts and simple geometric balconies/shutters without window mullions.
     2. Budgeted octahedron olive crowns and bushes show crisp faceted diamond silhouettes at close range (`15-town-square.png`), and distant backdrop town hills remain smooth untextured spheres.
     3. Asphalt repair patches and Town Square paving grids meet surrounding asphalt/sidewalks along straight geometric edges without beveled curb transitions, and small ground shrubs pop in/out at the `135 m` cull radius.
+
+## Visual Polish Pass — Baseline (Pre-Change)
+- **SwiftShader `844×390` Per-Tier Render Stats**:
+  - `low`: `waterfront` `119 draws / 92,375 tris`, `inland-buildings` `108 draws / 138,093 tris`, `town-square` `67 draws / 108,081 tris`, `warehouse` `65 draws / 57,188 tris`.
+  - `medium`: `waterfront` `138 draws / 99,611 tris`, `inland-buildings` `102 draws / 174,907 tris`, `town-square` `84 draws / 159,080 tris`, `warehouse` `65 draws / 58,274 tris`.
+  - `high`: `waterfront` `140 draws / 142,726 tris`, `inland-buildings` `122 draws / 220,477 tris`, `town-square` `89 draws / 184,452 tris`, `warehouse` `66 draws / 60,726 tris`.
+- **Textures & VRAM (`getTextureAudit`)**: `50` textures, max asset dimension `1024 px`, total GPU texture memory **`114.51 MB`**.
+- **Pure Chunk & Layout Timing**: `generateDistrictLayout` `167.6 ms`, `assignDistrictToChunks` `3.6 ms`, `selectChunkVisibility` `0.0067 ms / frame` (`318` buildings, `21` chunks).
+
+## Visual Polish Pass — Final Verification
+- **Facades & Warehouse (`src/facade-rules.js`, `src/facade-atlas.js`, `src/facade-atlas-parts.js`, `src/district-facades.js`, `src/district-facade-meshes.js`, `src/landmarks.js`)**:
+  - Enforced the `> 8 m` wall-face rule (`verifyBuildingFacadeCoverage`, zero blank long walls across 5 seeds): every long face receives window frames with painted louvered shutters & glazed mullions, downspouts with wall brackets, stone stringcourse ledges, AC units with louvre grates & shadow slats, iron-scrollwork balconies with terracotta pots, or shopfront plaques.
+  - Upgraded the **Warehouse (`Skladište`)** landmark with ribbed steel bay door, clerestory vents, exterior pipework, stacked pallets/crates, and bold `"SKLADIŠTE"` dock signage (`landmarks.js`).
+- **Procedural Multi-Card Foliage, Pop-In Fade & Backdrop Hills (`src/vegetation-specs.js`, `src/vegetation-atlas.js`, `src/popin-fade.js`, `src/culled-batch.js`, `src/backdrop-hills.js`, `src/district-details.js`)**:
+  - Replaced faceted octahedron olives, shrubs, and bougainvilleas with `512×512` procedural leaf/blossom atlas cards + `alphaTest`, distance-graded olive crown LOD (`< 48 m` branch cards, `>= 48 m` impostor clusters), and `5 m` hysteresis scale-pop-in fade at cull boundaries.
+  - Replaced smooth backdrop spheres with `buildBackdropHillsMesh` (`6` sunlit multi-ridge Adriatic limestone/maquis hills with procedural rock strata & elevation vertex shading, `<= 1` draw call).
+- **Road Curbs, Bordered Paving, Multi-Plant Planters & Shadow Frustum (`src/road-curbs.js`, `src/district-ground-mesh.js`, `src/district-mesh-builders.js`, `src/shadow-decals.js`, `src/scene.js`)**:
+  - Added beveled limestone sidewalk curbs and `1.5 m` rounded intersection corner fillets (`verifyCurbsClearOfRoads` passing cleanly across 5 seeds with zero `drivablePolys` overlap) plus feathered asphalt wear strips/cracks.
+  - Bounded Town Squares & courtyard paving patches with mortared stone border curbs, upgraded street planters and pocket beds to multi-plant coastal soil troughs with rim shadow strips, and added baked ground contact decals + pergola dappled shade decals (`shadow-decals.js`) paired with a view-oriented directional sun shadow frustum (`+14 m` ahead of camera look vector in `src/scene.js`).
+- **Camera Prop Clearance (`>= 0.6 m`) & Canopy Fade (`< 3 m` -> `35%`) (`src/camera-occlusion.js`, `src/camera.js`, `src/canopy-fade.js`, `src/district-props.js`, `src/landmark-data.js`, `src/district-layout.js`, `src/harbor.js`, `src/landmarks.js`)**:
+  - Enforced `>= 0.6 m` minimum clearance (`keepPointOutsideProps`, `1,000` random samples verified in `tests/player.test.mjs`) against `camPropBoxes` (pergola canopies/posts, awnings, market stalls, benches, umbrellas) and `staticCircles`, plus smooth `0.35` (`35%`) alpha swap via pre-allocated pooled transparent fade meshes (`canopy-fade.js`, measured `0.354` live in `21-pergola-cam-fade.png`) so pergola beams never fill the screen or hide the player.
+- **Before vs. After Metrics (SwiftShader `844×390` Software WebGL)**:
+  | Metric | Pre-Polish Baseline | Post-Polish Verified | Budget / Target |
+  | --- | --- | --- | --- |
+  | `low` tier (Waterfront / Inland / Town Sq. / Warehouse) | `119/92k` · `108/138k` · `67/108k` · `65/57k` | `116/106,815` · `117/138,137` · `115/125,271` · `85/74,850` | `<= 250` draws · `<= 250k` tris |
+  | `medium` tier (Waterfront / Inland / Town Sq. / Warehouse) | `138/99k` · `102/175k` · `84/159k` · `65/58k` | `156/188,816` · `138/175,750` · `126/184,242` · `111/153,894` | `<= 250` draws · `<= 250k` tris |
+  | `high` tier (Waterfront / Inland / Town Sq. / Warehouse) | `140/143k` · `122/220k` · `89/184k` · `66/61k` | `161/196,886` · `139/178,888` · `130/187,808` · `113/157,676` | `<= 250` draws · `<= 250k` tris |
+  | Busiest vista (`inland-buildings`, Medium) | `137 draws / 217,142 tris` | `151 draws / 242,810 tris` | `<= 250` draws · `<= 250k` tris |
+  | Texture VRAM (`getTextureAudit`) | `50` tex, `1024 px` max, `114.51 MB` | `58` tex, `1024 px` max, **`124.93 MB`** | `<= 1024 px`, `< 150 MB` |
+  | Pure `generateDistrictLayout` | `167.6 ms` | `195.18 ms` (`+16.5%`) | `<= +20%` |
+  | Pure `assignDistrictToChunks` / `selectChunkVisibility` | `3.6 ms` / `0.0067 ms` | `0.38 ms` / `0.0065 ms` | `< 0.1 ms` visibility |
+  | Unit & invariant test suite (`npm test`) | `142/142` | **`147/147` PASS** | All green |
+  - Additional checks: `npm run validate` passing (all `src/*.js` `<= 400` lines), `npm run build` + `stamp-sw.mjs` passing, `node scripts/capture-screens.mjs dist screens` passing (`0` page/console/network errors, offline SW reload passing), and visual inspection of `01`, `02`, `14`, `15`, `17`–`24`.
+- **3 Honest Remaining Weaknesses (Observed in Verified Screenshots)**:
+  1. Waterfront palms and tall cypresses (`01-waterfront.png`, `02-inland-buildings.png`, `14-fish-market.png`) still use Kenney's faceted low-poly foliage models alongside the higher-detail multi-card olive canopies (`19-olive-closeup.png`).
+  2. The Town Square limestone fountain (`15-town-square.png`, `20-plaza-planter-shadows.png`) shows smooth pale surfaces with lighter stone grain than the surrounding mortared plaza tiles, and distant hillside ridges (`23-backdrop-hills.png`) still reveal long linear crest segments on steep silhouettes.
+  3. On commercial/suburban houses (`22-road-curb-fillet.png`, `24-townhouse-sidewall.png`), horizontal stone stringcourse ledges wrap cleanly at corners without carved stone quoins; furthermore, all browser numbers come from headless SwiftShader software rendering (`844×390`), so real-phone GPU FPS and physical display color calibration remain unverified in the sandbox.
+
+
