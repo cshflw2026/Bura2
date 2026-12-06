@@ -382,7 +382,7 @@ async function main() {
     const exportTmp = path.join(OUT_DIR, 'tmp-exported-save.json');
     await download.saveAs(exportTmp);
     const exportedJson = JSON.parse(fs.readFileSync(exportTmp, 'utf8'));
-    assert.equal(exportedJson.version, 6);
+    assert.equal(exportedJson.version, 7);
     assert.equal(exportedJson.walletCents, afterWallet);
 
     // Invalid JSON import must show error and NEVER overwrite current save

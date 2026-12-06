@@ -6,7 +6,12 @@
 
 import { isPointInPolyList } from './road-graph.js';
 import { isNearSafetyZone } from './district-furniture.js';
-import { generateFacadeWallDetails } from './facade-rules.js';
+import { FACADE_OPENING_MARGIN_M, rectsWithinMargin } from './kit-openings.js';
+import {
+  getBuildingWallFaces,
+  buildFaceReservedZones,
+  generateFacadeWallDetails,
+} from './facade-rules.js';
 
 const SHUTTER_COLORS = Object.freeze([0x2d5b7a, 0x536b47, 0x6b4931]);
 const LAUNDRY_COLORS = Object.freeze([
@@ -17,6 +22,7 @@ const LAUNDRY_COLORS = Object.freeze([
   0xc85430, // Adriatic terracotta cloth
   0xfff8ec, // crisp white shirt
 ]);
+const OPENING_PAD_M = FACADE_OPENING_MARGIN_M + 0.03;
 
 function segmentHitsDrivable(x1, z1, x2, z2, drivablePolys) {
   const steps = 6;
@@ -29,46 +35,16 @@ function segmentHitsDrivable(x1, z1, x2, z2, drivablePolys) {
   return false;
 }
 
-function getExposedWallFaces(bd) {
-  const bx0 = bd.box.minX;
-  const bx1 = bd.box.maxX;
-  const bz0 = bd.box.minZ;
-  const bz1 = bd.box.maxZ;
-  const cx = (bx0 + bx1) * 0.5;
-  const cz = (bz0 + bz1) * 0.5;
-  const spanX = bx1 - bx0;
-  const spanZ = bz1 - bz0;
-
-  if (bd.edgeKey.endsWith(':west') || bd.edgeKey.endsWith(':edge')) {
-    return [
-      { x: bx0, z: cz, rotY: -Math.PI * 0.5, nx: -1, nz: 0, width: spanZ, front: true },
-      { x: bx1, z: cz, rotY: Math.PI * 0.5, nx: 1, nz: 0, width: spanZ, front: false },
-    ];
+function isRectClearOnFace(rect, W, wallH, reserved, placed) {
+  if (rect.u0 < 0.24 || rect.u1 > W - 0.24) return false;
+  if (rect.y0 < 0.15 || rect.y1 > wallH - 0.20) return false;
+  for (let i = 0; i < reserved.length; i++) {
+    if (rectsWithinMargin(rect, reserved[i], OPENING_PAD_M)) return false;
   }
-  if (bd.edgeKey.endsWith(':east')) {
-    return [
-      { x: bx1, z: cz, rotY: Math.PI * 0.5, nx: 1, nz: 0, width: spanZ, front: true },
-      { x: bx0, z: cz, rotY: -Math.PI * 0.5, nx: -1, nz: 0, width: spanZ, front: false },
-    ];
+  for (let i = 0; i < placed.length; i++) {
+    if (rectsWithinMargin(rect, placed[i], 0.18)) return false;
   }
-  if (bd.edgeKey.endsWith(':south')) {
-    return [
-      { x: cx, z: bz0, rotY: Math.PI, nx: 0, nz: -1, width: spanX, front: true },
-      { x: cx, z: bz1, rotY: 0, nx: 0, nz: 1, width: spanX, front: false },
-    ];
-  }
-  if (bd.edgeKey.endsWith(':north')) {
-    return [
-      { x: cx, z: bz1, rotY: 0, nx: 0, nz: 1, width: spanX, front: true },
-      { x: cx, z: bz0, rotY: Math.PI, nx: 0, nz: -1, width: spanX, front: false },
-    ];
-  }
-
-  // Interior courtyard building: expose south and east/west faces
-  return [
-    { x: cx, z: bz1, rotY: 0, nx: 0, nz: 1, width: spanX, front: true },
-    { x: bx0, z: cz, rotY: -Math.PI * 0.5, nx: -1, nz: 0, width: spanZ, front: false },
-  ];
+  return true;
 }
 
 export function generateLaundryAndFacadeDetails(graph, layout, rng, awnings = []) {
@@ -105,27 +81,22 @@ export function generateLaundryAndFacadeDetails(graph, layout, rng, awnings = []
         const bh = b.box.maxY - b.box.minY;
         if (bh < 7.5) continue;
 
-        // Closest wall-to-wall span between axis-aligned boxes
-        const ax = a.x;
-        const az = a.z;
-        const bx = b.x;
-        const bz = b.z;
-        const dxCenter = bx - ax;
-        const dzCenter = bz - az;
+        const dxCenter = b.x - a.x;
+        const dzCenter = b.z - a.z;
         if (Math.abs(dxCenter) > 26 || Math.abs(dzCenter) > 26) continue;
 
         let x1, z1, x2, z2;
         if (Math.abs(dxCenter) >= Math.abs(dzCenter)) {
           x1 = dxCenter > 0 ? a.box.maxX - 0.05 : a.box.minX + 0.05;
           x2 = dxCenter > 0 ? b.box.minX + 0.05 : b.box.maxX - 0.05;
-          const midZ = Math.max(Math.max(a.box.minZ + 1.5, b.box.minZ + 1.5), Math.min(Math.min(a.box.maxZ - 1.5, b.box.maxZ - 1.5), (az + bz) * 0.5));
+          const midZ = Math.max(Math.max(a.box.minZ + 1.5, b.box.minZ + 1.5), Math.min(Math.min(a.box.maxZ - 1.5, b.box.maxZ - 1.5), (a.z + b.z) * 0.5));
           if (midZ < a.box.minZ + 0.8 || midZ > a.box.maxZ - 0.8 || midZ < b.box.minZ + 0.8 || midZ > b.box.maxZ - 0.8) continue;
           z1 = midZ;
           z2 = midZ;
         } else {
           z1 = dzCenter > 0 ? a.box.maxZ - 0.05 : a.box.minZ + 0.05;
           z2 = dzCenter > 0 ? b.box.minZ + 0.05 : b.box.maxZ - 0.05;
-          const midX = Math.max(Math.max(a.box.minX + 1.5, b.box.minX + 1.5), Math.min(Math.min(a.box.maxX - 1.5, b.box.maxX - 1.5), (ax + bx) * 0.5));
+          const midX = Math.max(Math.max(a.box.minX + 1.5, b.box.minX + 1.5), Math.min(Math.min(a.box.maxX - 1.5, b.box.maxX - 1.5), (a.x + b.x) * 0.5));
           if (midX < a.box.minX + 0.8 || midX > a.box.maxX - 0.8 || midX < b.box.minX + 0.8 || midX > b.box.maxX - 0.8) continue;
           x1 = midX;
           x2 = midX;
@@ -164,11 +135,7 @@ export function generateLaundryAndFacadeDetails(graph, layout, rng, awnings = []
 
       laundryLines.push({
         blockId: a.blockId,
-        x1: best.x1,
-        z1: best.z1,
-        x2: best.x2,
-        z2: best.z2,
-        y,
+        x1: best.x1, z1: best.z1, x2: best.x2, z2: best.z2, y,
         span: best.span,
         rotY: Math.atan2(best.x2 - best.x1, best.z2 - best.z1),
         sag: 0.22 + best.span * 0.025,
@@ -178,74 +145,121 @@ export function generateLaundryAndFacadeDetails(graph, layout, rng, awnings = []
     }
   }
 
-  // 2. Facade Architectural Details: Balconies, Painted Wooden Shutters, Chimneys, AC Boxes
-  const FLAT_WALL_MODELS = new Set(['bComA', 'bComD']);
+  // 2. Facade Architectural Details strictly validated against baked kit openings & awnings
   const CHIMNEY_MODELS = new Set(['bSubA', 'bSubC', 'bComA', 'bComD']);
   for (let i = 0; i < buildings.length; i++) {
     const bd = buildings[i];
     const minY = bd.box.minY || 0.12;
     const maxY = bd.box.maxY || 9.0;
     const h = maxY - minY;
-    const faces = getExposedWallFaces(bd);
+    const faces = getBuildingWallFaces(bd);
     const shutterCol = SHUTTER_COLORS[(i + bd.pal) % SHUTTER_COLORS.length];
-    const isFlatWall = FLAT_WALL_MODELS.has(bd.modelKey);
 
-    // Balconies & painted window shutters on flat-walled commercial townhouse facades only
-    const front = faces[0];
-    if (isFlatWall && front && front.width >= 5.2) {
-      if (h >= 8.8 && i % 4 !== 3) {
-        const by = minY + Math.min(4.6, h * 0.40);
-        const bw = Math.min(3.2, front.width * 0.34);
-        const bx = front.x + front.nx * 0.40;
-        const bz = front.z + front.nz * 0.40;
-        balconies.push({
-          blockId: bd.blockId,
-          buildingIdx: i,
-          x: bx,
-          y: by,
-          z: bz,
-          rotY: front.rotY,
-          width: bw,
-          depth: 0.90,
-          hasFlowerPot: rng.next() < 0.72,
-          potOffset: rng.range(-bw * 0.24, bw * 0.24),
-        });
+    let placedBalcony = false;
+    let placedAc = false;
+
+    for (let f = 0; f < faces.length; f++) {
+      const face = faces[f];
+      const W = face.width;
+      if (W < 3.6) continue;
+      const reserved = buildFaceReservedZones(bd, face, awnings);
+      const placedOnFace = [];
+
+      // Try placing a stone balcony on blank wall segments well above street level (y >= 2.25 m)
+      if (!placedBalcony && face.wallH >= 3.8 && W >= 4.8) {
+        const bw = Math.min(3.0, W * 0.34);
+        const uCandidates = [0.5, 0.72, 0.28];
+        const yCandidates = face.hasUpper
+          ? [2.52, 2.38]
+          : [Math.min(face.wallH - 1.22, 3.05), 2.42];
+        for (const uFrac of uCandidates) {
+          if (placedBalcony) break;
+          for (const yBase of yCandidates) {
+            const uCenter = W * uFrac;
+            const rect = {
+              u0: uCenter - bw * 0.5,
+              u1: uCenter + bw * 0.5,
+              y0: yBase - 0.15,
+              y1: yBase + 0.95,
+            };
+            if (!isRectClearOnFace(rect, W, face.wallH, reserved, placedOnFace)) continue;
+            const localU = uCenter - W * 0.5;
+            balconies.push({
+              blockId: bd.blockId,
+              buildingIdx: i,
+              x: face.x + face.tx * localU + face.nx * 0.40,
+              y: minY + yBase,
+              z: face.z + face.tz * localU + face.nz * 0.40,
+              rotY: face.rotY,
+              width: bw,
+              depth: 0.90,
+              hasFlowerPot: rng.next() < 0.72,
+              potOffset: rng.range(-bw * 0.24, bw * 0.24),
+            });
+            placedOnFace.push(rect);
+            placedBalcony = true;
+            break;
+          }
+        }
       }
 
-      if (h >= 8.8) {
-        const sy = minY + Math.min(h - 1.6, Math.max(6.25, h * 0.56));
-        const tx = Math.cos(front.rotY);
-        const tz = -Math.sin(front.rotY);
-        const offLimit = Math.min(front.width * 0.34, Math.max(2.35, front.width * 0.28));
-        for (const s of [-offLimit, offLimit]) {
-          const wx = front.x + front.nx * 0.05 + tx * s;
-          const wz = front.z + front.nz * 0.05 + tz * s;
+      // Place painted louvered shutter windows strictly on blank plaster piers
+      const shutterW = 1.62;
+      const shutterH = 1.26;
+      const uPiers = [0.24, 0.76, 0.50, 0.18, 0.82];
+      const yPiers = face.hasUpper
+        ? [1.82, 2.15]
+        : [Math.min(face.wallH - 0.92, 1.85), Math.min(face.wallH - 0.92, 2.75)];
+      let faceShutters = 0;
+      for (const uFrac of uPiers) {
+        if (faceShutters >= 2) break;
+        for (const syLocal of yPiers) {
+          const uCenter = W * uFrac;
+          const rect = {
+            u0: uCenter - shutterW * 0.5,
+            u1: uCenter + shutterW * 0.5,
+            y0: syLocal - shutterH * 0.5,
+            y1: syLocal + shutterH * 0.5,
+          };
+          if (!isRectClearOnFace(rect, W, face.wallH, reserved, placedOnFace)) continue;
+          const localU = uCenter - W * 0.5;
           shutters.push({
             blockId: bd.blockId,
             buildingIdx: i,
-            x: wx,
-            y: sy,
-            z: wz,
-            rotY: front.rotY,
+            x: face.x + face.tx * localU + face.nx * 0.05,
+            y: minY + syLocal,
+            z: face.z + face.tz * localU + face.nz * 0.05,
+            rotY: face.rotY,
             color: shutterCol,
             gap: 0.92,
           });
+          placedOnFace.push(rect);
+          faceShutters += 1;
+          break;
         }
       }
-    }
 
-    // Side/Rear AC compressor boxes on flat walls
-    const back = faces[1];
-    if (isFlatWall && back && h >= 8.0 && i % 3 !== 2) {
-      const ay = minY + 3.2 + (i % 3) * 0.65;
-      acUnits.push({
-        blockId: bd.blockId,
-        buildingIdx: i,
-        x: back.x + back.nx * 0.14,
-        y: ay,
-        z: back.z + back.nz * 0.14,
-        rotY: back.rotY,
-      });
+      // Place AC compressor boxes on non-front blank piers
+      if (!placedAc && !face.front && i % 2 === 0 && face.wallH >= 3.0) {
+        for (const uFrac of [0.80, 0.20, 0.50]) {
+          const uCenter = W * uFrac;
+          const ayLocal = Math.min(face.wallH - 0.55, 2.35);
+          const rect = { u0: uCenter - 0.38, u1: uCenter + 0.38, y0: ayLocal - 0.26, y1: ayLocal + 0.26 };
+          if (!isRectClearOnFace(rect, W, face.wallH, reserved, placedOnFace)) continue;
+          const localU = uCenter - W * 0.5;
+          acUnits.push({
+            blockId: bd.blockId,
+            buildingIdx: i,
+            x: face.x + face.tx * localU + face.nx * 0.14,
+            y: minY + ayLocal,
+            z: face.z + face.tz * localU + face.nz * 0.14,
+            rotY: face.rotY,
+          });
+          placedOnFace.push(rect);
+          placedAc = true;
+          break;
+        }
+      }
     }
 
     // Terracotta Chimneys rooted deep inside solid center roof geometry (never floating on stepped wings)
@@ -264,8 +278,7 @@ export function generateLaundryAndFacadeDetails(graph, layout, rng, awnings = []
 
   const { wallDetails, wallAuditFaces } = generateFacadeWallDetails(
     buildings,
-    { awnings, balconies, shutters, acUnits },
-    rng
+    { awnings, balconies, shutters, acUnits }
   );
 
   return {

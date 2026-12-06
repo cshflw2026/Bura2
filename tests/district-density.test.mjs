@@ -3,8 +3,19 @@ import assert from 'node:assert/strict';
 
 import { createRoadGraph, isPointInPolyList } from '../src/road-graph.js';
 import { generateDistrictLayout } from '../src/district-layout.js';
-import { computeBlockOccupancyGrid, OCCUPANCY_CELL_SIZE } from '../src/district-occupancy.js';
-import { estimateTextureMemoryBytes } from '../src/district-ground.js';
+import {
+  computeBlockOccupancyGrid,
+  computeMaxEmptyPlazaRect,
+  OCCUPANCY_CELL_SIZE,
+} from '../src/district-occupancy.js';
+import {
+  estimateTextureMemoryBytes,
+  ROAD_WEAR_MAX_WIDTH_M,
+  ROAD_WEAR_MAX_ALPHA,
+  ROAD_WEAR_MIN_CENTERLINE_GAP_M,
+  ROAD_WEAR_MAX_CURB_OFFSET_M,
+} from '../src/district-ground.js';
+import { computeCameraProximityOpacity } from '../src/camera-occlusion.js';
 import { computeWindAmplitudes, computeTierCounts } from '../src/district-facades.js';
 import { MAX_BLANK_WALL_SPAN_M, computeWallMaxBlankSpan } from '../src/facade-rules.js';
 import {
@@ -324,6 +335,42 @@ test('road curbs & 1.5 m corner fillets stay strictly outside drivablePolys and 
       assert.ok(tile.w <= 8.0 && tile.d <= 8.0, `Seed ${seed} oversized paving tile ${tile.w}x${tile.d}`);
     }
   }
+});
+
+test('no empty axis-aligned plaza or block rectangle exceeds 24 x 24 m across 5 seeds', () => {
+  for (const seed of TEST_SEEDS) {
+    const graph = createRoadGraph(seed);
+    const layout = generateDistrictLayout(graph, seed);
+    const rectInfo = computeMaxEmptyPlazaRect(graph, layout, { cellSize: 2.0 });
+    assert.ok(
+      rectInfo.maxMinSide <= 24.0,
+      `Seed ${seed} empty rect exceeded 24x24 m (square ${rectInfo.worstSquare.width}x${rectInfo.worstSquare.depth}, block ${rectInfo.worstBlock.width}x${rectInfo.worstBlock.depth})`
+    );
+  }
+});
+
+test('asphalt roadWear patches stay within a single lane (<= 1.2 m wide, alpha <= 0.35) and never cross centerlines or curbs', () => {
+  for (const seed of TEST_SEEDS) {
+    const graph = createRoadGraph(seed);
+    const layout = generateDistrictLayout(graph, seed);
+    for (const rw of layout.details.roadWear) {
+      assert.ok(rw.crossWidth <= ROAD_WEAR_MAX_WIDTH_M + 1e-6, `Seed ${seed} ${rw.kind} crossWidth ${rw.crossWidth} > 1.2 m`);
+      assert.ok(rw.alpha <= ROAD_WEAR_MAX_ALPHA + 1e-6, `Seed ${seed} ${rw.kind} alpha ${rw.alpha} > 0.35`);
+      const innerEdge = Math.abs(rw.laneOffset) - rw.crossWidth * 0.5;
+      const outerEdge = Math.abs(rw.laneOffset) + rw.crossWidth * 0.5;
+      assert.ok(innerEdge >= ROAD_WEAR_MIN_CENTERLINE_GAP_M, `Seed ${seed} ${rw.kind} crosses centerline (${innerEdge})`);
+      assert.ok(outerEdge <= ROAD_WEAR_MAX_CURB_OFFSET_M, `Seed ${seed} ${rw.kind} crosses curb (${outerEdge})`);
+    }
+  }
+});
+
+test('camera proximity dither curves fade pergola vines < 1.5 m and posts/beams < 1.2 m cleanly to 0', () => {
+  assert.equal(computeCameraProximityOpacity(2.0, 1.5, 0.75, 1.0), 1.0);
+  assert.ok(computeCameraProximityOpacity(1.1, 1.5, 0.75, 1.0) < 0.55);
+  assert.equal(computeCameraProximityOpacity(0.7, 1.5, 0.75, 1.0), 0.0);
+  assert.equal(computeCameraProximityOpacity(1.3, 1.2, 0.55, 0.35), 0.35);
+  assert.ok(computeCameraProximityOpacity(0.9, 1.2, 0.55, 1.0) < 0.65);
+  assert.equal(computeCameraProximityOpacity(0.5, 1.2, 0.55, 1.0), 0.0);
 });
 
 

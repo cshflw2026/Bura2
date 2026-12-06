@@ -139,3 +139,55 @@ Measured directly from Kenney `walk.glb` (`1.0667 s` cycle, `0.7062 m` L+R foot 
 | `minTimeScale` / `maxTimeScale` | `0.25×` / `3.25×` | Scales playback rate proportionally (`speed / clipStrideSpeed`) |
 | Velocity source | Net post-collision ground displacement (`Δxz / dt`) | Applied across player, pedestrians, officers, and hostiles; world agent mixers freeze when `modalOpen \|\| inCutscene` |
 
+## 10. Daily Cycle & Anti-Clock-Cheat (`src/day-cycle.js`)
+
+- **UTC Epoch Day**: `dayIndex = Math.floor(epochMs / 86_400_000)` paired with deterministic daily seed derivation `deriveDailySeed(baseSeed, dayIndex, salt)`.
+- **Clamped Play-Time Guard**: Only clamped simulation frames (`0 <= dt <= 50 ms`) accrue active `playTimeMs`.
+- **No Clock-Skip Rewards**: Clock rewinding never lowers `maxAcceptedDay`, and advancing `currentDay > maxAcceptedDay` is accepted **only** when `playTimeMs - lastDayChangePlayTimeMs >= 20 min` (`1,200,000 ms`), updating `lastDayChangePlayTimeMs` on rollover so jumping the system clock forward repeatedly grants zero extra contracts or cooldown resets.
+
+## 11. Daily Street Race (`src/street-race.js`, `src/race-routes.js`, `src/race-ai.js`)
+
+- **Grid & Daily Route**: Waterfront starting grid at `(-2.15, -86.0)` with `8–14` road-graph checkpoints spanning `900–1500 m` (both closed loops and coastal/inland sprints), deterministically generated per `(baseSeed, dayIndex)` strictly inside `drivablePolys`.
+- **Entry Fee & Payouts**:
+  - **Entry Fee**: `2000` c (`20,00 €`), blocked during active story missions, deliveries, or wanted heat.
+  - **1st Place**: `9000` c (`90,00 €`, net `+7000` c); **2nd Place**: `4500` c (`45,00 €`, net `+2500` c); **3rd / DNF**: `0` c (net `-2000` c).
+  - **Once-Per-Day Paid Clear**: Earning 1st or 2nd sets `dailyPaidClearDay = currentDayIndex`; further same-day races cost `0` c entry and pay `0` c prize (practice / `bestTimeMs` leaderboard runs).
+- **Rival AI**: `2` distinct pooled rivals running `90–98%` of player car's `maxForwardSpeed` (`<= ±5%` catch-up rubber-band, zero teleportation), corner speed braking, `drivablePolys` clamping, and `3.0 s` stuck recovery.
+- **Countdown & DNF**: `3.0 s` countdown (`<= 3 Hz` display transitions), `20.0 s` off-route (`> 18 m` outside corridor) DNF, `8.0 s` stuck (`< 0.5 m/s`) DNF, `6.0 s` out-of-car DNF, and `20.0 s` post-race cooldown.
+
+## 12. Daily Delivery Contracts (`src/delivery-contracts.js`)
+
+- **Board & Daily Variants**: Fish Market Contract Board (`(-7.6, 46.2)`, promenade beside stalls) offers `3` deterministic daily contracts (`300–900 m` along `DEFAULT_ROAD_GRAPH`), each with a distinct destination node.
+- **Risk Modifiers & Formula**:
+  - Base `3000 + 8 * distanceMeters` scaled by risk (`STANDARD` `1.00×`, `FRAGILE` `1.20×` max `3` bumps, `DISCREET` `1.25×` zero wanted allowed, `RUSH` `1.30×` at `0.72×` time limit).
+  - Applies `10 min` (`600 s`) simulation-time diminishing returns (`-10%` per completion in window down to `50%` floor), isolated from free-roam `src/delivery.js` history.
+- **Once-Per-Day Lock**: Completing contract `id` locks that slot until the next accepted UTC day (`>= 20 min` play time); failed runs can be retried.
+
+## 13. Store Robbery (`src/store-robbery.js`)
+
+- **Locations (`3` Fixed Sidewalk Kiosks)**: Harbor Corner `(6.4, -18.0)`, Central Square Sidewalk `(189.2, 178.0)`, East Corner `(384.2, 178.0)` — all verified clear of buildings, props, roads, and mission/safety circles across `5` seeds.
+- **FSM & Rules**:
+  - `IDLE -> THREATENING`: on-foot weapon aim `<= 6.0 m` for `1.5 s`.
+  - `THREATENING -> ROBBING`: `0..10.0 s` while `<= 8.0 m`; alarm triggers at `4.0 s` setting wanted `>= 2`.
+  - **Early Exit**: leaving `> 8.0 m` (or entering car) before `10.0 s` awards proportional partial cash `floor(fullTake * progress)` and starts the `15 min` store cooldown.
+  - **Clerk Shot**: shooting/hitting a clerk awards `0` c, raises `+1` star wanted, triggers clerk ragdoll, and puts the store on `15 min` cooldown.
+  - **Payouts & Cooldowns**: Daily seeded per-store take `6000–14000` c; `15 min` (`900 s`) accumulated play-time cooldown per store; `2nd` robbery of same store same UTC day pays `50%`; cross-store `15 min` diminishing returns (`-15%` down to `40%` floor); blocked during active missions.
+
+## 14. Combined Repeatable Economy Audit & Progression Pacing (`tests/economy-stress.test.mjs`)
+
+Measured via deterministic physics bot driving `DEFAULT_ROAD_GRAPH` (`starter` car, `SAVE_SEED = 19730517`, UTC Day `20500`):
+
+| Loop / Window | Measured Output (`c`) | Display (`hr`) | Notes |
+| --- | ---: | ---: | --- |
+| Daily Street Race (1st place net) | `+7000` | `+70,00 €` | `9000 - 2000` c once per UTC day (`0` c same-day replays) |
+| 3 Daily Fish Market Contracts (sum) | `+20630` | `+206,30 €` | `10 min` `-10%` diminishing (`100%/90%/80%`), locked once/day |
+| 3 Kiosk Store Robberies (Wave 1 sum) | `+26700` | `+267,00 €` | Cross-store `-15%` (`100%/85%/70%`) + `2+` star escape delays |
+| **Combined New-Activity Day-1 Bonanza** | **`+54330`** | **`+543,30 €`** | First-hour daily cap across Race + Contracts + Wave-1 Robberies |
+| **Steady-State Hour-2 New Activities** | **`+26700 / hr`** | **`+267,00 € / hr`** | Race/Contracts locked (`0` c); store repeats capped at `50%` / `15 min` |
+| Paced Mixed Loop (Hour 2 + ~12 deliveries − 1 fine) | `+70160 / hr` | `+701,60 € / hr` | Includes urban driving returns & `-10000` c law/wasted sink |
+| Greedy Free-Roam Sprint Cap (`delivery.js`, 22 fill runs) | `+164273` | `+1642,73 €` | Pure solo pickup loop at `50%` floor (`~4455` c/run, `~95 s` round-trip) |
+
+- **Vehicle Progression Milestones**:
+  - **Hatchback (`90000` c)**: Unlocked at **`6.03 min`** from the `50000` c starting wallet (or **`18.49 min`** starting from `0` c) via the Day-1 daily route.
+  - **Sports GT Coupe (`450000` c)**: Reached in **`~5.70 hours`** of paced mixed steady-state play (`4–6 hr` target; pure zero-mistake delivery sprinting cuts this to `~2.3 hr`).
+

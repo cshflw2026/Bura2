@@ -162,7 +162,7 @@ function testActorAgainstRay(actor, ox, oy, oz, dx, dy, dz, maxDist) {
 export function traceCombatShot(
   ox, oy, oz, dx, dy, dz, maxDist,
   buildingBoxes, pedestrians = null, police = null, playerTarget = null,
-  out = createRayHitScratch(), hostiles = null
+  out = createRayHitScratch(), hostiles = null, clerks = null
 ) {
   const len = Math.hypot(dx, dy, dz);
   if (len < 1e-6 || maxDist <= 0) {
@@ -234,6 +234,22 @@ export function traceCombatShot(
     }
   }
 
+  if (clerks) {
+    for (let i = 0; i < clerks.length; i++) {
+      const c = clerks[i];
+      if (!c.active || c.state === 'DOWNED') continue;
+      const res = testActorAgainstRay(c, ox, oy, oz, ndx, ndy, ndz, bestDist);
+      if (res && res.dist < bestDist) {
+        bestDist = res.dist;
+        hitType = 'clerk';
+        zone = res.zone;
+        mult = res.mult;
+        targetIndex = i;
+        hitTarget = c;
+      }
+    }
+  }
+
   if (playerTarget && playerTarget.visible) {
     const res = testActorAgainstRay(playerTarget, ox, oy, oz, ndx, ndy, ndz, bestDist);
     if (res && res.dist < bestDist) {
@@ -280,7 +296,8 @@ export function findAimAssistTarget(
   pedestrians, police, buildingBoxes,
   coneDeg = 8.0,
   out = createAimAssistScratch(),
-  hostiles = null
+  hostiles = null,
+  clerks = null
 ) {
   out.found = false;
   out.targetType = 'none';
@@ -328,6 +345,7 @@ export function findAimAssistTarget(
 
   considerList(hostiles, 'hostile');
   considerList(police?.officers, 'police');
+  considerList(clerks, 'clerk');
   considerList(pedestrians?.pool, 'ped');
   return out;
 }

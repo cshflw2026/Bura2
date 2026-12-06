@@ -90,7 +90,8 @@ export function computeHudLayout({
     ? makeRect(safeL, safeT, HUD_LAYOUT_SPECS.speedReadoutW, HUD_LAYOUT_SPECS.speedReadoutH)
     : null;
   const minimapY = isDriving ? safeT + HUD_LAYOUT_SPECS.speedReadoutH + 6 : safeT;
-  const minimap = makeRect(safeL, minimapY, HUD_LAYOUT_SPECS.minimapSizePx, HUD_LAYOUT_SPECS.minimapSizePx);
+  const mapSize = height <= 350 ? 60 : HUD_LAYOUT_SPECS.minimapSizePx;
+  const minimap = makeRect(safeL, minimapY, mapSize, mapSize);
 
   const btnPause = makeRect(
     rightEdge - HUD_LAYOUT_SPECS.pauseSizePx,

@@ -322,7 +322,10 @@ export function resolveAllVehicles({ state, dt, playerCar = null, traffic = null
       if (!v || v.active === false) continue;
       const s = slots[idx++];
       const h = getVehicleSpec(v.vehicleId).handling;
-      s.ref = v; s.key = 64 + i; s.kind = 0; s.handling = h; s.maxSpeedAllowed = h.maxForwardSpeed;
+      s.ref = v; s.key = 64 + i; s.kind = 3; s.handling = h;
+      s.maxSpeedAllowed = Number.isFinite(v.maxSpeedOverride) && v.maxSpeedOverride > 0
+        ? v.maxSpeedOverride
+        : h.maxForwardSpeed;
     }
   }
 

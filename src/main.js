@@ -45,6 +45,8 @@ import { createMissionHudController } from './hud-mission.js';
 import { createCutsceneOverlayController } from './cutscene-player.js';
 import { resolveContextUiKeys, executeContextInteraction, stepWorldSimulationFrame } from './mission-helpers.js';
 import { createMissionLoopController } from './mission-loop.js';
+import { createActivitiesLoopController } from './activities-loop.js';
+import { createActivitiesHudController } from './hud-activities.js';
 
 const params = new URLSearchParams(window.location.search);
 const isDebug = params.has('debug');
@@ -98,8 +100,10 @@ async function boot() {
   const missionActors = createMissionActorsState();
   const cutscene = createCutsceneRuntime();
   const subtitles = createSubtitleState();
+  const activitiesLoop = createActivitiesLoopController({ baseSeed: SAVE_SEED, initialPlayTimeMs: playTimeMs });
   if (initialSave) {
-    applySaveToGameState(initialSave, { wanted, delivery, garage, mission });
+    applySaveToGameState(initialSave, { wanted, delivery, garage, mission, activities: activitiesLoop.getSaveTargets() });
+    activitiesLoop.syncDay(0);
     spawnCarAtGarage(car, garage.selectedVehicle.vehicleId, garage.selectedVehicle.colorId);
   }
   const lawHud = createLawHudController(el);
@@ -124,7 +128,7 @@ async function boot() {
     return extractSaveSnapshot({
       seed: SAVE_SEED, playTimeMs, wanted, delivery, settings: saveSettings,
       ownedVehicles: garage.ownedVehicles, selectedVehicle: garage.selectedVehicle,
-      completedMissionIds: getCompletedMissionIds(mission),
+      completedMissionIds: getCompletedMissionIds(mission), activities: activitiesLoop.getSaveTargets(),
     });
   }
   const { syncWarning: syncSaveWarning, stepAutosave } = bindSaveLifecycle(el, saveAdapter, buildSnapshot, () => currentLang, wanted, delivery, playTimeMs);
@@ -132,9 +136,10 @@ async function boot() {
 
   let dealershipUI = null;
   let garageUI = null;
+  let activitiesUI = null;
   let missionHud = null;
   let missionLoop = null;
-  const isAnyModalOpen = () => paused || Boolean(dealershipUI?.isOpen()) || Boolean(garageUI?.isOpen()) || Boolean(missionHud?.isOfferOpen()) || Boolean(missionHud?.isFailOpen());
+  const isAnyModalOpen = () => paused || Boolean(dealershipUI?.isOpen()) || Boolean(garageUI?.isOpen()) || Boolean(activitiesUI?.isOpen()) || Boolean(missionHud?.isOfferOpen()) || Boolean(missionHud?.isFailOpen());
   function syncModalVisibility() {
     const open = isAnyModalOpen();
     const cut = Boolean(missionLoop?.isCutscenePlaying());
@@ -162,11 +167,17 @@ async function boot() {
     onAccept: () => missionLoop?.acceptOffered(), onDecline: () => missionLoop?.declineOffered(),
     onRetry: () => missionLoop?.retryFailed(), onAbandon: () => missionLoop?.abandonCurrent(),
   });
+  activitiesUI = createActivitiesHudController({
+    getLang: () => currentLang, getWanted: () => wanted, getContracts: () => activitiesLoop.contracts,
+    getDelivery: () => delivery, getMission: () => mission, getStreetRace: () => activitiesLoop.streetRace,
+    onAcceptContract: (id) => activitiesLoop.acceptContract(id, player, wanted, delivery, mission),
+    onModalChange: () => syncModalVisibility(),
+  });
   const cutsceneOverlay = createCutsceneOverlayController({ onSkip: () => missionLoop?.skipActiveCutscene() });
 
   function refreshHudMode(force = false) {
     const { label, inactive, toastKey } = resolveContextUiKeys({
-      player, garageCar: car, missionCar, wanted, delivery, mission, missionLoop,
+      player, garageCar: car, missionCar, wanted, delivery, mission, missionLoop, activitiesLoop,
       toastTimer: locationToastTimer, blockedToastKey, tFn: t, lang: currentLang,
     });
     const uiKey = `${player.mode}|${player.activeCarKind}|${label}|${inactive ? 1 : 0}|${toastKey}|${currentLang}`;
@@ -190,7 +201,7 @@ async function boot() {
   function handleContextAction() {
     if (isAnyModalOpen() || missionLoop.isCutscenePlaying()) return false;
     return executeContextInteraction({
-      player, garageCar: car, missionCar, wanted, delivery, mission, missionLoop,
+      player, garageCar: car, missionCar, wanted, delivery, mission, missionLoop, activitiesLoop, contractsUI: activitiesUI,
       camState, world, traffic, police, dealershipUI, garageUI,
       onToast: (k) => { blockedToastKey = k; locationToastTimer = 2.4; }, refreshHudMode, inputs,
     });
@@ -208,8 +219,9 @@ async function boot() {
       mission, target, refPos: player.mode === PLAYER_MODES.DRIVING ? activeCar : player,
       camState, lang: currentLang, cutsceneActive: missionLoop.isCutscenePlaying(), dt, force,
     });
+    activitiesUI.sync({ ...activitiesLoop.getActivityState(), player, activeCar, camState, lang: currentLang, force });
     cutsceneOverlay.sync({ cutsceneRuntime: cutscene, subtitleState: subtitles, lang: currentLang, modalOpen: isAnyModalOpen(), dt, force });
-    minimap.sync(player, activeCar, camState, delivery, police, avail, mission, mission.status !== 'IDLE' ? target : null, wanted);
+    minimap.sync(player, activeCar, camState, delivery, police, avail, mission, mission.status !== 'IDLE' ? target : null, wanted, activitiesLoop.getActivityState());
     return avail;
   }
 
@@ -218,6 +230,7 @@ async function boot() {
       keepProgress, car, player, traffic, pedestrians, wanted, crimes, police, vehCollision,
       delivery, combat, garage, camState, unstuck, world, el, inputs, lawHud, combatHud, deliveryHud,
       clearLocationToast: () => { locationToastTimer = 0; blockedToastKey = ''; }, syncAllHud, ragdollPool, missionLoop,
+      activitiesLoop, activitiesUI,
     });
   }
   const applySettingsResetOrImport = (nextSettings, keepVehicles) => {
@@ -229,7 +242,10 @@ async function boot() {
     inputs?.setDriveControl(saveSettings.driveControl);
     inputs?.setSteerSensitivity(saveSettings.steerSensitivity);
     resetWorldToSafeStart(false);
-    if (keepVehicles) applySaveToGameState(keepVehicles, { wanted, delivery, garage, mission });
+    if (keepVehicles) {
+      applySaveToGameState(keepVehicles, { wanted, delivery, garage, mission, activities: activitiesLoop.getSaveTargets() });
+      activitiesLoop.syncDay(0);
+    }
     spawnCarAtGarage(car, garage.selectedVehicle.vehicleId, garage.selectedVehicle.colorId);
     applyTranslations(world.getNightMode()); minimap.setLang(currentLang); syncAllHud(true);
     saveAdapter.writeNow(buildSnapshot(), performance.now()); syncSaveWarning();
@@ -237,11 +253,7 @@ async function boot() {
   let perfUI = null;
   const settingsUI = createSettingsController({
     getLang: () => currentLang, getSettings: () => saveSettings, getSnapshot: buildSnapshot,
-    onLanguageToggle: () => {
-      currentLang = currentLang === 'hr' ? 'en' : 'hr'; saveSettings.lang = currentLang;
-      try { localStorage.setItem('lukavala_lang', currentLang); } catch { /* ignore */ }
-      applyTranslations(world.getNightMode()); world.setLang?.(currentLang); dealershipUI.syncUI(); garageUI.syncUI(); minimap.setLang(currentLang); syncAllHud(true); flushAndSync();
-    },
+    onLanguageToggle: () => { currentLang = currentLang === 'hr' ? 'en' : 'hr'; saveSettings.lang = currentLang; try { localStorage.setItem('lukavala_lang', currentLang); } catch { /* ignore */ } applyTranslations(world.getNightMode()); world.setLang?.(currentLang); dealershipUI.syncUI(); garageUI.syncUI(); minimap.setLang(currentLang); syncAllHud(true); flushAndSync(); },
     onQualityCycle: () => { saveSettings.quality = cycleQualityMode(saveSettings.quality); world.setQualityTier(setQualityMode(qualityState, saveSettings.quality).id); flushAndSync(); },
     onAimModeToggle: () => { saveSettings.aimToggle = !saveSettings.aimToggle; inputs?.setAimToggleMode(saveSettings.aimToggle); flushAndSync(); },
     onAimAssistToggle: () => { saveSettings.aimAssist = saveSettings.aimAssist === false; flushAndSync(); },
@@ -256,15 +268,12 @@ async function boot() {
   });
   perfUI = createPerfReportController({
     getLang: () => currentLang, getPerfState: () => perfReport, onBackToSettings: () => settingsUI.showSettings(),
-    getPerfMeta: () => ({
-      qualityTier: qualityState.activeTier, dpr: world.getPixelRatio(), resScale: world.getResolutionScale(),
-      drawCalls: world.renderer.info.render.calls, triangles: world.renderer.info.render.triangles, activeRagdolls: ragdollPool.activeCount,
-    }),
+    getPerfMeta: () => ({ qualityTier: qualityState.activeTier, dpr: world.getPixelRatio(), resScale: world.getResolutionScale(), drawCalls: world.renderer.info.render.calls, triangles: world.renderer.info.render.triangles, activeRagdolls: ragdollPool.activeCount }),
   });
 
   function setPaused(nextPaused) {
     paused = nextPaused;
-    if (paused) { dealershipUI.close(); garageUI.close(); }
+    if (paused) { dealershipUI.close(); garageUI.close(); activitiesUI.close(); }
     el.pauseModal.hidden = !paused;
     syncModalVisibility();
     if (paused) { perfUI.hide(); settingsUI.showMain(); installHelper.updateUI(); }
@@ -274,6 +283,7 @@ async function boot() {
     if (missionLoop.isCutscenePlaying() || missionHud.isOfferOpen() || missionHud.isFailOpen()) return;
     if (dealershipUI.isOpen()) dealershipUI.close();
     else if (garageUI.isOpen()) garageUI.close();
+    else if (activitiesUI.isOpen()) activitiesUI.close();
     else setPaused(!paused);
   });
   inputs.setAimToggleMode(Boolean(saveSettings.aimToggle));
@@ -282,22 +292,14 @@ async function boot() {
   el.btnPause.addEventListener('click', () => setPaused(true));
   el.btnResume.addEventListener('click', () => setPaused(false));
   el.btnRestart.addEventListener('click', () => { resetWorldToSafeStart(true); setPaused(false); });
-  el.btnLighting.addEventListener('click', () => {
-    const nextNight = !world.getNightMode();
-    world.setNightMode(nextNight);
-    applyTranslations(nextNight);
-    settingsUI.syncUI();
-    refreshHudMode(true);
-  });
+  el.btnLighting.addEventListener('click', () => { const nextNight = !world.getNightMode(); world.setNightMode(nextNight); applyTranslations(nextNight); settingsUI.syncUI(); refreshHudMode(true); });
   el.btnUnstuck?.addEventListener('click', () => {
     if (isAnyModalOpen() || missionLoop.isCutscenePlaying() || player.mode !== PLAYER_MODES.DRIVING) return;
     const activeCar = missionLoop.getActiveDriveCar();
     recoverCarToNearestLane(activeCar, DEFAULT_ROAD_GRAPH, world.buildingBoxes, unstuck);
     Object.assign(camState, createCameraState(activeCar));
     if (el.btnUnstuck) el.btnUnstuck.hidden = true;
-    el.speedValue.textContent = '0';
-    lastSpeedDisplayed = 0;
-    inputs.clear();
+    el.speedValue.textContent = '0'; lastSpeedDisplayed = 0; inputs.clear();
   });
 
   window.addEventListener('resize', () => world.resize());
@@ -311,7 +313,7 @@ async function boot() {
     saveAdapter, syncSaveWarning, handleContextAction, applyTranslations,
     setPaused, dealershipUI, garageUI, getRenderCount: () => renderCount, perfReport,
     getActiveRagdollsCount: () => ragdollPool.activeCount,
-    mission, missionCar, cutscene, subtitles, missionLoop,
+    mission, missionCar, cutscene, subtitles, missionLoop, activitiesLoop, activitiesUI,
   });
 
   const onCarRagdollHit = (kind, target, veh) => spawnCarHitRagdoll({ ragdollPool, world, kind, target, veh, qualityTier: qualityState.activeTier });
@@ -324,7 +326,7 @@ async function boot() {
   settingsUI.syncUI();
   syncSaveWarning();
   const initAvail = syncAllHud(true);
-  world.syncFrame(car, player, traffic, pedestrians, police, camState, 0, 0, delivery, initAvail, combat, ragdollPool, missionLoop.getFramePacket());
+  world.syncFrame(car, player, traffic, pedestrians, police, camState, 0, 0, delivery, initAvail, combat, ragdollPool, missionLoop.getFramePacket(), false, activitiesLoop.getFramePacket(mission));
   world.render();
   el.loadingOverlay.hidden = true;
   el.hud.hidden = false;
@@ -345,11 +347,12 @@ async function boot() {
       syncModalVisibility();
     } else if (!modalOpen) {
       playTimeMs = advancePlayTimeMs(playTimeMs, rawDtMs);
+      activitiesLoop.syncDay(rawDtMs);
       if (locationToastTimer > 0) locationToastTimer = Math.max(0, locationToastTimer - dt);
       const bustedLock = wanted.status === WANTED_STATES.BUSTED;
       const frameInput = bustedLock ? _zeroInput : inputs.sample();
       stepWorldSimulationFrame({
-        dt, player, missionLoop, missionActors, camState, frameInput, bustedLock, combat, shotRng,
+        dt, player, missionLoop, missionActors, activitiesLoop, camState, frameInput, bustedLock, combat, shotRng,
         world, traffic, pedestrians, police, wanted, crimes, saveSettings, ragdollPool,
         qualityTier: qualityState.activeTier, vehCollision, onCarRagdollHit, inputs, lawHud,
         refreshHudMode, combatHud, delivery, garage, onPersistWallet: flushAndSync, unstuck, el, mission,
@@ -361,7 +364,7 @@ async function boot() {
       stepAutosave(now, playTimeMs, wanted, delivery);
     }
 
-    world.syncFrame(car, player, traffic, pedestrians, police, camState, elapsed, modalOpen ? 0 : dt, delivery, getLocationAvailability(wanted, delivery, mission), combat, ragdollPool, missionLoop.getFramePacket(), modalOpen || inCutscene);
+    world.syncFrame(car, player, traffic, pedestrians, police, camState, elapsed, modalOpen ? 0 : dt, delivery, getLocationAvailability(wanted, delivery, mission), combat, ragdollPool, missionLoop.getFramePacket(), modalOpen || inCutscene, activitiesLoop.getFramePacket(mission));
     world.render();
     renderCount += 1;
     emaFrameMs = emaFrameMs * 0.9 + rawDtMs * 0.1;

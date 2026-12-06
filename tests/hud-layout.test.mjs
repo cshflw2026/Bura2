@@ -7,8 +7,10 @@ import {
 } from '../src/hud-layout.js';
 
 const VIEWPORTS = [
+  { name: '568x320', width: 568, height: 320 },
   { name: '844x390', width: 844, height: 390 },
   { name: '667x375', width: 667, height: 375 },
+  { name: '915x412', width: 915, height: 412 },
   { name: '932x430', width: 932, height: 430 },
   { name: '740x360', width: 740, height: 360 },
 ];

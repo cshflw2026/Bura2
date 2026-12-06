@@ -51,6 +51,8 @@ export function performWorldSafeReset({
   syncAllHud,
   ragdollPool,
   missionLoop,
+  activitiesLoop = null,
+  activitiesUI = null,
 }) {
   if (!keepProgress) {
     garage.ownedVehicles = [getDefaultSelectedVehicle()];
@@ -63,9 +65,7 @@ export function performWorldSafeReset({
   }
 
   missionLoop?.resetAll(SAVE_SEED);
-  if (!keepProgress && missionLoop) {
-    // Completed mission IDs are wiped on hard progress reset via save/import callers or explicitly if needed
-  }
+  activitiesLoop?.resetAll(keepProgress);
 
   forceWantedCleanAfterWasted(wanted);
   resetPoliceState(police, SAVE_SEED);
@@ -118,5 +118,6 @@ export function performWorldSafeReset({
   lawHud?.reset();
   combatHud?.reset();
   deliveryHud?.reset();
+  activitiesUI?.reset();
   syncAllHud?.(true);
 }

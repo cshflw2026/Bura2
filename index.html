@@ -103,6 +103,19 @@
               <span id="mission-hud-obj" class="delivery-meta">Sjedi u Marin auto</span>
             </div>
           </div>
+
+          <div id="activity-hud" class="delivery-hud activity-hud" aria-label="Aktivnost" hidden>
+            <svg id="activity-arrow" class="delivery-arrow" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <polygon points="12 2.5 20.5 20.5 12 16.5 3.5 20.5" />
+            </svg>
+            <div class="delivery-info">
+              <span id="activity-title" class="delivery-objective">Ulična utrka</span>
+              <span id="activity-meta" class="delivery-meta">0:00.0</span>
+              <div id="activity-progress-wrap" class="activity-progress-track" hidden>
+                <div id="activity-progress-fill" class="activity-progress-fill"></div>
+              </div>
+            </div>
+          </div>
         </div>
 
         <div id="wanted-hud" class="wanted-hud" aria-label="Razina traženosti">
@@ -117,8 +130,10 @@
           <div id="law-toast" class="law-toast" role="status" aria-live="polite" hidden></div>
           <div id="delivery-toast" class="delivery-toast" role="status" aria-live="polite" hidden></div>
           <div id="mission-toast" class="delivery-toast mission-toast" role="status" aria-live="polite" hidden></div>
+          <div id="activity-toast" class="delivery-toast activity-toast" role="status" aria-live="polite" hidden></div>
           <div id="location-toast" class="location-toast" role="status" aria-live="polite" hidden></div>
           <div id="save-warning" class="save-warning" role="status" aria-live="polite" hidden></div>
+          <div id="race-countdown-banner" class="race-countdown-banner" role="status" aria-live="assertive" hidden>3</div>
         </div>
 
         <button id="btn-pause" class="hud-btn hud-pause-btn" type="button" aria-label="Pauza">
@@ -361,6 +376,25 @@
           <button id="btn-refill-ammo" class="menu-btn primary garage-refill-btn" type="button">Dopuni streljivo</button>
         </div>
         <div id="garage-list" class="garage-grid"></div>
+      </div>
+    </div>
+
+    <!-- Fish Market Delivery Contracts Modal -->
+    <div id="contracts-modal" class="pause-modal" role="dialog" aria-modal="true" hidden>
+      <div class="contracts-card">
+        <div class="modal-header-row">
+          <div class="contracts-head-text">
+            <h2 id="contracts-title" class="pause-title modal-title-left">Dnevni ugovori · Ribarnica</h2>
+            <p id="contracts-desc" class="contracts-desc"></p>
+          </div>
+          <span id="contracts-feedback" class="modal-inline-feedback" role="status" aria-live="polite" hidden></span>
+          <div class="modal-header-right">
+            <span id="contracts-rate" class="contracts-rate-badge">100%</span>
+            <span id="contracts-wallet" class="modal-wallet-badge">500,00 €</span>
+            <button id="btn-contracts-close" class="menu-btn modal-close-btn" type="button" aria-label="Zatvori">✕</button>
+          </div>
+        </div>
+        <div id="contracts-grid" class="contracts-grid"></div>
       </div>
     </div>
 

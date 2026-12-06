@@ -12,6 +12,10 @@ import {
   extractSaveSnapshot,
   validateAndParseSave,
 } from '../src/save-schema.js';
+import { createDayCycleState } from '../src/day-cycle.js';
+import { createStreetRaceState } from '../src/street-race.js';
+import { createContractsState } from '../src/delivery-contracts.js';
+import { createStoreRobberyState } from '../src/store-robbery.js';
 
 test('save snapshot round-trip preserves wallet, playTimeMs, diminishing counters, settings, and owned/selected vehicles', () => {
   const wanted = createWantedState(84250);
@@ -28,6 +32,25 @@ test('save snapshot round-trip preserves wallet, playTimeMs, diminishing counter
   ];
   const selectedVehicle = { vehicleId: 'sedan', colorId: 'burgundy' };
 
+  const dayCycle = createDayCycleState({ baseSeed: SAVE_SEED, epochMs: 20520 * 86400000, playTimeMs: 420000 });
+  dayCycle.lastDayChangePlayTimeMs = 120000;
+  const streetRace = createStreetRaceState(SAVE_SEED, 20520);
+  streetRace.dailyPaidClearDay = 20520;
+  streetRace.bestTimeMs = 54320;
+  streetRace.racesCompleted = 3;
+  streetRace.racesWon = 2;
+  const contracts = createContractsState(SAVE_SEED, 20520);
+  contracts.simTime = 420;
+  contracts.completedDayIndex = 20520;
+  contracts.completedContractIds = ['d20520_c0'];
+  contracts.completedSimTimes = [300];
+  const storeRobbery = createStoreRobberyState(SAVE_SEED, 20520);
+  storeRobbery.simTime = 420;
+  storeRobbery.robberiesCompleted = 2;
+  storeRobbery.robberySimTimes = [180, 390];
+  storeRobbery.stores[0].cooldownTimer = 640.5;
+  storeRobbery.stores[0].robbedTodayCount = 1;
+
   const snap = extractSaveSnapshot({
     seed: SAVE_SEED,
     playTimeMs: 420000,
@@ -41,10 +64,11 @@ test('save snapshot round-trip preserves wallet, playTimeMs, diminishing counter
     ownedVehicles,
     selectedVehicle,
     completedMissionIds: ['mission_1'],
+    activities: { dayCycle, streetRace, contracts, storeRobbery },
   });
 
   assert.equal(snap.version, SAVE_SCHEMA_VERSION);
-  assert.equal(snap.version, 6);
+  assert.equal(snap.version, 7);
   assert.equal(snap.settings.quality, 'medium');
   assert.equal(snap.settings.aimToggle, true);
   assert.equal(snap.settings.aimAssist, false);
@@ -55,6 +79,10 @@ test('save snapshot round-trip preserves wallet, playTimeMs, diminishing counter
   assert.deepEqual(snap.ownedVehicles, ownedVehicles);
   assert.deepEqual(snap.selectedVehicle, selectedVehicle);
   assert.deepEqual(snap.missions, { completedIds: ['mission_1'] });
+  assert.equal(snap.activities.dayCycle.maxAcceptedDay, 20520);
+  assert.equal(snap.activities.streetRace.bestTimeMs, 54320);
+  assert.deepEqual(snap.activities.contracts.completedContractIds, ['d20520_c0']);
+  assert.equal(snap.activities.storeRobbery.stores.store_harbor.robbedTodayCount, 1);
   assert.equal('wanted' in snap, false);
 
   const parsed = validateAndParseSave(JSON.stringify(snap));
@@ -71,16 +99,30 @@ test('save snapshot round-trip preserves wallet, playTimeMs, diminishing counter
   const nextDelivery = createDeliveryState(SAVE_SEED);
   const nextGarage = { ownedVehicles: [], selectedVehicle: null };
   const nextMission = { completedIds: new Set() };
-  applySaveToGameState(parsed.data, { wanted: nextWanted, delivery: nextDelivery, garage: nextGarage, mission: nextMission });
+  const nextDay = createDayCycleState({ baseSeed: SAVE_SEED, epochMs: 0, playTimeMs: 0 });
+  const nextRace = createStreetRaceState(SAVE_SEED, 0);
+  const nextContracts = createContractsState(SAVE_SEED, 0);
+  const nextRobbery = createStoreRobberyState(SAVE_SEED, 0);
+  applySaveToGameState(parsed.data, {
+    wanted: nextWanted, delivery: nextDelivery, garage: nextGarage, mission: nextMission,
+    activities: { dayCycle: nextDay, streetRace: nextRace, contracts: nextContracts, storeRobbery: nextRobbery },
+  });
   assert.equal(nextWanted.walletCents, 84250);
   assert.equal(nextWanted.level, 0);
   assert.equal(nextDelivery.runsCompleted, 4);
   assert.deepEqual(nextGarage.ownedVehicles, ownedVehicles);
   assert.deepEqual(nextGarage.selectedVehicle, selectedVehicle);
   assert.deepEqual(Array.from(nextMission.completedIds), ['mission_1']);
+  assert.equal(nextDay.maxAcceptedDay, 20520);
+  assert.equal(nextRace.dailyPaidClearDay, 20520);
+  assert.equal(nextRace.bestTimeMs, 54320);
+  assert.deepEqual(nextContracts.completedContractIds, ['d20520_c0']);
+  assert.equal(nextRobbery.stores[0].status, 'COOLDOWN');
+  assert.equal(nextRobbery.stores[0].cooldownTimer, 640.5);
+  assert.equal(nextRobbery.stores[0].robbedTodayCount, 1);
 });
 
-test('v1, v2, v3, v4, and v5 saves migrate cleanly to v6 with empty completedIds', () => {
+test('v1, v2, v3, v4, v5, and v6 saves migrate cleanly to v7 with default activities', () => {
   const v1 = {
     version: 1,
     seed: SAVE_SEED,
@@ -92,12 +134,13 @@ test('v1, v2, v3, v4, and v5 saves migrate cleanly to v6 with empty completedIds
   const res1 = validateAndParseSave(JSON.stringify(v1));
   assert.equal(res1.ok, true);
   assert.equal(res1.migratedFrom, 1);
-  assert.equal(res1.data.version, 6);
+  assert.equal(res1.data.version, 7);
   assert.equal(res1.data.settings.blood, 'reduced');
   assert.equal(res1.data.settings.aimToggle, true);
   assert.equal(res1.data.settings.driveControl, 'steer_only');
   assert.equal(res1.data.settings.steerSensitivity, 100);
   assert.deepEqual(res1.data.missions, { completedIds: [] });
+  assert.equal(res1.data.activities.streetRace.dailyPaidClearDay, -1);
   assert.deepEqual(res1.data.ownedVehicles, [{ vehicleId: 'starter', colorId: 'coral' }]);
   assert.deepEqual(res1.data.selectedVehicle, { vehicleId: 'starter', colorId: 'coral' });
 
@@ -113,7 +156,7 @@ test('v1, v2, v3, v4, and v5 saves migrate cleanly to v6 with empty completedIds
   const res2 = validateAndParseSave(JSON.stringify(v2Empty));
   assert.equal(res2.ok, true);
   assert.equal(res2.migratedFrom, 2);
-  assert.equal(res2.data.version, 6);
+  assert.equal(res2.data.version, 7);
   assert.equal(res2.data.settings.blood, 'reduced');
   assert.equal(res2.data.settings.driveControl, 'steer_only');
   assert.equal(res2.data.settings.steerSensitivity, 100);
@@ -134,7 +177,7 @@ test('v1, v2, v3, v4, and v5 saves migrate cleanly to v6 with empty completedIds
   const res3 = validateAndParseSave(JSON.stringify(v3));
   assert.equal(res3.ok, true);
   assert.equal(res3.migratedFrom, 3);
-  assert.equal(res3.data.version, 6);
+  assert.equal(res3.data.version, 7);
   assert.equal(res3.data.settings.blood, 'reduced');
   assert.equal(res3.data.settings.aimToggle, false);
   assert.equal(res3.data.settings.driveControl, 'steer_only');
@@ -153,7 +196,7 @@ test('v1, v2, v3, v4, and v5 saves migrate cleanly to v6 with empty completedIds
   const res4 = validateAndParseSave(JSON.stringify(v4));
   assert.equal(res4.ok, true);
   assert.equal(res4.migratedFrom, 4);
-  assert.equal(res4.data.version, 6);
+  assert.equal(res4.data.version, 7);
   assert.equal(res4.data.settings.blood, 'full');
   assert.equal(res4.data.settings.driveControl, 'steer_only');
   assert.equal(res4.data.settings.steerSensitivity, 100);
@@ -171,8 +214,20 @@ test('v1, v2, v3, v4, and v5 saves migrate cleanly to v6 with empty completedIds
   const res5 = validateAndParseSave(JSON.stringify(v5));
   assert.equal(res5.ok, true);
   assert.equal(res5.migratedFrom, 5);
-  assert.equal(res5.data.version, 6);
+  assert.equal(res5.data.version, 7);
   assert.deepEqual(res5.data.missions, { completedIds: [] });
+
+  const v6 = {
+    ...v5,
+    version: 6,
+    missions: { completedIds: ['mission_1', 'mission_2'] },
+  };
+  const res6 = validateAndParseSave(JSON.stringify(v6));
+  assert.equal(res6.ok, true);
+  assert.equal(res6.migratedFrom, 6);
+  assert.equal(res6.data.version, 7);
+  assert.deepEqual(res6.data.missions, { completedIds: ['mission_1', 'mission_2'] });
+  assert.equal(res6.data.activities.storeRobbery.robberiesCompleted, 0);
 });
 
 test('import validation rejects malformed JSON, unknown vehicle IDs, invalid blood/driveControl/steerSensitivity, and duplicate entries', () => {
@@ -214,6 +269,13 @@ test('import validation rejects malformed JSON, unknown vehicle IDs, invalid blo
     JSON.stringify({ ...valid, missions: { completedIds: 'mission_1' } }),
     JSON.stringify({ ...valid, missions: { completedIds: ['mission_99'] } }),
     JSON.stringify({ ...valid, missions: { completedIds: ['mission_1', 'mission_1'] } }),
+    JSON.stringify({ ...valid, activities: undefined }),
+    JSON.stringify({ ...valid, activities: { ...valid.activities, dayCycle: { maxAcceptedDay: -1, lastDayChangePlayTimeMs: 0 } } }),
+    JSON.stringify({ ...valid, playTimeMs: 1000, activities: { ...valid.activities, dayCycle: { maxAcceptedDay: 10, lastDayChangePlayTimeMs: 5000 } } }),
+    JSON.stringify({ ...valid, activities: { ...valid.activities, streetRace: { dailyPaidClearDay: -1, bestTimeMs: -5, racesCompleted: 1, racesWon: 0 } } }),
+    JSON.stringify({ ...valid, activities: { ...valid.activities, streetRace: { dailyPaidClearDay: -1, bestTimeMs: 1000, racesCompleted: 1, racesWon: 2 } } }),
+    JSON.stringify({ ...valid, activities: { ...valid.activities, contracts: { completedDayIndex: 0, completedContractIds: ['bad_id'], completedSimAgesSec: [] } } }),
+    JSON.stringify({ ...valid, activities: { ...valid.activities, storeRobbery: { ...valid.activities.storeRobbery, stores: { store_harbor: { cooldownTimer: -1, robbedTodayCount: 0 } } } } }),
   ];
 
   for (let i = 0; i < malformedCases.length; i++) {

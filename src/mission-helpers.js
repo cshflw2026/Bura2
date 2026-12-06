@@ -169,7 +169,7 @@ export function resolveMissionTargetPoint(mission, missionCar, missionActors) {
 }
 
 export function resolveContextUiKeys({
-  player, garageCar, missionCar, wanted, delivery, mission, missionLoop, toastTimer, blockedToastKey, tFn, lang,
+  player, garageCar, missionCar, wanted, delivery, mission, missionLoop, activitiesLoop = null, toastTimer, blockedToastKey, tFn, lang,
 }) {
   let label = '';
   let inactive = false;
@@ -185,15 +185,29 @@ export function resolveContextUiKeys({
       inactive = talkBlocked;
       if (talkBlocked) reasonKey = wanted.status !== WANTED_STATES.CLEAN ? 'locationBlockedWanted' : 'locationBlockedDelivery';
     } else {
-      const nearby = findNearbyLocation(player, wanted, delivery, mission);
-      if (nearby) {
-        label = tFn(lang, nearby.location.id === 'dealership' ? 'openDealership' : 'openGarage');
-        inactive = !nearby.available;
-        if (!nearby.available) reasonKey = nearby.reasonKey;
+      const actCtx = activitiesLoop?.resolveContext({ player, activeCar: activeDrive, wanted, delivery, mission });
+      if (actCtx) {
+        label = tFn(lang, actCtx.labelKey);
+        inactive = actCtx.inactive;
+        if (inactive) reasonKey = actCtx.reasonKey;
+      } else {
+        const nearby = findNearbyLocation(player, wanted, delivery, mission);
+        if (nearby) {
+          label = tFn(lang, nearby.location.id === 'dealership' ? 'openDealership' : 'openGarage');
+          inactive = !nearby.available;
+          if (!nearby.available) reasonKey = nearby.reasonKey;
+        }
       }
     }
-  } else if (player.mode === PLAYER_MODES.DRIVING && canExitCar(player, activeDrive)) {
-    label = tFn(lang, 'exitCar');
+  } else if (player.mode === PLAYER_MODES.DRIVING) {
+    const actCtx = activitiesLoop?.resolveContext({ player, activeCar: activeDrive, wanted, delivery, mission });
+    if (actCtx && actCtx.kind === 'race') {
+      label = tFn(lang, actCtx.labelKey);
+      inactive = actCtx.inactive;
+      if (inactive) reasonKey = actCtx.reasonKey;
+    } else if (canExitCar(player, activeDrive)) {
+      label = tFn(lang, 'exitCar');
+    }
   }
   const avail = getLocationAvailability(wanted, delivery, mission);
   const toastKey = reasonKey || (toastTimer > 0 ? (blockedToastKey || avail.reasonKey) : '');
@@ -202,6 +216,7 @@ export function resolveContextUiKeys({
 
 export function executeContextInteraction({
   player, garageCar, missionCar, wanted, delivery, mission, missionLoop,
+  activitiesLoop = null, contractsUI = null,
   camState, world, traffic, police, dealershipUI, garageUI,
   onToast, refreshHudMode, inputs,
 }) {
@@ -221,6 +236,10 @@ export function executeContextInteraction({
         return false;
       }
     } else {
+      const actRes = activitiesLoop?.executeContext({
+        player, activeCar: missionLoop.getActiveDriveCar(), wanted, delivery, mission, contractsUI, onToast, refreshHudMode, inputs,
+      });
+      if (actRes !== null && actRes !== undefined) return actRes;
       const nearby = findNearbyLocation(player, wanted, delivery, mission);
       if (nearby) {
         if (nearby.available) {
@@ -236,6 +255,10 @@ export function executeContextInteraction({
     }
   } else if (player.mode === PLAYER_MODES.DRIVING) {
     const activeDrive = missionLoop.getActiveDriveCar();
+    const actRes = activitiesLoop?.executeContext({
+      player, activeCar: activeDrive, wanted, delivery, mission, contractsUI, onToast, refreshHudMode, inputs,
+    });
+    if (actRes !== null && actRes !== undefined) return actRes;
     started = startExitCar(player, activeDrive, camState, world.worldColliders, traffic, police);
     if (started && player.mode === PLAYER_MODES.ON_FOOT) player.activeCarKind = 'player';
   }
@@ -244,8 +267,9 @@ export function executeContextInteraction({
 }
 
 const _extraCars = [null];
+const _lockedDriveInput = { moveX: 0, moveY: 0, sprint: false, aim: false, fire: false, reloadPressed: false, switchPressed: false, steer: 0, throttle: 0, brake: 0, steerSensitivity: 100, lookDeltaYaw: 0, lookDeltaPitch: 0 };
 export function stepWorldSimulationFrame({
-  dt, player, missionLoop, missionActors, camState, frameInput, bustedLock, combat, shotRng,
+  dt, player, missionLoop, missionActors, activitiesLoop = null, camState, frameInput, bustedLock, combat, shotRng,
   world, traffic, pedestrians, police, wanted, crimes, saveSettings, ragdollPool, qualityTier,
   onSpeedDisplay, vehCollision, onCarRagdollHit, inputs, lawHud, refreshHudMode, combatHud,
   delivery, garage, onPersistWallet, unstuck, el, mission,
@@ -253,17 +277,23 @@ export function stepWorldSimulationFrame({
   const activeCar = missionLoop.getActiveDriveCar();
   const extraCar = missionLoop.getOtherParkedCar();
   _extraCars[0] = extraCar;
+  const effInput = (player.mode === PLAYER_MODES.DRIVING && activitiesLoop?.isRaceCountdown()) ? _lockedDriveInput : frameInput;
+  const clerks = activitiesLoop ? activitiesLoop.getClerks() : null;
+  const onClerkShot = activitiesLoop
+    ? (hit, ray, fired) => activitiesLoop.handleClerkShotHit(hit, ray, fired, { wanted, ragdollPool, world, qualityTier })
+    : null;
   stepPlayerAndCombatFrame({
-    dt, player, car: activeCar, camState, frameInput, bustedLock, combat, shotRng,
+    dt, player, car: activeCar, camState, frameInput: effInput, bustedLock, combat, shotRng,
     world, traffic, pedestrians, police, wanted, crimes, saveSettings,
-    ragdollPool, qualityTier, hostiles: missionActors.hostiles, extraCar, onSpeedDisplay,
+    ragdollPool, qualityTier, hostiles: missionActors.hostiles, extraCar, clerks, onClerkShot, onSpeedDisplay,
   });
   const focus = { x: player.mode === PLAYER_MODES.DRIVING ? activeCar.x : player.x, z: player.mode === PLAYER_MODES.DRIVING ? activeCar.z : player.z };
   resetCrimeImpactEvents(crimes.impactEvents);
   stepTraffic(traffic, dt, focus, activeCar, player, pedestrians, police);
   stepPedestrians(pedestrians, dt, focus, world.worldColliders, activeCar, player, traffic);
   const policeObs = stepPolice(police, dt, wanted, player, activeCar, world.worldColliders, traffic, camState, pedestrians);
-  resolveAllVehicles({ state: vehCollision, dt, playerCar: activeCar, traffic, police, vehicles: extraCar ? _extraCars : null, outEvents: crimes.impactEvents });
+  const vehs = activitiesLoop ? activitiesLoop.getVehiclesForCollision(extraCar) : (extraCar ? _extraCars : null);
+  resolveAllVehicles({ state: vehCollision, dt, playerCar: activeCar, traffic, police, vehicles: vehs, outEvents: crimes.impactEvents });
   resolveCarsVsPedestrians(activeCar, traffic, pedestrians, crimes.impactEvents, police, onCarRagdollHit, extraCar, missionActors.hostiles);
   resolvePlayerVsAgents(player, traffic, pedestrians, police, activeCar, extraCar);
   const lawOutcome = stepLawSystem({
@@ -274,6 +304,7 @@ export function stepWorldSimulationFrame({
   if (lawOutcome) missionLoop.notifyLawOutcome(lawOutcome);
   stepRagdollPool(ragdollPool, dt, world.worldColliders, activeCar, traffic, police, qualityTier);
   stepDelivery(delivery, dt, player, activeCar, wanted, mission.status !== 'IDLE');
-  const canUnstuck = stepUnstuckMonitor(unstuck, activeCar, frameInput, dt, player.mode === PLAYER_MODES.DRIVING && !bustedLock);
+  activitiesLoop?.step(dt, { player, activeCar, wanted, combat, crimes, mission, delivery });
+  const canUnstuck = stepUnstuckMonitor(unstuck, activeCar, effInput, dt, player.mode === PLAYER_MODES.DRIVING && !bustedLock);
   if (el.btnUnstuck && el.btnUnstuck.hidden === canUnstuck) el.btnUnstuck.hidden = !canUnstuck;
 }

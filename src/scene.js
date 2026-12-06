@@ -22,6 +22,7 @@ import { createCombatFxPool } from './combat-fx.js';
 import { createBloodFxPool } from './blood-decals.js';
 import { buildRagdollRigPool } from './ragdoll-rig.js';
 import { auditSceneTextureMemory } from './district-ground-mesh.js';
+import { buildActivityRender, getActivitySidewalkColliders } from './activity-render.js';
 
 const _sunOffset = new THREE.Vector3();
 
@@ -122,11 +123,7 @@ function detectSoftwareGl() {
 
 export async function createHarborScene(canvas) {
   const isSoftwareGl = detectSoftwareGl();
-  const renderer = new THREE.WebGLRenderer({
-    canvas,
-    antialias: !isSoftwareGl,
-    powerPreference: 'high-performance',
-  });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isSoftwareGl, powerPreference: 'high-performance' });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.06;
@@ -136,7 +133,6 @@ export async function createHarborScene(canvas) {
   let activeQualitySpec = getQualitySpec('high');
   let resScale = 1.0;
   let appliedPixelRatio = 0;
-
   function applyPixelRatio() {
     const cap = isSoftwareGl ? Math.min(1.0, activeQualitySpec.dprCap) : activeQualitySpec.dprCap;
     const target = Math.max(0.7, Math.min(window.devicePixelRatio || 1, cap) * resScale);
@@ -151,34 +147,22 @@ export async function createHarborScene(canvas) {
 
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(GOLDEN_PRESET.fogColor, GOLDEN_PRESET.fogDensity);
-
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environmentIntensity = 0.55;
   pmrem.dispose();
 
-  const camera = new THREE.PerspectiveCamera(
-    60,
-    window.innerWidth / Math.max(1, window.innerHeight),
-    0.25,
-    560
-  );
-
+  const camera = new THREE.PerspectiveCamera(60, window.innerWidth / Math.max(1, window.innerHeight), 0.25, 560);
   const sky = createSkyDome();
   scene.add(sky.mesh);
   const hemiLight = new THREE.HemisphereLight(GOLDEN_PRESET.hemiSky, GOLDEN_PRESET.hemiGround, GOLDEN_PRESET.hemiIntensity);
   const sunLight = new THREE.DirectionalLight(GOLDEN_PRESET.sunColor, GOLDEN_PRESET.sunIntensity);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(2048, 2048);
-  sunLight.shadow.camera.near = 5;
-  sunLight.shadow.camera.far = 220;
-  sunLight.shadow.camera.left = -58;
-  sunLight.shadow.camera.right = 58;
-  sunLight.shadow.camera.top = 58;
-  sunLight.shadow.camera.bottom = -58;
-  sunLight.shadow.bias = -0.0005;
-  sunLight.shadow.normalBias = 0.025;
-  sunLight.shadow.radius = 2.5;
+  sunLight.shadow.camera.near = 5; sunLight.shadow.camera.far = 220;
+  sunLight.shadow.camera.left = -58; sunLight.shadow.camera.right = 58;
+  sunLight.shadow.camera.top = 58; sunLight.shadow.camera.bottom = -58;
+  sunLight.shadow.bias = -0.0005; sunLight.shadow.normalBias = 0.025; sunLight.shadow.radius = 2.5;
   scene.add(hemiLight, sunLight, sunLight.target);
 
   const water = createAdriaticWater(-10.2);
@@ -239,9 +223,10 @@ export async function createHarborScene(canvas) {
   const playerRig = buildPlayerRig({ charGltf, idleGltf, walkGltf, runGltf, skinTex });
   scene.add(playerRig.playerRoot);
   const missionRig = buildMissionRig({ scene, carGltfs, paintBank, charGltf, idleGltf, walkGltf, runGltf, skinTex });
+  const activityRender = buildActivityRender({ scene, carGltfs, paintBank, charGltf, idleGltf, skinTex });
   const ragdollRig = buildRagdollRigPool({
     scene, charGltf, pedMats: agentPools.pedMats, officerMats: policePools.officerMats,
-    playerMat: playerRig.skinMat, hostileMats: missionRig.hostileMats,
+    playerMat: playerRig.skinMat, hostileMats: missionRig.hostileMats, clerkMat: activityRender.clerkMat,
   });
   const combatFx = createCombatFxPool(scene);
   const bloodFx = createBloodFxPool(scene);
@@ -255,7 +240,10 @@ export async function createHarborScene(canvas) {
     maxAniso, GOLDEN_PRESET.lampEmissive
   );
   const cutsceneProps = buildCutsceneProps(scene);
-  if (harbor.worldColliders?.circles && cutsceneProps.propColliders) harbor.worldColliders.circles.push(...cutsceneProps.propColliders);
+  if (harbor.worldColliders?.circles) {
+    if (cutsceneProps.propColliders) harbor.worldColliders.circles.push(...cutsceneProps.propColliders);
+    harbor.worldColliders.circles.push(...getActivitySidewalkColliders());
+  }
   const landmarks = buildWorldLandmarks(scene, { carGltfs, paintBank });
 
   let isNight = false;
@@ -317,14 +305,15 @@ export async function createHarborScene(canvas) {
     setBloodMode: (mode) => bloodFx.setMode(mode),
     spawnBloodHit: (x, y, z, groundY, dx, dz, speedScale = 1) => bloodFx.spawnHit(x, y, z, groundY, dx, dz, speedScale),
     captureRagdollStartPose(body, kind, slotIdx) {
-      const model = kind === 'player'
-        ? playerRig.charModel
-        : (kind === 'police' ? policePools.getOfficerModel(slotIdx)
-          : (kind === 'hostile' ? missionRig.getHostileModel(slotIdx) : agentPools.getPedModel(slotIdx)));
+      const model = kind === 'player' ? playerRig.charModel
+        : kind === 'police' ? policePools.getOfficerModel(slotIdx)
+        : kind === 'hostile' ? missionRig.getHostileModel(slotIdx)
+        : kind === 'clerk' ? activityRender.getClerkModel(slotIdx)
+        : agentPools.getPedModel(slotIdx);
       if (model) ragdollRig.captureStartPoseFromModel(body, model);
     },
     setNightMode, getNightMode: () => isNight,
-    setLang: (lang) => cutsceneProps.setLang(lang),
+    setLang: (lang) => { cutsceneProps.setLang(lang); activityRender.setLang(lang); },
     setQualityTier(tierId) {
       const next = getQualitySpec(tierId);
       const shadowChanged = sunLight.shadow.mapSize.width !== next.shadowMapSize;
@@ -355,7 +344,7 @@ export async function createHarborScene(canvas) {
       applyPixelRatio();
       renderer.setSize(window.innerWidth, window.innerHeight, false);
     },
-    syncFrame(car, player, traffic, pedestrians, police, camState, elapsed, dt, delivery = null, locationAvail = null, combat = null, ragdollPool = null, mf = null, worldFrozen = false) {
+    syncFrame(car, player, traffic, pedestrians, police, camState, elapsed, dt, delivery = null, locationAvail = null, combat = null, ragdollPool = null, mf = null, worldFrozen = false, af = null) {
       const modalFreeze = (dt || 0) === 0;
       const agentFreeze = Boolean(worldFrozen) || modalFreeze;
       const cutRt = mf?.cutscene || null;
@@ -364,6 +353,7 @@ export async function createHarborScene(canvas) {
       agentPools.sync(traffic, pedestrians, isNight, dt || 0, agentFreeze, cutRt);
       policePools.sync(police, isNight, dt || 0, agentFreeze);
       if (mf) { missionRig.sync(mf.actors, mf.car, isNight, dt || 0, agentFreeze, cutRt); missionMarkers.sync(mf.mission, mf.target, elapsed, mf.dimGiver); }
+      if (af) activityRender.sync({ ...af, isNight, dt: dt || 0, frozen: agentFreeze, elapsed });
       ragdollRig.sync(ragdollPool, activeQualitySpec.id);
       combatFx.step(dt || 0);
       bloodFx.step(dt || 0);

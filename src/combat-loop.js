@@ -37,6 +37,8 @@ export function stepPlayerAndCombatFrame({
   qualityTier = 'high',
   hostiles = null,
   extraCar = null,
+  clerks = null,
+  onClerkShot = null,
 }) {
   const canShoot = player.mode === PLAYER_MODES.ON_FOOT && !bustedLock && !combat.wasted;
   combat.aiming = canShoot && Boolean(frameInput.aim);
@@ -50,13 +52,13 @@ export function stepPlayerAndCombatFrame({
     }
     updateOnFootCombatCamera(
       camState, player, combat, dt, world.buildingBoxes, 420,
-      car, traffic, police, pedestrians, saveSettings.aimAssist !== false, hostiles
+      car, traffic, police, pedestrians, saveSettings.aimAssist !== false, hostiles, clerks
     );
     if (canShoot && frameInput.fire) {
       const fired = tryFireWeapon(combat, shotRng, true);
       if (fired.fired) {
-        const ray = buildPlayerShotRay(player, camState, fired.range, fired.spreadDeg, shotRng, world.buildingBoxes, pedestrians, police, undefined, hostiles);
-        const hit = traceCombatShot(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, fired.range, world.buildingBoxes, pedestrians, police, null, undefined, hostiles);
+        const ray = buildPlayerShotRay(player, camState, fired.range, fired.spreadDeg, shotRng, world.buildingBoxes, pedestrians, police, undefined, hostiles, clerks);
+        const hit = traceCombatShot(ray.ox, ray.oy, ray.oz, ray.dx, ray.dy, ray.dz, fired.range, world.buildingBoxes, pedestrians, police, null, undefined, hostiles, clerks);
         if (hit.hitType === 'ped') {
           const outcome = applyPedestrianShotDamage(hit.target, fired.damage * hit.damageMult, player.x, player.z);
           if (outcome === 'downed' && ragdollPool) {
@@ -99,6 +101,15 @@ export function stepPlayerAndCombatFrame({
             });
           }
           if (outcome !== 'ignored') {
+            if (saveSettings.blood === 'off') {
+              world.combatFx?.spawnImpactDust(hit.hitX, Math.max(0.08, hit.hitY), hit.hitZ, 0.34);
+            } else {
+              world.spawnBloodHit?.(hit.hitX, hit.hitY, hit.hitZ, hit.target.y, ray.dx, ray.dz, hit.zone === 'head' ? 1.15 : 1.0);
+            }
+          }
+        } else if (hit.hitType === 'clerk') {
+          const clerkHit = onClerkShot ? onClerkShot(hit, ray, fired) : false;
+          if (clerkHit) {
             if (saveSettings.blood === 'off') {
               world.combatFx?.spawnImpactDust(hit.hitX, Math.max(0.08, hit.hitY), hit.hitZ, 0.34);
             } else {

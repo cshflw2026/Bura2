@@ -9,6 +9,7 @@ export function attachWindowDebugBridge({
   setPaused, dealershipUI, garageUI, getRenderCount, perfReport = null,
   getActiveRagdollsCount = () => 0,
   mission = null, missionCar = null, cutscene = null, subtitles = null, missionLoop = null,
+  activitiesLoop = null, activitiesUI = null,
 }) {
   window.__LUKA_VALA__ = {
     getCar: () => car,
@@ -24,6 +25,10 @@ export function attachWindowDebugBridge({
     getMissionCar: () => missionCar,
     getCutscene: () => cutscene,
     getSubtitles: () => subtitles,
+    getDayCycle: () => activitiesLoop?.dayCycle || null,
+    getStreetRace: () => activitiesLoop?.streetRace || null,
+    getContracts: () => activitiesLoop?.contracts || null,
+    getStoreRobbery: () => activitiesLoop?.storeRobbery || null,
     getMode: () => player.mode,
     getCamera: () => camState,
     getBuildingBoxes: () => world.buildingBoxes,
@@ -45,6 +50,7 @@ export function attachWindowDebugBridge({
     setPaused,
     openDealership: () => dealershipUI.open(),
     openGarage: () => garageUI.open(),
-    closeModals: () => { dealershipUI.close(); garageUI.close(); setPaused(false); },
+    openContracts: () => activitiesUI?.open(),
+    closeModals: () => { dealershipUI.close(); garageUI.close(); activitiesUI?.close(); setPaused(false); },
   };
 }

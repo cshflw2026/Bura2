@@ -10,8 +10,10 @@ import { DELIVERY_STATES, getActiveDeliveryTarget } from './delivery.js';
 import { WORLD_LOCATIONS } from './locations.js';
 import { WANTED_STATES, getSearchRadiusForLevel } from './wanted.js';
 import { t } from './i18n.js';
-
 import { MISSION_GIVER } from './mission-definitions.js';
+import { STREET_RACE_CONFIG, RACE_STATES } from './street-race.js';
+import { CONTRACTS_CONFIG, CONTRACT_STATES, getActiveContractTarget } from './delivery-contracts.js';
+import { STORE_KIOSKS, STORE_STATES } from './store-robbery.js';
 
 const MAP_MIN_X = -65;
 const MAP_MAX_X = 445;
@@ -108,7 +110,7 @@ export function createMinimapController(canvasEl, graph = DEFAULT_ROAD_GRAPH) {
       canvasEl.setAttribute('aria-label', t(lang, 'minimapLabel'));
     },
 
-    sync(player, car, camState, delivery, police, locationAvail = null, mission = null, missionTarget = null, wanted = null) {
+    sync(player, car, camState, delivery, police, locationAvail = null, mission = null, missionTarget = null, wanted = null, activities = null) {
       if (!ctx || !camState) return;
       const inCar = Boolean(player && (player.mode === 'DRIVING' || player.mode === 'ENTERING'));
       const px = inCar && car ? car.x : (player ? player.x : 0);
@@ -173,6 +175,39 @@ export function createMinimapController(canvasEl, graph = DEFAULT_ROAD_GRAPH) {
         }
       }
 
+      // 2b. Active contract or street race route polyline
+      const actRace = activities?.streetRace;
+      const actContracts = activities?.contracts;
+      const actStores = activities?.storeRobbery;
+      if (actContracts && actContracts.status === CONTRACT_STATES.ACTIVE && !actContracts.needsCar && actContracts.activeContract?.stops) {
+        const stops = actContracts.activeContract.stops;
+        ctx.strokeStyle = '#1ac2b4';
+        ctx.lineWidth = 4.2;
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(half, half);
+        for (let i = actContracts.stopIndex; i < stops.length; i++) {
+          project(stops[i].x, stops[i].z, px, pz, fx, fz);
+          ctx.lineTo(_pt.x, _pt.y);
+        }
+        ctx.stroke();
+      }
+      if (actRace && (actRace.status === RACE_STATES.COUNTDOWN || actRace.status === RACE_STATES.RACING) && actRace.route?.checkpoints) {
+        const cps = actRace.route.checkpoints;
+        ctx.strokeStyle = '#00e5ff';
+        ctx.lineWidth = 3.8;
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(half, half);
+        for (let i = actRace.playerCheckpointIndex; i < Math.min(cps.length, actRace.playerCheckpointIndex + 3); i++) {
+          project(cps[i].x, cps[i].z, px, pz, fx, fz);
+          ctx.lineTo(_pt.x, _pt.y);
+        }
+        ctx.stroke();
+      }
+
       // 3. Dealership (A), Garage (G) & Story Giver (M) icons (clamped at rim when off-radar)
       const dimmed = Boolean(locationAvail && !locationAvail.available);
       const showStoryGiver = !mission || mission.status === 'IDLE';
@@ -231,8 +266,53 @@ export function createMinimapController(canvasEl, graph = DEFAULT_ROAD_GRAPH) {
         }
       }
 
-      // 5. Active mission or delivery target dot (clamped cleanly inside border when off-radar)
-      const target = missionTarget || getActiveDeliveryTarget(delivery, car);
+      const drawBadge = (wx, wz, color, letter, alpha = 1.0, radius = 7.0) => {
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.font = 'bold 10px system-ui, -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        project(wx, wz, px, pz, fx, fz);
+        const pad = 13;
+        const cx = Math.max(pad, Math.min(size - pad, _pt.x));
+        const cy = Math.max(pad, Math.min(size - pad, _pt.y));
+        ctx.fillStyle = '#0f1720';
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius + 2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#0b141e';
+        ctx.fillText(letter, cx, cy + 0.5);
+        ctx.restore();
+      };
+
+      // 4b. Repeatable activities: 3 stores (K), Fish Market board (B), Race start (U)
+      if (actStores?.stores) {
+        for (let i = 0; i < actStores.stores.length; i++) {
+          const st = actStores.stores[i];
+          const kSpec = STORE_KIOSKS[i];
+          const onCd = st.status === STORE_STATES.COOLDOWN;
+          drawBadge(st.x, st.z, kSpec ? kSpec.mapColor : '#ff785a', 'K', onCd ? 0.35 : 0.92, 6.2);
+        }
+      }
+      if (actContracts) {
+        drawBadge(CONTRACTS_CONFIG.boardX, CONTRACTS_CONFIG.boardZ, '#1ac2b4', 'B', dimmed ? 0.4 : 0.95, 6.5);
+      }
+      if (actRace && (actRace.status === RACE_STATES.IDLE || actRace.status === RACE_STATES.COOLDOWN)) {
+        drawBadge(STREET_RACE_CONFIG.startZoneX, STREET_RACE_CONFIG.startZoneZ, '#f5c542', 'U', actRace.status === RACE_STATES.COOLDOWN ? 0.4 : 0.95, 6.5);
+      }
+
+      // 5. Active mission, race checkpoint, contract, or delivery target dot
+      let raceTarget = null;
+      if (actRace && (actRace.status === RACE_STATES.COUNTDOWN || actRace.status === RACE_STATES.RACING) && actRace.route?.checkpoints) {
+        const cp = actRace.route.checkpoints[Math.min(actRace.playerCheckpointIndex, actRace.route.checkpoints.length - 1)];
+        if (cp) raceTarget = { x: cp.x, z: cp.z, kind: cp.isFinish ? 'race_finish' : 'race_cp' };
+      }
+      const contractTarget = getActiveContractTarget(actContracts, car);
+      const target = missionTarget || raceTarget || contractTarget || getActiveDeliveryTarget(delivery, car);
       if (target) {
         project(target.x, target.z, px, pz, fx, fz);
         const pad = 12;
@@ -240,7 +320,9 @@ export function createMinimapController(canvasEl, graph = DEFAULT_ROAD_GRAPH) {
         const clampedY = Math.max(pad, Math.min(size - pad, _pt.y));
         const fill =
           target.kind === 'enemy' ? '#ff5b52'
-            : target.kind === 'dropoff' ? '#27d980'
+            : target.kind === 'dropoff' || target.kind === 'contract_dropoff' ? '#27d980'
+            : target.kind === 'race_cp' ? '#00e5ff'
+            : target.kind === 'race_finish' ? '#ffffff'
             : target.kind === 'car' ? '#4fd6ff'
             : '#f5c542';
         ctx.fillStyle = '#0f1720';

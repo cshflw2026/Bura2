@@ -1370,3 +1370,64 @@ body {
   .letterbox-bar { transition: none; }
   .subtitle-box { transition: opacity 0.1s linear; }
 }
+
+/* Repeatable Activities HUD & Fish Market Contracts Modal */
+.activity-hud { border-color: rgba(26, 194, 180, 0.52); max-width: 228px; }
+.activity-hud[data-mode="race"] { border-color: rgba(0, 229, 255, 0.58); }
+.activity-hud[data-mode="race"] .delivery-arrow { color: #00e5ff; }
+.activity-hud[data-mode="robbery"] { border-color: rgba(255, 120, 90, 0.65); }
+.activity-progress-track {
+  width: 136px; height: 7px; margin-top: 4px; border-radius: 4px;
+  background: rgba(255, 255, 255, 0.16); overflow: hidden;
+}
+.activity-progress-fill {
+  height: 100%; width: 0%; background: linear-gradient(90deg, #ebb376, #ff6b4a);
+  transition: width 0.08s linear;
+}
+.race-countdown-banner {
+  margin-top: 6px; padding: 6px 20px; border-radius: 14px;
+  background: rgba(14, 23, 34, 0.88); border: 1.5px solid rgba(245, 197, 66, 0.72);
+  color: #ffe391; font-size: 28px; font-weight: 900; letter-spacing: 0.06em;
+  line-height: 1.1; text-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
+}
+.race-countdown-banner[hidden] { display: none; }
+.race-countdown-banner.is-go { border-color: rgba(39, 217, 128, 0.85); color: #9ff7cb; }
+
+.contracts-card {
+  width: min(760px, 95vw); max-height: calc(100vh - 16px);
+  display: flex; flex-direction: column; gap: 8px; padding: 10px 14px;
+  border-radius: 18px; background: var(--surface-panel);
+  border: 1px solid var(--border-subtle); overflow-y: auto;
+}
+.contracts-head-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.contracts-desc { margin: 0; font-size: 11px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.contracts-rate-badge {
+  padding: 5px 9px; border-radius: 9px; font-size: 12px; font-weight: 700;
+  background: rgba(26, 194, 180, 0.14); border: 1px solid rgba(26, 194, 180, 0.45);
+  color: #8df2e8; white-space: nowrap;
+}
+.contracts-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
+.contract-card {
+  display: flex; flex-direction: column; justify-content: space-between; gap: 5px;
+  padding: 9px 10px; border-radius: 14px;
+  background: rgba(255, 255, 255, 0.045); border: 1px solid var(--border-subtle);
+}
+.contract-card.is-done { opacity: 0.62; }
+.contract-card-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.contract-mod-badge {
+  padding: 2px 7px; border-radius: 6px; font-size: 10px; font-weight: 800; text-transform: uppercase;
+  background: rgba(255, 255, 255, 0.12); color: var(--text-light);
+}
+.contract-mod-badge[data-mod="FRAGILE"] { background: rgba(245, 185, 66, 0.24); color: #ffd98a; }
+.contract-mod-badge[data-mod="RUSH"] { background: rgba(255, 96, 80, 0.24); color: #ffb3aa; }
+.contract-mod-badge[data-mod="DISCREET"] { background: rgba(26, 194, 180, 0.24); color: #8af4ea; }
+.contract-reward { font-size: 15px; font-weight: 800; color: var(--accent-gold); font-variant-numeric: tabular-nums; }
+.contract-zone { margin: 0; font-size: 13px; font-weight: 700; color: var(--text-light); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.contract-cargo { font-size: 12px; font-weight: 600; color: #b7e5df; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.contract-stats { font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.contract-mod-desc { margin: 0; font-size: 11px; line-height: 1.25; color: var(--text-muted); min-height: 26px; }
+.contract-accept-btn { min-height: 44px; padding: 6px 8px; font-size: 13px; }
+.contract-accept-btn:disabled { background: rgba(255, 255, 255, 0.06); color: var(--text-muted); border-color: rgba(255, 240, 214, 0.14); cursor: not-allowed; }
+@media (max-height: 350px) {
+  .minimap-canvas { width: 60px; height: 60px; }
+}

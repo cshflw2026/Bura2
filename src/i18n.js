@@ -1,12 +1,14 @@
 /** Single i18n dictionary ('hr' default, 'en' secondary). Original town: Luka Vala. */
 
 import { STORY_DICTIONARY } from './i18n-story.js';
+import { ACTIVITIES_DICTIONARY } from './i18n-activities.js';
 
 export const SUPPORTED_LANGS = ['hr', 'en'];
 
 export const DICTIONARY = {
   hr: {
     ...STORY_DICTIONARY.hr,
+    ...ACTIVITIES_DICTIONARY.hr,
     appTitle: 'Luka Vala',
     rotateTitle: 'Okreni telefon',
     rotateHint: 'Za vožnju obalom zakreni uređaj u vodoravni položaj.',
@@ -140,6 +142,7 @@ export const DICTIONARY = {
   },
   en: {
     ...STORY_DICTIONARY.en,
+    ...ACTIVITIES_DICTIONARY.en,
     appTitle: 'Luka Vala',
     rotateTitle: 'Rotate your phone',
     rotateHint: 'Turn your device to landscape mode for the coastal drive.',

@@ -52,7 +52,8 @@ export function updateOnFootCombatCamera(
   camState, player, combat, dt, buildingBoxes, buildingWallMaxX = 420,
   playerCar = null, traffic = null, police = null, pedestrians = null,
   aimAssistEnabled = true,
-  hostiles = null
+  hostiles = null,
+  clerks = null
 ) {
   const stepDt = dt > 0.05 ? 0.05 : dt < 0 ? 0 : dt;
   const aiming = Boolean(combat?.aiming);
@@ -83,7 +84,7 @@ export function updateOnFootCombatCamera(
     const assist = findAimAssistTarget(
       camState.posX, camState.posY, camState.posZ,
       dirX, dirY, dirZ, weaponRange,
-      pedestrians, police, buildingBoxes, AIM_CAM_CONFIG.assistConeDeg, undefined, hostiles
+      pedestrians, police, buildingBoxes, AIM_CAM_CONFIG.assistConeDeg, undefined, hostiles, clerks
     );
     if (assist.found) {
       const tx = assist.aimX - camState.posX;
@@ -156,7 +157,7 @@ export function updateOnFootCombatCamera(
  * Computes player muzzle origin and spread-perturbed ray toward the crosshair aim point.
  * Zero per-frame heap allocations.
  */
-export function buildPlayerShotRay(player, camState, weaponRange, spreadDeg, rng, buildingBoxes, pedestrians, police, out = _rayScratch, hostiles = null) {
+export function buildPlayerShotRay(player, camState, weaponRange, spreadDeg, rng, buildingBoxes, pedestrians, police, out = _rayScratch, hostiles = null, clerks = null) {
   const fdx = camState.lookX - camState.posX;
   const fdy = camState.lookY - camState.posY;
   const fdz = camState.lookZ - camState.posZ;
@@ -173,7 +174,7 @@ export function buildPlayerShotRay(player, camState, weaponRange, spreadDeg, rng
 
   const probeHit = traceCombatShot(
     probeOx, probeOy, probeOz, ndx, ndy, ndz,
-    weaponRange, buildingBoxes, pedestrians, police, null, _crosshairHitScratch, hostiles
+    weaponRange, buildingBoxes, pedestrians, police, null, _crosshairHitScratch, hostiles, clerks
   );
 
   const sinH = Math.sin(player.heading);

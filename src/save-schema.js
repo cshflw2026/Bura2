@@ -1,5 +1,5 @@
 /**
- * Pure versioned save schema (v6), v1..v5->v6 migration, strict import validation,
+ * Pure versioned save schema (v7), v1..v6->v7 migration, strict import validation,
  * and clamped simulation-time accumulation (max 50 ms per step, zero device clock reads).
  */
 
@@ -12,9 +12,15 @@ import { STEERING_CONFIG, normalizeSteerSensitivity } from './steering.js';
 import { getDefaultSelectedVehicle, isValidVehicleId, isValidVehicleColor } from './vehicles.js';
 import { normalizeOwnedVehicles } from './garage.js';
 import { MISSION_ORDER } from './mission-definitions.js';
+import {
+  createDefaultActivitiesSave,
+  validateActivitiesBlockStrict,
+  extractActivitiesSave,
+  applyActivitiesSave,
+} from './save-activities.js';
 
-export const PREVIOUS_SAVE_VERSION = 5;
-export const SAVE_SCHEMA_VERSION = 6;
+export const PREVIOUS_SAVE_VERSION = 6;
+export const SAVE_SCHEMA_VERSION = 7;
 export const MAX_TIME_STEP_MS = 50;
 
 export const VALID_LANGS = Object.freeze(['hr', 'en']);
@@ -64,6 +70,7 @@ export function createDefaultSaveData(overrides = {}) {
     ownedVehicles: [{ ...starter }],
     selectedVehicle: { ...starter },
     missions: { completedIds: [] },
+    activities: createDefaultActivitiesSave(),
   };
 }
 
@@ -158,6 +165,9 @@ export function migrateSaveData(raw) {
   }
   if (raw.version >= 6 && !('missions' in raw)) {
     return fail('missing_field', 'Missing field: missions');
+  }
+  if (raw.version >= 7 && !('activities' in raw)) {
+    return fail('missing_field', 'Missing field: activities');
   }
 
   if (!Number.isInteger(raw.seed) || raw.seed <= 0) return fail('invalid_type', 'seed must be a positive integer');
@@ -257,39 +267,24 @@ export function migrateSaveData(raw) {
 
   const missionsRes = validateMissionsBlockStrict(raw.missions, raw.version);
   if (!missionsRes.ok) return fail(missionsRes.errorCode, missionsRes.detail);
+  const actRes = validateActivitiesBlockStrict(raw.activities, raw.version, raw.playTimeMs);
+  if (!actRes.ok) return fail(actRes.errorCode, actRes.detail);
 
   return {
-    ok: true,
-    errorCode: '',
-    detail: '',
+    ok: true, errorCode: '', detail: '',
     migratedFrom: raw.version < SAVE_SCHEMA_VERSION ? raw.version : null,
     data: {
-      version: SAVE_SCHEMA_VERSION,
-      seed: raw.seed,
-      walletCents: raw.walletCents,
-      playTimeMs: Math.round(raw.playTimeMs),
-      delivery: {
-        runsCompleted: raw.delivery.runsCompleted,
-        runsFailed: raw.delivery.runsFailed,
-        recentAgesSec: recentAges,
-      },
+      version: SAVE_SCHEMA_VERSION, seed: raw.seed, walletCents: raw.walletCents, playTimeMs: Math.round(raw.playTimeMs),
+      delivery: { runsCompleted: raw.delivery.runsCompleted, runsFailed: raw.delivery.runsFailed, recentAgesSec: recentAges },
       settings: {
-        lang: st.lang,
-        quality: st.quality,
-        sound: st.sound,
-        haptics: st.haptics,
+        lang: st.lang, quality: st.quality, sound: st.sound, haptics: st.haptics,
         aimToggle: st.aimToggle === undefined ? true : st.aimToggle === true,
-        aimAssist: st.aimAssist !== false,
-        leftHanded: st.leftHanded === true,
+        aimAssist: st.aimAssist !== false, leftHanded: st.leftHanded === true,
         blood: BLOOD_MODES.includes(st.blood) ? st.blood : DEFAULT_BLOOD_MODE,
         driveControl: DRIVE_CONTROL_SCHEMES.includes(st.driveControl) ? st.driveControl : DEFAULT_DRIVE_CONTROL,
-        steerSensitivity: typeof st.steerSensitivity === 'number'
-          ? normalizeSteerSensitivity(st.steerSensitivity)
-          : STEERING_CONFIG.defaultSensitivityPct,
+        steerSensitivity: typeof st.steerSensitivity === 'number' ? normalizeSteerSensitivity(st.steerSensitivity) : STEERING_CONFIG.defaultSensitivityPct,
       },
-      ownedVehicles,
-      selectedVehicle,
-      missions: { completedIds: missionsRes.completedIds },
+      ownedVehicles, selectedVehicle, missions: { completedIds: missionsRes.completedIds }, activities: actRes.data,
     },
   };
 }
@@ -316,24 +311,20 @@ export function extractSaveSnapshot({
   ownedVehicles = null,
   selectedVehicle = null,
   completedMissionIds = null,
+  activities = null,
 }) {
   const base = createDefaultSaveData(settings);
   base.seed = Number.isInteger(seed) && seed > 0 ? seed : SAVE_SEED;
   base.playTimeMs = Math.max(0, Math.round(Number.isFinite(playTimeMs) ? playTimeMs : 0));
-  if (wanted && Number.isFinite(wanted.walletCents)) {
-    base.walletCents = Math.max(0, Math.round(wanted.walletCents));
-  }
+  if (wanted && Number.isFinite(wanted.walletCents)) base.walletCents = Math.max(0, Math.round(wanted.walletCents));
   if (delivery) {
     base.delivery.runsCompleted = Math.max(0, Math.floor(delivery.runsCompleted || 0));
     base.delivery.runsFailed = Math.max(0, Math.floor(delivery.runsFailed || 0));
     const nowSim = Number.isFinite(delivery.simTime) ? delivery.simTime : base.playTimeMs * 0.001;
     const ages = [];
-    const list = delivery.completedSimTimes || [];
-    for (let i = 0; i < list.length; i++) {
-      const age = nowSim - list[i];
-      if (Number.isFinite(age) && age >= 0 && age <= DELIVERY_CONFIG.diminishingWindowSec) {
-        ages.push(Number(age.toFixed(3)));
-      }
+    for (let i = 0; i < (delivery.completedSimTimes || []).length; i++) {
+      const age = nowSim - delivery.completedSimTimes[i];
+      if (Number.isFinite(age) && age >= 0 && age <= DELIVERY_CONFIG.diminishingWindowSec) ages.push(Number(age.toFixed(3)));
     }
     ages.sort((a, b) => b - a);
     base.delivery.recentAgesSec = ages;
@@ -351,28 +342,22 @@ export function extractSaveSnapshot({
     base.settings.steerSensitivity = normalizeSteerSensitivity(settings.steerSensitivity);
   }
   base.ownedVehicles = normalizeOwnedVehicles(ownedVehicles);
-  if (
-    selectedVehicle &&
-    isValidVehicleId(selectedVehicle.vehicleId) &&
-    isValidVehicleColor(selectedVehicle.vehicleId, selectedVehicle.colorId) &&
-    base.ownedVehicles.some((v) => v.vehicleId === selectedVehicle.vehicleId && v.colorId === selectedVehicle.colorId)
-  ) {
+  if (selectedVehicle && isValidVehicleId(selectedVehicle.vehicleId) && isValidVehicleColor(selectedVehicle.vehicleId, selectedVehicle.colorId) &&
+      base.ownedVehicles.some((v) => v.vehicleId === selectedVehicle.vehicleId && v.colorId === selectedVehicle.colorId)) {
     base.selectedVehicle = { vehicleId: selectedVehicle.vehicleId, colorId: selectedVehicle.colorId };
   }
   if (Array.isArray(completedMissionIds)) {
     const seenM = new Set();
     for (let i = 0; i < completedMissionIds.length; i++) {
       const id = completedMissionIds[i];
-      if (MISSION_ORDER.includes(id) && !seenM.has(id)) {
-        seenM.add(id);
-        base.missions.completedIds.push(id);
-      }
+      if (MISSION_ORDER.includes(id) && !seenM.has(id)) { seenM.add(id); base.missions.completedIds.push(id); }
     }
   }
+  base.activities = extractActivitiesSave(activities || {}, base.playTimeMs);
   return base;
 }
 
-export function applySaveToGameState(saveData, { wanted, delivery, garage = null, mission = null }) {
+export function applySaveToGameState(saveData, { wanted, delivery, garage = null, mission = null, activities = null }) {
   if (wanted) wanted.walletCents = Math.max(0, Math.round(saveData.walletCents));
   if (delivery) {
     const simSec = Math.max(0, saveData.playTimeMs * 0.001);
@@ -394,5 +379,8 @@ export function applySaveToGameState(saveData, { wanted, delivery, garage = null
   }
   if (mission && saveData.missions) {
     mission.completedIds = new Set(Array.isArray(saveData.missions.completedIds) ? saveData.missions.completedIds : []);
+  }
+  if (activities && saveData.activities) {
+    applyActivitiesSave(saveData.activities, activities, saveData.playTimeMs);
   }
 }

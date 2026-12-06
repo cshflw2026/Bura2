@@ -259,6 +259,14 @@ export function stepPropCanopyOcclusion({
   return anyFaded;
 }
 
+export function computeCameraProximityOpacity(dist, nearStart = 1.5, nearEnd = 0.75, canopyOpacity = 1.0) {
+  if (dist <= nearEnd) return 0.0;
+  if (dist >= nearStart) return Math.max(0.0, Math.min(1.0, canopyOpacity));
+  const t = (dist - nearEnd) / Math.max(1e-4, nearStart - nearEnd);
+  const smooth = t * t * (3.0 - 2.0 * t);
+  return smooth * Math.max(0.0, Math.min(1.0, canopyOpacity));
+}
+
 export function keepPointOutsideProps(pos, camPropBoxes, staticCircles, minHeight = 0.75, clearance = 0.62) {
   const hasBoxes = camPropBoxes && camPropBoxes.length > 0;
   const hasCircles = staticCircles && staticCircles.length > 0;

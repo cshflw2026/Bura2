@@ -168,33 +168,33 @@ function createFeatheredRoadWearTexture(maxAniso = 4) {
   const ctx = canvas.getContext('2d');
   ctx.clearRect(0, 0, size, size);
 
-  // Top half (v in [0.5, 1.0]): feathered organic asphalt repair patch
+  // Top half (v in [0.5, 1.0]): feathered organic asphalt repair patch (max alpha <= 0.34)
   const g = ctx.createRadialGradient(128, 64, 18, 128, 64, 114);
-  g.addColorStop(0.0, 'rgba(42, 44, 48, 0.88)');
-  g.addColorStop(0.55, 'rgba(48, 50, 55, 0.72)');
-  g.addColorStop(0.82, 'rgba(54, 56, 61, 0.28)');
+  g.addColorStop(0.0, 'rgba(42, 44, 48, 0.33)');
+  g.addColorStop(0.55, 'rgba(48, 50, 55, 0.25)');
+  g.addColorStop(0.82, 'rgba(54, 56, 61, 0.10)');
   g.addColorStop(1.0, 'rgba(58, 60, 65, 0.0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, size, 128);
 
-  // Aggregate speckles inside feathered patch
+  // Subtle aggregate speckles inside feathered patch
   let s = 31337;
   const rand = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
-  for (let i = 0; i < 650; i++) {
+  for (let i = 0; i < 420; i++) {
     const a = rand() * Math.PI * 2;
-    const r = Math.sqrt(rand()) * 92;
+    const r = Math.sqrt(rand()) * 88;
     const px = 128 + Math.cos(a) * r;
     const py = 64 + Math.sin(a) * r * 0.52;
-    ctx.fillStyle = rand() > 0.5 ? 'rgba(28,30,34,0.34)' : 'rgba(84,86,90,0.22)';
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(28,30,34,0.16)' : 'rgba(84,86,90,0.12)';
     ctx.fillRect(px, py, 2, 2);
   }
 
-  // Bottom half (v in [0.0, 0.5]): soft feathered tar crack / wheel rut streak
+  // Bottom half (v in [0.0, 0.5]): soft feathered tar crack / wheel rut streak (max alpha <= 0.32)
   const rg = ctx.createLinearGradient(0, 128, size, 128);
   rg.addColorStop(0.0, 'rgba(30, 31, 35, 0.0)');
-  rg.addColorStop(0.25, 'rgba(30, 31, 35, 0.55)');
-  rg.addColorStop(0.5, 'rgba(26, 27, 30, 0.78)');
-  rg.addColorStop(0.75, 'rgba(30, 31, 35, 0.55)');
+  rg.addColorStop(0.25, 'rgba(30, 31, 35, 0.18)');
+  rg.addColorStop(0.5, 'rgba(26, 27, 30, 0.30)');
+  rg.addColorStop(0.75, 'rgba(30, 31, 35, 0.18)');
   rg.addColorStop(1.0, 'rgba(30, 31, 35, 0.0)');
   ctx.fillStyle = rg;
   ctx.fillRect(0, 146, size, 92);
@@ -305,9 +305,9 @@ export function buildGroundDetailsMeshes(scene, details, maxAniso = 4) {
       const c = new THREE.Color(rw.color);
       const cols = new Float32Array(g.attributes.position.count * 3);
       for (let k = 0; k < g.attributes.position.count; k++) {
-        cols[k * 3] = c.r * 1.65;
-        cols[k * 3 + 1] = c.g * 1.65;
-        cols[k * 3 + 2] = c.b * 1.65;
+        cols[k * 3] = c.r;
+        cols[k * 3 + 1] = c.g;
+        cols[k * 3 + 2] = c.b;
       }
       g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
       parts.push(g);

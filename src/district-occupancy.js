@@ -91,3 +91,90 @@ export function computeBlockOccupancyGrid(graph, layout, { cellSize = OCCUPANCY_
     perBlock,
   };
 }
+
+function largestEmptyRectInRegion(minX, maxX, minZ, maxZ, step, boxes, circles) {
+  const cols = Math.max(1, Math.floor((maxX - minX) / step));
+  const rows = Math.max(1, Math.floor((maxZ - minZ) / step));
+  const heights = new Int32Array(cols);
+  let bestMinSide = 0;
+  let bestArea = 0;
+  let bestW = 0;
+  let bestD = 0;
+
+  for (let r = 0; r < rows; r++) {
+    const cz0 = minZ + r * step;
+    const cz1 = cz0 + step;
+    for (let c = 0; c < cols; c++) {
+      const cx0 = minX + c * step;
+      const cx1 = cx0 + step;
+      let occ = false;
+      for (let i = 0; i < boxes.length && !occ; i++) {
+        if (boxIntersectsBoxXZ(cx0, cx1, cz0, cz1, boxes[i])) occ = true;
+      }
+      for (let i = 0; i < circles.length && !occ; i++) {
+        const cr = circles[i];
+        if (circleIntersectsBoxXZ(cr.x, cr.z, cr.r || 0.5, cx0, cx1, cz0, cz1)) occ = true;
+      }
+      heights[c] = occ ? 0 : heights[c] + 1;
+    }
+
+    for (let c = 0; c < cols; c++) {
+      let minH = heights[c];
+      if (minH === 0) continue;
+      for (let c2 = c; c2 < cols && heights[c2] > 0; c2++) {
+        if (heights[c2] < minH) minH = heights[c2];
+        const w = (c2 - c + 1) * step;
+        const d = minH * step;
+        const minSide = Math.min(w, d);
+        const area = w * d;
+        if (minSide > bestMinSide || (minSide === bestMinSide && area > bestArea)) {
+          bestMinSide = minSide;
+          bestArea = area;
+          bestW = w;
+          bestD = d;
+        }
+      }
+    }
+  }
+  return { width: bestW, depth: bestD, minSide: bestMinSide, area: bestArea };
+}
+
+export function computeMaxEmptyPlazaRect(graph, layout, { cellSize = 2.0 } = {}) {
+  const squares = layout?.details?.squares || [];
+  const blocks = Array.isArray(graph?.blocks) ? graph.blocks : [];
+  const boxes = [
+    ...(layout?.buildingBoxes || []),
+    ...(layout?.details?.occupancyBoxes || []),
+  ];
+  const circles = [
+    ...(layout?.details?.occupancyCircles || []),
+    ...(layout?.propColliders || []),
+  ];
+
+  let worstSquare = { width: 0, depth: 0, minSide: 0, area: 0, blockId: '' };
+  for (let i = 0; i < squares.length; i++) {
+    const sq = squares[i];
+    const hs = sq.halfSize || 13.5;
+    const res = largestEmptyRectInRegion(sq.x - hs, sq.x + hs, sq.z - hs, sq.z + hs, cellSize, boxes, circles);
+    if (res.minSide > worstSquare.minSide || (res.minSide === worstSquare.minSide && res.area > worstSquare.area)) {
+      worstSquare = { ...res, blockId: sq.blockId || '' };
+    }
+  }
+
+  let worstBlock = { width: 0, depth: 0, minSide: 0, area: 0, blockId: '' };
+  for (let i = 0; i < blocks.length; i++) {
+    const blk = blocks[i];
+    if (blk.isEdgeStrip) continue;
+    const res = largestEmptyRectInRegion(blk.buildMinX, blk.buildMaxX, blk.buildMinZ, blk.buildMaxZ, cellSize, boxes, circles);
+    if (res.minSide > worstBlock.minSide || (res.minSide === worstBlock.minSide && res.area > worstBlock.area)) {
+      worstBlock = { ...res, blockId: blk.id };
+    }
+  }
+
+  return {
+    cellSize,
+    worstSquare,
+    worstBlock,
+    maxMinSide: Math.max(worstSquare.minSide, worstBlock.minSide),
+  };
+}

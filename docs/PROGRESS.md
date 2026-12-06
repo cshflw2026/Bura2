@@ -381,4 +381,53 @@ Measured over 120 steps (`dt = 1/60 s`, `starter` unless noted; position `(x, z)
   2. The Town Square limestone fountain (`15-town-square.png`, `20-plaza-planter-shadows.png`) shows smooth pale surfaces with lighter stone grain than the surrounding mortared plaza tiles, and distant hillside ridges (`23-backdrop-hills.png`) still reveal long linear crest segments on steep silhouettes.
   3. On commercial/suburban houses (`22-road-curb-fillet.png`, `24-townhouse-sidewall.png`), horizontal stone stringcourse ledges wrap cleanly at corners without carved stone quoins; furthermore, all browser numbers come from headless SwiftShader software rendering (`844×390`), so real-phone GPU FPS and physical display color calibration remain unverified in the sandbox.
 
+## Part A & A2 — Visual Fixes & Baked Kit Opening Clearance (Verified)
+- **Part A2 — Duplicate Window / Baked Opening Clearance (`src/kit-openings.js`, `src/facade-rules.js`, `src/district-facades.js`, `tests/facade-openings.test.mjs`, `sw.js`)**:
+  - Measured exact baked windows, doors, shopfronts, ribbon glazing, dormers, and awnings across all 4 faces of all 7 Kenney building kits (`bSubA..D`, `bComA/D/F`) into pure `KIT_OPENINGS`.
+  - **Failing-first baseline measurement (`tests/facade-openings.test.mjs`)**: **`20,779` total overlaps within `0.30 m` across 5 seeds** (`19730517: 4,124`, `101: 4,182`, `4242: 4,208`, `99991: 4,107`, `20261202: 4,158`).
+  - Updated `district-facades.js` & `facade-rules.js` to enforce `0.30 m` clearance (`PLACE_CLEARANCE_M = 0.33 m`) against baked openings and placed awnings while factoring baked openings into `computeWallMaxBlankSpan`, reducing overlaps across all 5 seeds from **`20,779` -> `0`** while maintaining `balconies >= 60`, `shutters >= 120`, and `maxBlankSpan <= 8.0 m`.
+- **Part A.1 — Pergola Camera Bayer Dither (`src/canopy-fade.js`, `src/district-details.js`, `src/camera-occlusion.js`)**:
+  - Replaced `transparent: true` fade pools with opaque `4×4` Bayer screen-door `discard` shaders (`applyCameraDitherShader`) fading pergola vines/bougainvilleas/shrubs at `< 1.5 m` and pergola beams, instanced posts (`postBatch`), awnings, and olive crowns at `< 1.2 m`, plus `0.35` dithered canopy cutaway at `3.0 m` without any translucent pink screen veil.
+- **Part A.2 — Single-Lane Asphalt Wear (`src/district-ground.js`, `src/district-ground-mesh.js`)**:
+  - Clamped `roadWear` patches, wheel ruts, and tar cracks strictly within single lanes (`crossWidth <= 1.2 m`, `alpha <= 0.35`, `>= 0.35 m` centerline gap, `<= 3.55 m` curb margin), toned down `createFeatheredRoadWearTexture` max alpha to `0.33`, and removed `1.65` vertex-color over-brightening.
+- **Part A.3 — Plaza Empty Rectangle Audit (`src/district-occupancy.js`, `tests/district-density.test.mjs`)**:
+  - Exported `computeMaxEmptyPlazaRect` and verified across 5 seeds that no axis-aligned empty rectangle in any Town Square (`10 × 6 m` max) or interior block (`16 × 18 m` max) exceeds `24 × 24 m`.
+- **Verification**: **`152/152`** `npm test` PASS and `npm run validate` PASS.
 
+## Repeatable Daily Activities (Steps b–h)
+- **Step (b) Daily Cycle & Anti-Clock-Cheat (`src/day-cycle.js`, `tests/day-cycle.test.mjs`, `docs/BALANCE.md`, `sw.js`)**:
+  - Implemented pure UTC epoch day indexing (`Math.floor(epochMs / 86_400_000)`), deterministic daily seed mixing (`deriveDailySeed`), `0..50 ms` frame clamping, and the anti-clock-cheat guard (`maxAcceptedDay`, `lastDayChangePlayTimeMs` requiring `>= 20 min` active play time per day rollover).
+  - Verified (`3/3` unit tests + `npm run validate`) deterministic seed parity, backward clock immunity, `+1 yr` & `10x` forward-skip rejection, and clean post-20-min unlock.
+- **Step (c) Street Race & Rival AI (`src/race-ai.js`, `src/race-routes.js`, `src/street-race.js`, `src/vehicle-collision.js`, `tests/street-race.test.mjs`, `sw.js`)**:
+  - Implemented daily deterministic road-graph circuit/sprint route generator (`900–1500 m`, `8–14` checkpoints strictly inside `drivablePolys`), `2` pooled rival racers (`90–98%` base speed ratio, `<= ±5%` rubber-band, corner deceleration, `3 s` non-teleporting stuck recovery, and `maxSpeedOverride` OBB collision support), `<= 3 Hz` countdown, `2000` c entry, `9000`/`4500`/`0` c payouts, once-per-day paid clear + free `bestTimeMs` replay, and DNF guards (`20 s` off-route, `8 s` stuck, `6 s` out-of-car).
+  - Verified (`5/5` tests in `tests/street-race.test.mjs` across 100 daily seeds + `npm run validate`, all modules `< 400` lines).
+- **Step (d) Daily Delivery Contracts (`src/delivery-contracts.js`, `tests/delivery-contracts.test.mjs`, `docs/BALANCE.md`, `sw.js`)**:
+  - Implemented Fish Market 3-card daily seeded contracts (`300–900 m` across distinct destinations), `STANDARD`/`FRAGILE`/`RUSH`/`DISCREET` modifiers, integer payouts (`3000 + 8*d`, `1.00×–1.30×` risk scale, `10 min` `-10%` diminishing floor `50%`), once-per-day contract ID completion locks, and strict isolation from free-roam `delivery.js`.
+  - Verified (`3/3` tests across 60 days + `npm run validate`, `382` lines `< 400`).
+- **Step (e) Store Robbery State Machine (`src/store-robbery.js`, `tests/store-robbery.test.mjs`, `docs/BALANCE.md`, `sw.js`)**:
+  - Placed `3` fixed sidewalk kiosk stores (`store_harbor`, `store_central`, `store_east`), verified zero collisions against buildings, roads, props, and safety zones across `5` seeds.
+  - Implemented pure FSM (`IDLE -> THREATENING 1.5 s -> ROBBING 10 s` w/ `4 s` alarm `wanted >= 2`), proportional partial cash on early departure `> 8 m`, `0` c / `+1` star / ragdoll trigger on clerk shot, daily seeded `6000–14000` c takes, `15 min` per-store cooldown, `50%` same-store daily repeat, and `-15%` cross-store diminishing floor `40%`.
+  - Verified (`4/4` tests + `npm run validate`, `346` lines `< 400`).
+- **Step (f) Full Gameplay, HUD, Minimap, 3D Props, Clerks & Ragdoll Wiring (`src/activities-loop.js`, `src/activity-render.js`, `src/hud-activities.js`, `src/i18n-activities.js`, `src/minimap.js`, `src/combat.js`, `src/main.js`, `index.html`, `sw.js`)**:
+  - Wired all three activities into the live loop with strict `isMissionOrCutsceneActive` priority blocking, ambient/mission traffic sharing, `>= 44 px` Fish Market contracts modal buttons, compact `60×60` activity/route minimap markers (`S`, `K`, `U` + cyan race path/goal + lime contract destination), pooled 3D race checkpoints / rival cars / kiosk stalls / aproned clerks (`applyHandsUpPose`), clerk bullet hit -> instant ragdoll + `+1` wanted star, and `window.__LUKA_VALA__` verification hooks.
+  - Fixed a facade opening height quirk caught during screenshot inspection (`src/facade-rules.js`: enforced `y0 >= 0.72` for `window` placements so `bSubA` ground-floor sills no longer hide floor-level shuttered windows).
+- **Step (g) Save Schema `v7` & Migrations (`src/save-activities.js`, `src/save.js`, `tests/save.test.mjs`, `sw.js`)**:
+  - Upgraded save schema to `SAVE_VERSION = 7` with normalized `activities` state (`maxAcceptedDay`, `lastDayChangePlayTimeMs`, `racePaidDay`, `raceBestTimeMs`, `contractsDoneDay`, `contractsDoneIds`, `contractRecentAt`, `storeCooldowns`, `storeLastDay`, `storeRobCountToday`, `recentRobberyAt`).
+  - Verified clean `v1..v6 -> v7` migrations, full export/import round-trips, and strict bounds rejection (`NaN`, negative ints, overlong ID lists, invalid timestamps).
+- **Step (h) Final Economy Audit, Chaos Stress Test, Static Build & SwiftShader Verification (`tests/economy-stress.test.mjs`, `scripts/capture-activities.mjs`, `scripts/capture-screens.mjs`, `docs/BALANCE.md`, `docs/ARCHITECTURE.md`)**:
+  - **Economy & Progression Audit (`tests/economy-stress.test.mjs`, `2/2` PASS)**:
+    - Day-1 bonanza (Race 1st `+7,000 c` net + 3 Daily Contracts `+20,630 c` + Wave-1 Robberies `+26,700 c`): **`+54,330 c`**.
+    - Steady-state Hour-2 activity-only ceiling: **`26,700 c/hr`** (race & contracts locked once/day = `0 c`).
+    - Paced Mixed Hour-2 (activities + ~12 casual deliveries − 1 arrest/wasted fine): **`70,160 c/hr`** -> Hatchback (`90,000 c`) in `6.03 min` from `50,000 c` start (`18.49 min` from `0 c`); Sports GT Coupe (`450,000 c`) in `5.70 hr`.
+  - **5-Minute (`18,000`-tick @ `1/60 s`) Mixed Chaos Stress Test**: **`1,011.3 ms`** total; `0` `NaN`s, `0` OOB positions, constant entity pools, clerk shot ragdoll verified (`hitClerkRagdoll === true`), `< 20 min` forward clock-skip blocked and `>= 20 min` day rollover unlocked.
+  - **Headless Browser Verification (`dist/` via `scripts/capture-activities.mjs` — SwiftShader `844×390`, `dpr=1` software-rendered WebGL, `0` console/page/network errors)**:
+    - `act-01-race-start`: `218` draws, `136,447` tris (`"KRENI!"`, 2 rivals, cyan checkpoint pillar, `Mjesto 3/3 · Točka 1/10`).
+    - `act-02-contracts-board`: 3 cards (`STANDARDNO`, `DISKRETNO`, `LOMLJIVO`), `257×758` (`0` overflow), `215×44 px` `"Prihvati"` buttons.
+    - `act-03-store-robbery`: `159` draws, `147,748` tris (Harbor `KIOSK`, aproned clerk hands up, `"Alarm aktiviran!"`, 2 wanted stars).
+    - `act-04-pergola-close`: `129` draws, `156,380` tris (Bayer dither clears close pergola vines/posts with zero pink screen veil).
+    - `act-05-market-townhouses`: `123` draws, `126,635` tris (clean `bSubA` facade after `y0 >= 0.72` fix, zero duplicate low windows).
+    - Save `v7` export/reload and offline Service Worker reload both verified green; `npm test` **`169/169` PASS**, `npm run validate` PASS (all `src/*.js <= 399` lines).
+- **3 Honest Remaining Weaknesses & Sandbox Limitations**:
+  1. In `act-03-store-robbery.png`, `applyHandsUpPose` inside the compact kiosk counter puts the clerk's raised inner forearms close to his head/collar, and Kenney's player character still shows slight pale skin seams at elbow joints.
+  2. In `act-04-pergola-close.png`, Bayer screen-door discard on pergola foliage `< 1.5 m` makes a few neighboring bougainvillea cards near the viewport border read slightly detached from outer rafters, and planter soil troughs appear dark between corner shrubs.
+  3. Waterfront palms/cypresses (`act-01-race-start.png`) retain Kenney's faceted silhouettes next to multi-card olive canopies, and all performance metrics (`123–218` draws, `126k–156k` tris) come from headless SwiftShader software rendering (`844×390`, `dpr=1`), leaving real-phone GPU frame rates, touch driving/aiming feel, and long-session pacing unverified on physical hardware.

@@ -9,7 +9,6 @@ import {
   pushPlazaSlab,
   pushFountain,
   pushCourtyardWall,
-  pushPergolaPosts,
   pushBench,
   pushTable,
   pushPlanter,
@@ -50,7 +49,7 @@ import {
   buildContactShadowBatch,
   buildPergolaDappledShadowBatch,
 } from './shadow-decals.js';
-import { createCanopyFadeController } from './canopy-fade.js';
+import { createCanopyFadeController, applyCameraDitherShader } from './canopy-fade.js';
 
 function createParkedCarBatches(scene, parkedCars, carGltfs) {
   if (!parkedCars || parkedCars.length === 0 || !carGltfs) return [];
@@ -138,7 +137,6 @@ export function buildDistrictDetails(scene, layout, chunkEntries, opts = {}) {
     const w = details.courtyardWalls[i];
     pushCourtyardWall(getBucket((w.minX + w.maxX) * 0.5, (w.minZ + w.maxZ) * 0.5), w);
   }
-  for (let i = 0; i < details.pergolaSheds.length; i++) pushPergolaPosts(getBucket(details.pergolaSheds[i].x, details.pergolaSheds[i].z), details.pergolaSheds[i]);
   for (let i = 0; i < details.pocketBeds.length; i++) pushPocketBed(getBucket(details.pocketBeds[i].x, details.pocketBeds[i].z), details.pocketBeds[i]);
   for (let i = 0; i < details.parkingBays.length; i++) pushParkingBay(getBucket(details.parkingBays[i].x, details.parkingBays[i].z), details.parkingBays[i]);
   for (let i = 0; i < details.benches.length; i++) pushBench(getBucket(details.benches[i].x, details.benches[i].z), details.benches[i]);
@@ -190,20 +188,26 @@ export function buildDistrictDetails(scene, layout, chunkEntries, opts = {}) {
   if (opts.cypressLeafMat) applyFoliageWindShader(opts.cypressLeafMat, { minY: 0.25, amp: 0.024, freq: 1.4, uniformsRef: foliageUniforms, tag: 'cyp' });
 
   const vegTex = createVegetationAtlasTexture(opts.maxAniso || 4);
-  const oliveMat = applyFoliageWindShader(
-    new THREE.MeshStandardMaterial({
-      map: vegTex, vertexColors: true, alphaTest: 0.45, roughness: 0.82, metalness: 0.02, side: THREE.DoubleSide,
-    }),
-    { minY: 1.35, amp: 0.038, freq: 1.75, uniformsRef: foliageUniforms, tag: 'olive' }
+  const oliveMat = applyCameraDitherShader(
+    applyFoliageWindShader(
+      new THREE.MeshStandardMaterial({
+        map: vegTex, vertexColors: true, alphaTest: 0.45, roughness: 0.82, metalness: 0.02, side: THREE.DoubleSide,
+      }),
+      { minY: 1.35, amp: 0.038, freq: 1.75, uniformsRef: foliageUniforms, tag: 'olive' }
+    ),
+    { nearStart: 1.2, nearEnd: 0.55, tag: 'olive' }
   );
   const oliveImpostorMat = new THREE.MeshStandardMaterial({
     map: vegTex, vertexColors: true, alphaTest: 0.45, roughness: 0.86, metalness: 0.0, side: THREE.DoubleSide,
   });
-  const shrubMat = applyFoliageWindShader(
-    new THREE.MeshStandardMaterial({
-      map: vegTex, vertexColors: true, alphaTest: 0.45, roughness: 0.82, metalness: 0.02, side: THREE.DoubleSide,
-    }),
-    { minY: 0.15, amp: 0.032, freq: 2.1, uniformsRef: foliageUniforms, tag: 'shrub' }
+  const shrubMat = applyCameraDitherShader(
+    applyFoliageWindShader(
+      new THREE.MeshStandardMaterial({
+        map: vegTex, vertexColors: true, alphaTest: 0.45, roughness: 0.82, metalness: 0.02, side: THREE.DoubleSide,
+      }),
+      { minY: 0.15, amp: 0.032, freq: 2.1, uniformsRef: foliageUniforms, tag: 'shrub' }
+    ),
+    { nearStart: 1.5, nearEnd: 0.75, tag: 'shrub' }
   );
 
   const staticTierBatches = [];

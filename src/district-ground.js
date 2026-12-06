@@ -8,6 +8,11 @@ import { isPointInPolyList } from './road-graph.js';
 
 const PAVING_TINTS = Object.freeze([0xebe1cf, 0xdfd0b4, 0xd4c6ad, 0xe6dcc8, 0xd6ccbe]);
 
+export const ROAD_WEAR_MAX_WIDTH_M = 1.2;
+export const ROAD_WEAR_MAX_ALPHA = 0.35;
+export const ROAD_WEAR_MIN_CENTERLINE_GAP_M = 0.35;
+export const ROAD_WEAR_MAX_CURB_OFFSET_M = 3.55;
+
 function boxOverlaps(ax0, ax1, az0, az1, b, pad = 0) {
   return ax0 < b.maxX + pad && ax1 > b.minX - pad && az0 < b.maxZ + pad && az1 > b.minZ - pad;
 }
@@ -96,7 +101,7 @@ export function generateGroundDetails(graph, layout, details, rng) {
     }
   }
 
-  // 4. Asphalt Repair Patches, Tar Cracks, and Subtle Wheel-Rut Wear along road segments
+  // 4. Asphalt Repair Patches, Tar Cracks, and Subtle Wheel-Rut Wear strictly inside single lanes
   const segs = graph.undirectedSegments || [];
   for (let i = 0; i < segs.length; i++) {
     const seg = segs[i];
@@ -113,50 +118,74 @@ export function generateGroundDetails(graph, layout, details, rng) {
     const startCoord = (isZ ? a.z : a.x) + dirSign * trimA;
     const fixedCoord = isZ ? a.x : a.z;
 
-    // Subtle wheel-rut strips in both driving lanes
+    // Subtle wheel-rut strips in both driving lanes (<= 0.90 m wide, alpha <= 0.24)
     const rutLen = Math.min(26, usableLen * 0.72);
     const rutMid = startCoord + dirSign * (usableLen * 0.5);
     for (const laneOff of [-1.85, 1.85]) {
       roadWear.push({
         kind: 'rut',
+        axis: seg.axis,
+        laneOffset: laneOff,
+        crossWidth: 0.88,
         x: isZ ? fixedCoord + laneOff : rutMid,
         y: 0.004,
         z: isZ ? rutMid : fixedCoord + laneOff,
-        w: isZ ? 0.95 : rutLen,
-        d: isZ ? rutLen : 0.95,
+        w: isZ ? 0.88 : rutLen,
+        d: isZ ? rutLen : 0.88,
         rotY: 0,
+        alpha: 0.22,
         color: 0x3b3d41,
       });
     }
 
-    // Seeded asphalt repair patches & tar cracks
+    // Seeded single-lane asphalt repair patches & tar cracks (never crossing centerline or curb)
     const patchCount = Math.max(1, Math.floor(usableLen / 38));
     for (let p = 0; p < patchCount; p++) {
       const sOff = ((p + 0.35 + rng.range(-0.18, 0.18)) / patchCount) * usableLen;
       const center = startCoord + dirSign * sOff;
-      const lat = rng.range(-2.1, 2.1);
-      const pw = rng.range(1.9, 3.6);
-      const pd = rng.range(2.2, 4.4);
+      const laneSide = (p + i) % 2 === 0 ? 1 : -1;
+      const lat = laneSide * rng.range(1.45, 2.25);
+      const crossW = rng.range(0.74, 1.14);
+      const alongLen = rng.range(1.6, 2.9);
+      const patchRot = rng.range(-0.04, 0.04);
+      const pw = isZ ? crossW : alongLen;
+      const pd = isZ ? alongLen : crossW;
+      const rotCross = isZ
+        ? crossW * Math.cos(patchRot) + alongLen * Math.abs(Math.sin(patchRot))
+        : crossW * Math.cos(patchRot) + alongLen * Math.abs(Math.sin(patchRot));
+      const safeCross = Math.min(ROAD_WEAR_MAX_WIDTH_M, rotCross);
+
       roadWear.push({
         kind: 'patch',
+        axis: seg.axis,
+        laneOffset: lat,
+        crossWidth: safeCross,
         x: isZ ? fixedCoord + lat : center,
         y: 0.005,
         z: isZ ? center : fixedCoord + lat,
         w: pw,
         d: pd,
-        rotY: rng.range(-0.08, 0.08),
+        rotY: patchRot,
+        alpha: rng.range(0.20, 0.33),
         color: rng.next() < 0.5 ? 0x34363a : 0x3e4045,
       });
 
-      // Tar-sealed crack next to patch
+      const crackLane = -laneSide * rng.range(1.45, 2.25);
+      const crackAlong = rng.range(1.3, 2.2);
+      const crackRot = rng.range(-0.14, 0.14);
+      const crackCross = 0.08 * Math.cos(crackRot) + crackAlong * Math.abs(Math.sin(crackRot));
       roadWear.push({
         kind: 'crack',
-        x: isZ ? fixedCoord + rng.range(-2.3, 2.3) : center + dirSign * rng.range(-4, 4),
+        axis: seg.axis,
+        laneOffset: crackLane,
+        crossWidth: crackCross,
+        x: isZ ? fixedCoord + crackLane : center + dirSign * rng.range(-4, 4),
         y: 0.006,
-        z: isZ ? center + dirSign * rng.range(-4, 4) : fixedCoord + rng.range(-2.3, 2.3),
-        w: 0.09,
-        d: rng.range(2.8, 5.4),
-        rotY: rng.range(-0.8, 0.8),
+        z: isZ ? center + dirSign * rng.range(-4, 4) : fixedCoord + crackLane,
+        w: isZ ? 0.08 : crackAlong,
+        d: isZ ? crackAlong : 0.08,
+        rotY: crackRot,
+        alpha: rng.range(0.22, 0.34),
         color: 0x24262a,
       });
     }
